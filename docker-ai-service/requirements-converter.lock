@@ -18,9 +18,9 @@ click==8.5.1
     # via uvicorn
 einops==0.8.2
     # via spandrel
-fastapi==0.165.0
+fastapi==0.165.2
     # via -r /w/requirements-cpu.txt
-filelock==4.3.2
+filelock==4.3.3
     # via torch
 flatbuffers==25.12.19
     # via onnxruntime
@@ -36,7 +36,7 @@ httptools==0.9.0
     # via uvicorn
 httpx==0.29.0
     # via -r /w/requirements-cpu.txt
-idna==3.20
+idna==3.21
     # via
     #   anyio
     #   httpx
@@ -77,7 +77,7 @@ onnxscript==0.7.2
     # via -r /w/requirements-converter.txt
 opencv-contrib-python==4.14.0.94
     # via -r /w/requirements-cpu.txt
-opentelemetry-api==1.45.2
+opentelemetry-api==1.46.1
     # via fastapi
 packaging==26.4
     # via
@@ -137,7 +137,7 @@ typing-inspection==0.4.5
     # via
     #   fastapi
     #   pydantic
-uvicorn==0.55.0
+uvicorn==0.56.0
     # via -r /w/requirements-cpu.txt
 uvloop==0.23.0
     # via uvicorn
