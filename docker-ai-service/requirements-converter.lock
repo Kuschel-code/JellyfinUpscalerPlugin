@@ -18,11 +18,11 @@ click==8.5.1
     # via uvicorn
 einops==0.8.2
     # via spandrel
-fastapi==0.165.2
+fastapi==0.168.1
     # via -r /w/requirements-cpu.txt
-filelock==4.3.3
+filelock==4.6.0
     # via torch
-flatbuffers==25.12.19
+flatbuffers==26.12.11
     # via onnxruntime
 fsspec==2026.9.0
     # via torch
@@ -36,7 +36,7 @@ httptools==0.9.0
     # via uvicorn
 httpx==0.29.0
     # via -r /w/requirements-cpu.txt
-idna==3.21
+idna==3.22
     # via
     #   anyio
     #   httpx
@@ -69,7 +69,7 @@ onnx==1.23.2
     #   -r /w/requirements-converter.txt
     #   onnx-ir
     #   onnxscript
-onnx-ir==1.1.0
+onnx-ir==1.2.0
     # via onnxscript
 onnxruntime==1.32.0
     # via -r /w/requirements-cpu.txt
@@ -86,7 +86,7 @@ packaging==26.4
     #   onnxscript
 pillow==13.0.0
     # via torchvision
-protobuf==7.36.2
+protobuf==7.37.0
     # via
     #   onnx
     #   onnxruntime
@@ -137,9 +137,9 @@ typing-inspection==0.4.5
     # via
     #   fastapi
     #   pydantic
-uvicorn==0.56.0
+uvicorn==0.57.0
     # via -r /w/requirements-cpu.txt
-uvloop==0.23.0
+uvloop==0.24.0
     # via uvicorn
 watchfiles==1.3.0
     # via uvicorn
