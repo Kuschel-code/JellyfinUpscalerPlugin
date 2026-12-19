@@ -1,0 +1,37 @@
+name: Project assistants
+on:
+  workflow_dispatch:
+    inputs:
+      role:
+        description: Choose a read-only task
+        type: choice
+        required: true
+        options: [Support Agent, Bug Hunter, Model Scout, Compatibility Agent, Release Manager]
+      issue:
+        description: Optional public issue number for support and bug reports
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  issues: read
+  actions: read
+jobs:
+  report:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/agents
+            Scripts
+            site/assets
+      - name: Generate the requested report without posting it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROLE: ${{ inputs.role }}
+          ISSUE: ${{ inputs.issue }}
+        run: python3 Scripts/project_assistants.py

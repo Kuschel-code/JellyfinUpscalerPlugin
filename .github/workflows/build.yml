@@ -138,8 +138,8 @@ jobs:
             dockerfile: Dockerfile.converter
           # amd is deliberately absent: the ROCm base is ~20 GB and does not fit
           # a standard runner's disk. Its dependency drift is covered by the
-          # weekly lock-requirements workflow instead (which resolves inside the
-          # base without materialising the full image).
+          # platform checks workflow instead (which builds the complete AMD
+          # image and checks the provider libraries on a fresh runner).
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
