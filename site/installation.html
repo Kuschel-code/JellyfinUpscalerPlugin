@@ -6,6 +6,7 @@
 <title>Installation - Jellyfin AI Upscaler</title>
 <meta name="description" content="Step-by-step installation for the Jellyfin AI Upscaler plugin and Docker AI service. Covers repository install, manual ZIP install, and AI service deployment.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="assets/tools.css">
 </head>
 <body>
 <header class="topbar">
@@ -13,7 +14,7 @@
     <a href="index.html" class="brand">
       <span class="brand-logo">AI</span>
       <span>Jellyfin AI Upscaler</span>
-      <span class="brand-version">v1.8.3.39</span>
+      <span class="brand-version">v1.8.3.40</span>
     </a>
     <nav class="nav" data-nav></nav>
     <div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank" rel="noopener">GitHub →</a></div>
@@ -31,12 +32,14 @@
       <tr><td>Jellyfin server</td><td>12.0</td><td>12.1 (plugin ABI 12.0.0.0)</td></tr>
       <tr><td>.NET runtime</td><td>net10.0 (shipped with Jellyfin)</td><td>-</td></tr>
       <tr><td>Host OS</td><td>Any Jellyfin-supported</td><td>Linux Docker host</td></tr>
-      <tr><td>GPU (optional)</td><td>-</td><td>NVIDIA ≥ 6GB VRAM / Intel Arc / AMD RDNA2+</td></tr>
-      <tr><td>Docker</td><td>20.10+</td><td>24.x with NVIDIA Container Toolkit</td></tr>
+      <tr><td>GPU (optional)</td><td>-</td><td><a href="hardware.html#configurator">Choose NVIDIA, Intel, AMD ROCm or Vulkan</a></td></tr>
+      <tr><td>Docker</td><td>20.10+</td><td>Use the runtime for your chosen backend</td></tr>
       <tr><td>RAM</td><td>4 GB free</td><td>8 GB+ for heavy models</td></tr>
       <tr><td>Disk</td><td>5 GB</td><td>20 GB (full model catalog)</td></tr>
     </tbody>
   </table>
+
+  <div class="callout warn"><strong>Testing Alpha 3?</strong> The repository installs stable builds. Back up your settings and follow the <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.40-alpha.3">manual setup and rollback instructions</a> on a separate server.</div>
 
   <h2>2 · Install the plugin (repository)</h2>
   <p>Jellyfin's plugin manager can pull from any HTTPS JSON manifest. This is the recommended method because updates install automatically.</p>
@@ -69,43 +72,15 @@
   </div>
 
   <h2>4 · Install the Docker AI service</h2>
-  <p>Seven image variants are built: NVIDIA, AMD, Intel, Vulkan, Apple Docker (CPU), CPU and converter. Pick the matching backend and preserve the models, cache and config volumes.</p>
-  <pre><code># NVIDIA CUDA (Turing+, 6GB+ VRAM recommended)
-docker run -d --name jellyfin-ai-upscaler \
-  --gpus all -p 5000:5000 \
-  -v upscaler-models:/app/models \
-  -e API_TOKEN=change-me-please \
-  kuscheltier/jellyfin-ai-upscaler:docker7
-
-# Intel OpenVINO (Arc, iGPU, N100)
-docker run -d --name jellyfin-ai-upscaler \
-  --device /dev/dri -p 5000:5000 \
-  -v upscaler-models:/app/models \
-  -e API_TOKEN=change-me-please \
-  kuscheltier/jellyfin-ai-upscaler:docker7-intel
-
-# AMD ROCm (RDNA2+)
-docker run -d --name jellyfin-ai-upscaler \
-  --device=/dev/kfd --device=/dev/dri \
-  --group-add <VIDEO_GID> --group-add <RENDER_GID> -p 5000:5000 \
-  -v upscaler-models:/app/models \
-  -e API_TOKEN=change-me-please \
-  kuscheltier/jellyfin-ai-upscaler:docker7-amd
-
-# CPU-only fallback (works everywhere, slow)
-docker run -d --name jellyfin-ai-upscaler \
-  -p 5000:5000 \
-  -v upscaler-models:/app/models \
-  -e API_TOKEN=change-me-please \
-  kuscheltier/jellyfin-ai-upscaler:docker7-cpu</code></pre>
+  <p>Use the <a href="hardware.html#configurator">Docker configurator</a> to select your hardware and network, set up a private API token and copy the matching command. The service can bind to loopback or join Jellyfin’s private Docker network. Keep existing volumes when upgrading.</p>
 
   <h2>5 · Wire plugin → AI service</h2>
   <ol>
     <li>Open the plugin config: <em>Dashboard → Plugins → AI Upscaler Plugin → Settings</em>.</li>
     <li>Under <strong>AI Service</strong>:
       <ul>
-        <li><strong>URL:</strong> <code>http://&lt;docker-host&gt;:5000</code></li>
-        <li><strong>API Token:</strong> the <code>API_TOKEN</code> value from the docker run above (leave blank if you omitted it)</li>
+        <li><strong>URL:</strong> the service URL shown by the configurator</li>
+        <li><strong>API Token:</strong> the <code>API_TOKEN</code> value from your private <code>upscaler.env</code> file</li>
       </ul>
     </li>
     <li>Click <em>Test Connection</em>. You should see a green <em>Online</em> badge and the real auth posture (<code>token-configured</code> vs <code>auth-disabled</code>).</li>
@@ -135,8 +110,9 @@ docker run -d --name jellyfin-ai-upscaler \
 
 <footer class="footer">
   <div class="footer-inner">
-    <div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.39</div>
+    <div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.40</div>
     <div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div>
+    <div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div>
   </div>
 </footer>
 <script src="assets/nav.js"></script>

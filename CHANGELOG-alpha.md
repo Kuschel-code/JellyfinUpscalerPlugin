@@ -1,33 +1,25 @@
-# Jellyfin AI Upscaler v1.8.3.39-alpha.2
+# Jellyfin AI Upscaler v1.8.3.40-alpha.3
 
-**Manual test build for Jellyfin 12 and .NET 10.** Jellyfin sees numeric version 1.8.3.39. The stable catalog remains on [v1.8.3.37](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.37). This release contains only the plugin. Keep your existing AI service.
+**Prerelease for Jellyfin 12 and .NET 10.** Use a separate test server. The stable catalog stays on v1.8.3.37.
 
-## Changes since Alpha 1
+## What to try
 
-- MKV jobs retain additional audio tracks, subtitles and attachments. Video jobs now prefer the average frame rate when the reported rates disagree. Paths containing spaces are supported.
-- HDR checks read decoded frame metadata when stream metadata is incomplete. Ambiguous HDR input is rejected. The Intel VA-API path uses the correct sharpening filter.
-- The sidebar and quick menu use the correct Jellyfin routes and read the reported GPU mode. The plugin limits parallel access to OpenCV models.
-- The alpha branch includes additional AI service fixes for concurrent OpenCV calls and GPU device access checks. These Python changes require a service built from that source. This release publishes no Docker image.
+- **Dashboard → Setup wizard & GPU repair** checks the configured service and explains AMD ROCm, Vulkan, Intel, NVIDIA, Apple, Windows and CPU setups. Review the model recommendation before saving. The optional local benchmark produces a JSON report for you to review. Sharing is manual.
+- **Models → AI Comparison View** renders up to ten seconds of local SDR video at 5 fps without audio. Choose one or two installed single-frame models. The source appears on the left. Input is capped at 320 × 180. Frames are processed by your configured AI service, and the last model stays active. Enter your expected full-size processing speed and total bitrate for a rough time and file size estimate.
+- **Settings → Library Scan** supports a model and quality profile for each library. Smart Night Mode waits between videos during playback or AI activity. Schedule the task inside the chosen window in server time. An active encode can finish after the window closes.
+- [Model lab](https://kuschel-code.github.io/JellyfinUpscalerPlugin/lab.html) · [Hardware configurator](https://kuschel-code.github.io/JellyfinUpscalerPlugin/hardware.html#configurator) · [Build and model agent status](https://kuschel-code.github.io/JellyfinUpscalerPlugin/status.html) · [Previous alpha](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.39-alpha.2)
 
-## Try the optional models
-
-As an administrator, open **Models → Tested in Alpha 2 (ONNX)**, select an entry and choose **Import**. The AI service must accept uploads. The plugin downloads the selected file from its author and verifies SHA-256. Weights are separate from the ZIP. Your default stays unchanged.
-
-- [StarSample V2 Lite FP32](https://github.com/Derpiesaurus/models/releases/tag/v2.0_Lite) adds a 2× option for cartoons.
-- [StarSample V2 Lite NS FP32](https://github.com/Derpiesaurus/models/releases/tag/v2.0_Lite_NS) restores at 1× and keeps the original size.
-- [LiveAction V1 SPAN](https://openmodeldb.info/models/2x-LiveActionV1-SPAN) pins the existing 2× film model by jcj83429. CC BY-NC-SA 4.0 restricts it to noncommercial use.
-
-Derpiesaurus labels both StarSample releases CC0. OpenModelDB lists different terms. Verify the exact file's license before commercial use. All three imports completed short CPU video jobs. Compare the output on your own material.
+The ZIP contains the plugin. Weights and Docker images are separate. The [AI service source](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/tree/v1.8.3.40-alpha.3/docker-ai-service) updates provider reporting, clears stale GPU status when switching to OpenCV and checks the selected Vulkan device. Existing images do not receive these changes by installing the ZIP.
 
 ## Install on a test server
 
 1. Download the ZIP and SHA256SUMS.txt from this release. In the download directory run `sha256sum -c SHA256SUMS.txt` or compare the ZIP's SHA-256 using PowerShell Get-FileHash.
 2. Stop Jellyfin. Back up the plugin and its settings. Move any existing AI Upscaler plugin folder outside the plugins directory.
-3. Extract the ZIP directly into a new folder named `AI Upscaler Plugin_1.8.3.39` inside Jellyfin's plugins directory. The DLLs and meta.json belong at the top level of that folder.
+3. Extract the ZIP directly into a new folder named `AI Upscaler Plugin_1.8.3.40` inside Jellyfin's plugins directory. The DLLs and meta.json belong at the top level of that folder.
 4. Start Jellyfin and verify the alpha label on the plugin settings page. Reload the web client.
 
-**Rollback:** Stop Jellyfin, remove the alpha folder, restore the previous plugin folder and settings, then restart. The stable feed will not automatically downgrade this higher numeric version.
+**To roll back**, stop Jellyfin, remove the alpha folder, restore the previous plugin folder and settings, then restart. The stable feed will not automatically downgrade this higher numeric version.
 
-## Limits and feedback
+## Validation limits
 
-Tested on Jellyfin 12 with short SDR and PQ clips, two audio tracks and a text subtitle. Intel VA-API filtering was checked separately. GPU inference, HDR display quality, variable frame timing and long library jobs need further testing. MP4 may reject bitmap subtitles. Use MKV to retain them. This build does not resolve the AMD image report [#102](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/issues/102) or guarantee GPU availability [#90](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/issues/90). Report the server version, image tag, GPU, steps and expected versus actual result in [Issues](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/issues). Remove credentials and private paths from logs.
+The preview was tested on Jellyfin 12 with a CPU model. A small ncnn test network also ran on Intel graphics through Vulkan. AMD ROCm, AMD Vulkan, NVIDIA, Apple and Windows hardware still need hands-on testing. The AMD image report [#102](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/issues/102) remains outside this plugin release. For issues, include the image tag, device, model and reproduction steps. Remove credentials and private paths first.

@@ -272,7 +272,7 @@
             <!-- Header -->
             <div class="upscaler-header">
                 <h1><span class="material-icons upscaler-logo" aria-hidden="true">auto_awesome</span>AI Upscaler Plugin <span id="service-badge" class="status-pill status-pill--checking">Checking...</span></h1>
-                <div class="upscaler-header-meta">v1.8.3.39-alpha.2 &middot; AI Upscaling + Filters + Face Restore</div>
+                <div class="upscaler-header-meta">v1.8.3.40-alpha.3 &middot; AI Upscaling + Filters + Face Restore</div>
             </div>
 
             <!-- Tab bar: plain buttons, so keyboards and TV remotes can reach every tab -->
@@ -341,6 +341,53 @@
 
             <!-- ==================== TAB: DASHBOARD ==================== -->
             <div id="tab-dashboard" class="tab-content">
+                <details id="wiz-panel">
+                    <summary>Setup wizard &amp; GPU repair</summary>
+                    <div class="details-body" style="line-height:1.55;overflow-wrap:anywhere;">
+                        <h3>1 · Check the AI service</h3>
+                        <p>Save your AI Service URL and API token in Settings first. This check uses the saved connection and can run a small inference test.</p>
+                        <div class="selectContainer">
+                            <label for="wiz-target">Expected runtime</label>
+                            <select id="wiz-target">
+                                <option value="auto">Detect automatically</option>
+                                <option value="rocm">AMD · ROCm</option>
+                                <option value="vulkan">AMD or Intel · Vulkan / ncnn</option>
+                                <option value="cuda">NVIDIA · CUDA</option>
+                                <option value="intel">Intel · OpenVINO</option>
+                                <option value="coreml">Apple · CoreML</option>
+                                <option value="directml">Windows · DirectML</option>
+                                <option value="cpu">CPU only</option>
+                            </select>
+                        </div>
+                        <div class="quick-actions" style="align-items:center;">
+                            <button type="button" class="raised" id="wiz-check">Check connection &amp; GPU</button>
+                            <a href="https://kuschel-code.github.io/JellyfinUpscalerPlugin/hardware.html#configurator" target="_blank" rel="noopener noreferrer">Hardware setup guide ↗</a>
+                        </div>
+                        <p role="status" id="wiz-health"></p>
+                        <div id="wiz-findings" hidden>
+                            <h3>2 · Review your hardware</h3>
+                            <ul id="wiz-diagnostics" style="padding-left:1.25rem;"></ul>
+                            <h3>3 · Choose a model</h3>
+                            <p id="wiz-choice" role="status"></p>
+                            <button type="button" class="raised" id="wiz-apply" disabled>Use in Custom mode</button>
+                        </div>
+                        <div style="border-top:1px solid var(--border);margin-top:1rem;">
+                            <h3>Optional · Community benchmark</h3>
+                            <p>Test the model currently loaded on the service, independent of unsaved settings. One warmup and five timed runs use a synthetic image. This can briefly slow other jobs.</p>
+                            <button type="button" class="raised" id="wiz-measure">Run local benchmark</button>
+                            <p id="wiz-result" role="status"></p>
+                            <div id="wiz-export" hidden>
+                                <label for="wiz-json">Review the complete report. Nothing is uploaded.</label>
+                                <textarea id="wiz-json" rows="10" readonly style="font-family:var(--mono);"></textarea>
+                                <div class="quick-actions" style="align-items:center;">
+                                    <button type="button" class="raised" id="wiz-copy">Copy JSON</button>
+                                    <button type="button" class="raised" id="wiz-download">Download JSON</button>
+                                    <a href="https://kuschel-code.github.io/JellyfinUpscalerPlugin/lab.html#community" target="_blank" rel="noopener noreferrer">How to share results ↗</a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </details>
 
                 <!-- v1.8.3.12 - one switch between Auto (benchmark-driven) and Custom -->
                 <div class="upscaler-card" style="display:flex;align-items:center;gap:0.9rem;flex-wrap:wrap;">
@@ -485,6 +532,24 @@
                         <div class="form-col selectContainer"><label class="selectLabel" for="comparison-item">Media Item</label><select id="comparison-item"></select></div>
                         <div class="form-col" style="padding-top:1.4rem;"><button type="button" id="btn-compare" class="raised">Generate Comparison</button></div>
                     </div>
+                    <details style="margin:1rem 0">
+                        <summary>10-second model comparison &amp; job estimate</summary>
+                        <p class="fieldDescription">Select a video above. Compare its first 10 seconds at 5 fps, silent, with up to 320 × 180 input pixels. SDR only. Frames go to your configured AI service. Previewing changes its active model.</p>
+                        <div class="form-row">
+                            <label class="form-col selectContainer">Installed model A<select id="clip-a"></select></label>
+                            <label class="form-col selectContainer">Optional model B<select id="clip-b"></select></label>
+                        </div>
+                        <div class="form-row">
+                            <label class="form-col">Expected processing speed (fps)<input type="number" id="clip-speed" min="0.01" step="any" value="5"></label>
+                            <label class="form-col">Expected total bitrate (Mbit/s)<input type="number" id="clip-rate" min="0.01" step="any" value="8"></label>
+                        </div>
+                        <p id="clip-estimate" role="status"></p>
+                        <p class="fieldDescription">Estimates use the two editable assumptions above. Enter a measured full-size speed and include audio in the bitrate. Encoding, temporary files and other jobs may add time and disk usage.</p>
+                        <button type="button" class="raised" id="clip-run">Create preview</button>
+                        <button type="button" class="raised" id="clip-stop" disabled>Cancel</button>
+                        <p role="status" id="clip-status"></p>
+                        <div id="clip-results"></div>
+                    </details>
                     <div id="comparison-container" style="display:none;">
                         <div class="two-col">
                             <div style="text-align:center;display:inline-block;width:48%;vertical-align:top;">
@@ -763,6 +828,22 @@
                                     <span style="color:var(--text-secondary);font-size:0.9em;">Loading libraries&hellip;</span>
                                 </div>
                                 <input type="hidden" id="EnabledLibraryIds" />
+                            <details style="margin:1rem 0;">
+                                <summary style="cursor:pointer;font-weight:600;">Library profiles</summary>
+                                <p class="fieldDescription">Override the model or quality for scheduled video scans. Scan Scope still decides which libraries run. Choose both global defaults to remove an override.</p>
+                                <div id="LibraryScanProfiles"></div>
+                            </details>
+                            <div class="checkboxContainer">
+                                <label><input id="EnableSmartNightMode" type="checkbox" /> Smart Night Mode</label>
+                                <div class="fieldDescription">Start new videos only while Jellyfin playback and AI jobs are idle. The current video can finish. The scan checks again every 30 seconds until the window closes.</div>
+                            </div>
+                            <div id="nightHours" hidden>
+                                <div class="form-row">
+                                    <div class="form-col selectContainer"><label class="selectLabel" for="NightStartHour">Start (server time)</label><select id="NightStartHour"></select></div>
+                                    <div class="form-col selectContainer"><label class="selectLabel" for="NightEndHour">End (server time)</label><select id="NightEndHour"></select></div>
+                                </div>
+                                <div class="fieldDescription">Set the Scan &amp; Upscale Library trigger under Scheduled Tasks inside this window. The default trigger is 03:00. Runs outside the window are skipped.</div>
+                            </div>
                                 <div class="fieldDescription">Select one or more libraries to scope the nightly scan. Leave empty to scan <strong>all</strong> libraries (legacy behavior).</div>
                             </div>
                             <div class="form-row">
@@ -2038,7 +2119,7 @@
                 });
                 select.appendChild(g);
             }
-            group('Tested in Alpha 2 (ONNX)', featured, false, _importOptionLabel);
+            group('Tested ONNX imports', featured, false, _importOptionLabel);
             group('Ready to use (ONNX)', ready, false, _importOptionLabel);
             if (convertible.length) {
                 group(_importConverterAvailable ? 'Convertible (.pth → ONNX)' : 'Convertible - needs the docker7-converter image',
@@ -2243,6 +2324,7 @@
                 // v1.6.1.21 - Categories that DON'T belong in the upscale-model dropdown:
                 //   interpolation = RIFE (frame interp, takes 2 frames as input -> /upscale call returns 500)
                 //   face_restore  = GFPGAN/CodeFormer (operate on 512x512 face crops, not full frames)
+                if (page.refreshPreviewModels) page.refreshPreviewModels();
                 var upscaleModels = modelsData.filter(isUpscalerModel);
 
                 var select = page.querySelector('#Model');
@@ -2368,6 +2450,401 @@
             sel.value = hasSaved ? savedValue : sel.options[0].value;
         }
 
+        function initWizard(page) {
+            var el = id => page.querySelector('#wiz-' + id);
+            var check = el('check'), apply = el('apply'), measure = el('measure');
+            if (!check || check.onclick) return;
+            var panel = el('panel');
+            try {
+                if (panel && !localStorage.getItem('upscaler.setup.v1')) {
+                    panel.open = true;
+                    localStorage.setItem('upscaler.setup.v1', 'seen');
+                }
+            } catch (_) { /* Private browsing can disable local storage. */ }
+            var model = page.querySelector('#Model'), scale = page.querySelector('#ScaleFactor');
+            var auto = page.querySelector('#EnableAutoModelSelection');
+            var candidate, reviewed, report;
+            var get = path => ApiClient.ajax({type: 'GET', url: ApiClient.getUrl('Upscaler/' + path), dataType: 'json'});
+            var list = value => Array.isArray(value) ? value : [];
+            var installed = m => isUpscalerModel(m) && m.downloaded === true && m.custom === false;
+            var settings = () => [model.value, scale.value, auto.checked, page.querySelector('#AiServiceUrl').value, el('target').value];
+            function note(text) {
+                var li = document.createElement('li');
+                li.textContent = text;
+                el('diagnostics').appendChild(li);
+            }
+
+            function diagnose(gpu, devices, loaded, expected) {
+                var cards = list(devices.gpus).length ? devices.gpus : list(gpu.gpu_list);
+                note(cards.length ? 'Detected devices: ' + cards.map(card => card.name || card.type).join(', ')
+                    : 'No GPU enumerated. Choose the expected runtime above to troubleshoot a missing device.');
+                if (typeof gpu.using_gpu !== 'boolean') {
+                    note('GPU verification unavailable. Check the service version and retry when the service is idle.');
+                }
+                var active = list(gpu.active_providers), available = list(gpu.onnx_providers);
+                var vulkan = active.includes('VulkanComputeProvider') && loaded && loaded.type === 'ncnn';
+                var amd = /ROCM|MIGraphX/.test(active.join(' '));
+                var coreml = active.includes('CoreMLExecutionProvider');
+                var directml = active.includes('DmlExecutionProvider');
+                var test = (gpu.inference_test || {}).status;
+                var verified = loaded && loaded.type === 'onnx' && gpu.using_gpu === true && test === 'ok';
+                if (active.length) note('Provider list: ' + active.join(', '));
+                if (!loaded) note('No loaded model confirmed. Load a model on the service and check again to verify acceleration.');
+                else if (vulkan) note('Vulkan / ncnn selected. The ONNX check does not test Vulkan. Run the benchmark and verify GPU activity on the host.');
+                else if (loaded.type === 'pb') note('OpenCV model loaded. Use a compatible ONNX or ncnn model to test the GPU runtime.');
+                else if (gpu.using_gpu === false) note(gpu.gpu_requested ? 'CPU fallback reported for the loaded model.' : 'CPU execution reported.');
+                else if (verified && active.some(p => /^(ROCM|MIGraphX|CUDA|Tensorrt|OpenVINO|Dml|CoreML)ExecutionProvider$/.test(p))) {
+                    note((amd ? 'AMD ROCm' : coreml ? 'Apple CoreML' : directml ? 'Windows DirectML' : 'GPU') + ' reported active for ' + loaded.id + '. The ONNX inference test passed.');
+                } else note('GPU inference is unconfirmed. A provider list alone does not verify acceleration.');
+                if (test === 'failed') note('ONNX inference failed. Check the service log for shape or memory errors, then try a smaller model.');
+                if (gpu.gpu_unavailable_reason) note('Service diagnostic: ' + String(gpu.gpu_unavailable_reason).slice(0, 400));
+                if (expected === 'cpu') return;
+                var nodes = list(gpu.render_nodes);
+                var has = type => cards.some(c => c.type === type);
+                var target = expected;
+                if (target === 'auto') {
+                    if (coreml || available.includes('CoreMLExecutionProvider')) target = 'coreml';
+                    else if (directml || available.includes('DmlExecutionProvider')) target = 'directml';
+                    else if (vulkan) target = 'vulkan';
+                    else if (amd || has('amd') || /ROCM|MIGraphX/.test(available.join(' '))) target = 'rocm';
+                    else if (has('nvidia')) target = 'cuda';
+                    else if (has('intel')) target = 'intel';
+                }
+                if (gpu.gpu_requested === false) note('GPU disabled. For acceleration, set USE_GPU=true on the AI service and restart it.');
+                if (target === 'coreml' && (!coreml || !verified)) {
+                    note('Apple CoreML: run the AI service natively on Apple Silicon with arm64 Python and requirements-apple.txt. Docker on macOS uses the CPU. Load an ONNX model and check for CoreMLExecutionProvider.');
+                } else if (target === 'directml' && (!directml || !verified)) {
+                    note('Windows DirectML: use native Windows with a DirectX 12 GPU and current driver. Check for DmlExecutionProvider in onnxruntime-directml, set ONNX_PROVIDERS=DmlExecutionProvider,CPUExecutionProvider and reload an ONNX model.');
+                }
+                if (['rocm', 'vulkan', 'intel'].includes(target)) {
+                    if (!nodes.length) note('No render node reported. On Linux, pass /dev/dri to the container and verify the host driver.');
+                    var blocked = nodes.filter(n => n.accessible === false);
+                    if (blocked.length) {
+                        var gids = blocked.map(n => n.gid).filter(Number.isInteger);
+                        note('Render access denied. Add the host render node’s numeric GID' + (gids.length ? ' (' + gids.join(', ') + ')' : '') + ' to Compose group_add and recreate the container. Keep device permissions restricted.');
+                    } else if (nodes.some(n => n.accessible === true)) note('Render node access confirmed.');
+                }
+                if (target === 'rocm') {
+                    if (!amd || !verified) {
+                        note('AMD ROCm: verify /dev/kfd and /dev/dri inside docker7-amd. Check read/write access as the service user and add the host device GIDs to group_add. Load an ONNX model and check again.');
+                        if (!/ROCM|MIGraphX/.test(available.join(' '))) note('No ROCm provider reported. Check the image and host driver compatibility. For unsupported cards, try docker7-vulkan with an ncnn model.');
+                    }
+                } else if (target === 'vulkan' && !vulkan) {
+                    note('Vulkan: use docker7-vulkan, verify the Vulkan driver with vulkaninfo in the container and load an ncnn model. ROCm and /dev/kfd are unnecessary for this path.');
+                } else if (target === 'cuda' && (!gpu.using_gpu || !/CUDA|Tensorrt/.test(active.join(' ')))) {
+                    note('CUDA: verify the NVIDIA driver and Container Toolkit, grant GPU access and check nvidia-smi inside the NVIDIA container.');
+                } else if (target === 'intel' && (!gpu.using_gpu || !active.includes('OpenVINOExecutionProvider'))) {
+                    note('Intel: verify the OpenVINO image and OpenCL runtime. Check that clinfo lists a GPU inside the container.');
+                }
+                if (gpu.wsl2 && gpu.wsl2.is_wsl2_environment && !gpu.wsl2.wsl_lib_mounted) note('WSL2: mount /usr/lib/wsl read-only and include /usr/lib/wsl/lib in LD_LIBRARY_PATH.');
+            }
+
+            function suggest(models, recommendation, loaded, target) {
+                var preferred = recommendation.recommended_model;
+                var ids = [preferred].concat(list(recommendation.alternatives), loaded && loaded.id, 'fsrcnn-x2');
+                if (target === 'cpu') ids = ['fsrcnn-x2', 'espcn-x2', 'fsrcnn-x3'];
+                if (target === 'vulkan' || (target === 'auto' && loaded && loaded.type === 'ncnn')) {
+                    ids = [loaded && loaded.id, 'ncnn-realesrgan-x4', 'ncnn-realsr-x4', 'ncnn-realesrgan-anime-x4'];
+                    models = models.filter(m => m.type === 'ncnn');
+                }
+                var pick = ids.map(id => models.find(m => m.id === id && installed(m))).find(Boolean);
+                if (!pick || !Array.from(model.options).some(o => o.value === pick.id)) {
+                    el('choice').textContent = 'No compatible installed choice in Settings. Install a supported model on the service, refresh the page and check again.';
+                    return;
+                }
+                var scales = [].concat(pick.scale).filter(n => Number.isInteger(n) && n > 0);
+                if (!scales.length) {
+                    el('choice').textContent = 'No supported scale reported. Check the service model catalog.';
+                    return;
+                }
+                var factor = pick.id === preferred && scales.includes(recommendation.recommended_scale) ? recommendation.recommended_scale : scales[0];
+                candidate = {id: pick.id, scale: factor};
+                var reason = pick.id === preferred ? recommendation.reason : 'Installed alternative.';
+                el('choice').textContent = pick.id + ' · ' + factor + '×. ' + (reason || '') + ' Applying sets Custom mode, model and scale only. Review in Settings before saving.';
+                apply.disabled = false;
+            }
+
+            check.onclick = async function() {
+                if (check.disabled) return;
+                check.disabled = measure.disabled = apply.disabled = true;
+                el('findings').hidden = true;
+                el('diagnostics').textContent = '';
+                el('health').textContent = 'Checking the saved connection…';
+                reviewed = settings();
+                try {
+                    var health = await get('service-health');
+                    if ((health.available ?? health.Available) !== true) {
+                        el('health').textContent = 'Service unavailable. Check the saved URL, port and network from Jellyfin, then verify the container is running.';
+                        return;
+                    }
+                    var latency = health.latencyMs ?? health.LatencyMs;
+                    el('health').textContent = 'Connected' + (Number.isFinite(latency) ? ' · ' + latency + ' ms' : '') + '. Checking hardware and models…';
+                    var results = await Promise.all(['gpu-verify', 'gpus', 'models', 'recommend'].map(path => get(path).catch(() => null)));
+                    var models = list((results[2] || {}).models);
+                    var loaded = models.find(m => m.loaded === true);
+                    el('health').textContent = 'Connected' + (Number.isFinite(latency) ? ' · ' + latency + ' ms' : '') + (loaded ? ' · ' + loaded.id + ' loaded' : '');
+                    el('findings').hidden = false;
+                    diagnose(results[0] || {}, results[1] || {}, loaded, reviewed[4]);
+                    suggest(models, results[3] || {}, loaded, reviewed[4]);
+                } catch (_) {
+                    el('health').textContent = 'Check failed. Verify the saved connection, Jellyfin administrator access and service logs, then retry.';
+                } finally {
+                    check.disabled = measure.disabled = false;
+                }
+            };
+            apply.onclick = function() {
+                if (apply.disabled || !candidate) return;
+                if (settings().some((v, i) => v !== reviewed[i]) || !Array.from(model.options).some(o => o.value === candidate.id)) {
+                    apply.disabled = true;
+                    el('choice').textContent = 'Settings changed since the check. Run it again to review the current recommendation.';
+                    return;
+                }
+                if ((model.value || auto.checked) && !window.confirm('Replace ' + (auto.checked ? 'Auto mode' : model.value + ' at ' + scale.value + '×') + ' with ' + candidate.id + ' at ' + candidate.scale + '× in the form?')) return;
+                model.value = candidate.id;
+                updateScaleOptions(page, candidate.scale);
+                updateFavoriteButton(page);
+                auto.checked = page.querySelector('#DashboardAutoMode').checked = false;
+                _updateModeTexts(page, false);
+                apply.disabled = true;
+                el('choice').textContent = 'Custom mode · ' + model.value + ' · ' + scale.value + '× staged. Open Settings and choose Save Settings to persist your changes.';
+            };
+
+            // Only reviewed public single-image models may appear in a shareable report.
+            var publicModels = new Set([
+                'realesrgan-x4', 'realesrgan-x4-256', 'fsrcnn-x2', 'fsrcnn-x3',
+                'fsrcnn-x4', 'espcn-x2', 'espcn-x3', 'espcn-x4',
+                'lapsrn-x2', 'lapsrn-x4', 'lapsrn-x8', 'edsr-x2',
+                'edsr-x3', 'edsr-x4', 'span-x2', 'span-x4',
+                'realesrgan-x2-plus', 'realesrgan-animevideo-x4', 'swinir-x4', 'clearreality-x4',
+                'nomosuni-compact-x2', 'lsdir-compact-x4', 'swinir-small-x2', 'swinir-small-x4',
+                'ultrasharp-v2-x4', 'nomos2-dat2-x4', 'nomos2-realplksr-x4', 'fsdedither-x4',
+                'anime-compact-x4', 'apisr-anime-x2', 'purephoto-realplksr-x4', 'nomos8kdat-x4',
+                'fallin-soft-x2', 'ncnn-realesrgan-x4', 'ncnn-realesrgan-anime-x4', 'ncnn-realsr-x4',
+                'omnisr-x2', 'omnisr-x4', 'nafnet-denoise', 'realesr-general-x4v3',
+                'realesr-general-wdn-x4v3', 'realwebphoto-v4-dat2-x4', 'nomoswebphoto-realplksr-x4', 'dejpg-realplksr-1x',
+                'denoise-realplksr-1x', 'foolhardy-remacri-x4', 'nmkd-siax-x4', 'nomos8k-hat-l-x4',
+                'textures-rgt-s-x4', 'lsdir-compact-v2-x4', 'spanx2-ch48',
+            ]);
+            measure.onclick = async function() {
+                if (measure.disabled) return;
+                check.disabled = measure.disabled = true;
+                report = el('json').value = '';
+                el('export').hidden = true;
+                el('result').textContent = 'Checking the loaded model…';
+                try {
+                    var current = list((await get('models')).models).find(m => m.loaded === true);
+                    if (!current || !installed(current) || !publicModels.has(current.id)) {
+                        el('result').textContent = 'Load a supported built-in single-image model on the service first. Custom models cannot be shared.';
+                        return;
+                    }
+                    el('result').textContent = 'Measuring ' + current.id + '…';
+                    var result = await get('model-benchmark');
+                    if (!result || result.error || result.model !== current.id || ![].concat(current.scale).includes(result.scale)
+                        || !Number.isInteger(result.scale) || result.scale < 1 || result.scale > 8
+                        || typeof result.input_size !== 'string' || !/^([1-9][0-9]{0,3})x\1$/.test(result.input_size)
+                        || typeof result.using_gpu !== 'boolean'
+                        || ![result.avg_time_ms, result.fps].every(v => Number.isFinite(v) && v > 0)) {
+                        el('result').textContent = 'No valid timing for this model. Keep the same model loaded and retry when the service is idle.';
+                        return;
+                    }
+                    report = JSON.stringify({
+                        schema: 'jellyfin-upscaler-benchmark-v1', model: current.id, scale: result.scale,
+                        input_size: result.input_size, samples: 5, avg_time_ms: result.avg_time_ms,
+                        fps: result.fps, using_gpu: result.using_gpu
+                    }, null, 2);
+                    el('json').value = report;
+                    el('result').textContent = result.avg_time_ms + ' ms per ' + result.input_size + ' tile · ' + result.fps + ' tiles/s. The GPU flag is service-reported. These timings do not predict full video playback speed.';
+                    el('export').hidden = false;
+                } catch (error) {
+                    el('result').textContent = error && error.status === 401
+                        ? 'Authentication failed. Match the saved AI Service API Token to API_TOKEN on the service.'
+                        : 'Benchmark unavailable. Check the service token and loaded model, then retry when the service is idle.';
+                } finally {
+                    check.disabled = measure.disabled = false;
+                }
+            };
+            el('copy').onclick = async function() {
+                if (!report) return;
+                try {
+                    await navigator.clipboard.writeText(report);
+                    el('result').textContent = 'JSON copied to clipboard.';
+                } catch (_) {
+                    el('json').select();
+                    el('result').textContent = 'Clipboard unavailable. Copy the selected JSON manually or download it.';
+                }
+            };
+            el('download').onclick = function() {
+                if (!report) return;
+                var link = document.createElement('a');
+                link.href = URL.createObjectURL(new Blob([report], {type: 'application/json'}));
+                link.download = 'jellyfin-upscaler-benchmark.json';
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+            };
+        }
+
+        function initScheduling(page) {
+            var toggle = page.querySelector('#EnableSmartNightMode');
+            var hours = page.querySelector('#nightHours');
+            var start = page.querySelector('#NightStartHour');
+            var end = page.querySelector('#NightEndHour');
+            if (!toggle || toggle.dataset.ready) return;
+            toggle.dataset.ready = '1';
+            for (var hour = 0; hour < 24; hour++) {
+                var label = String(hour).padStart(2, '0') + ':00';
+                start.add(new Option(label, hour));
+                end.add(new Option(label, hour));
+            }
+            toggle.onchange = function() { hours.hidden = !toggle.checked; };
+            start.onchange = function() {
+                if (start.value === end.value) end.value = (Number(start.value) + 1) % 24;
+                Array.from(end.options).forEach(function(opt) { opt.disabled = opt.value === start.value; });
+            };
+        }
+
+        function renderLibraryProfiles(page, libs) {
+            var container = page.querySelector('#LibraryScanProfiles');
+            var profiles = page._scanProfiles;
+            if (!container || !profiles) return;
+            container.textContent = '';
+            var models = (modelsData || []).filter(isUpscalerModel);
+            var presets = {
+                'fsrcnn-x2': 'Fast CPU',
+                'anime-compact-x4': 'Anime',
+                'span-x2': 'Film'
+            };
+            (libs || []).forEach(function(lib) {
+                var key = String(lib.id).replace(/-/g, '').toLowerCase();
+                var current = profiles.get(key) || {};
+                var row = document.createElement('div');
+                row.className = 'form-row';
+                row.style.marginBottom = '0.75rem';
+                function field(title) {
+                    var wrapper = document.createElement('label');
+                    wrapper.className = 'form-col selectContainer';
+                    wrapper.style.minWidth = '0';
+                    wrapper.textContent = lib.name + ' · ' + title;
+                    var select = document.createElement('select');
+                    select.style.width = '100%';
+                    wrapper.appendChild(select);
+                    row.appendChild(wrapper);
+                    return select;
+                }
+                var model = field('Model');
+                model.add(new Option('Global model', ''));
+                model.add(new Option('Auto by content', 'auto'));
+                Object.keys(presets).forEach(function(id) {
+                    var entry = models.find(function(m) { return m.id === id; });
+                    if (entry) model.add(new Option(presets[id] + ' · ' + entry.name, id));
+                });
+                models.forEach(function(m) {
+                    if (m.id && !presets[m.id] && m.id !== 'auto') model.add(new Option(m.name || m.id, m.id));
+                });
+                model.value = current.Model || '';
+                if (model.selectedIndex < 0) model.add(new Option(current.Model + ' (saved)', current.Model, true, true));
+                var quality = field('Quality');
+                quality.add(new Option('Global quality', ''));
+                ['High', 'Medium', 'Low'].forEach(function(q) { quality.add(new Option(q, q.toLowerCase())); });
+                quality.value = current.QualityLevel || '';
+                row.onchange = function() {
+                    if (model.value || quality.value) {
+                        profiles.set(key, { LibraryId: lib.id, Model: model.value, QualityLevel: quality.value });
+                    } else {
+                        profiles.delete(key);
+                    }
+                };
+                container.appendChild(row);
+            });
+        }
+
+        function estimateVideo(seconds, fps, speed, rate) {
+            if (![seconds, fps, speed, rate].every(n => Number.isFinite(n) && n > 0)) return null;
+            return { minutes: seconds * fps / speed / 60, megabytes: seconds * rate / 8 };
+        }
+
+        function initVideoPreview(page) {
+            var find = id => page.querySelector('#' + id);
+            var run = find('clip-run'), stop = find('clip-stop'), item = find('comparison-item');
+            if (!run || run.onclick) return;
+            var a = find('clip-a'), b = find('clip-b'), status = find('clip-status');
+            var controller, urls = [];
+            function estimate() {
+                var opt = item.selectedOptions[0];
+                var value = opt && estimateVideo(+opt.dataset.seconds, +opt.dataset.fps,
+                    +find('clip-speed').value, +find('clip-rate').value);
+                find('clip-estimate').textContent = value
+                    ? 'Full video estimate · ' + (value.minutes < 1 ? Math.ceil(value.minutes * 60) + ' s' : Math.ceil(value.minutes) + ' min') + ' · ' + Math.ceil(value.megabytes) + ' MB'
+                    : 'Select a video with duration and frame rate, and enter positive values.';
+            }
+            function clear() {
+                if (controller) controller.abort();
+                urls.forEach(url => URL.revokeObjectURL(url));
+                urls = [];
+                find('clip-results').textContent = status.textContent = '';
+            }
+            page.clearVideoPreview = clear;
+            item.addEventListener('change', function() { clear(); estimate(); });
+            a.onchange = b.onchange = clear;
+            find('clip-speed').oninput = find('clip-rate').oninput = estimate;
+            stop.onclick = function() { if (controller) controller.abort(); };
+            page.refreshPreviewModels = function() {
+                [a, b].forEach(function(sel) {
+                    var previous = sel.value;
+                    sel.replaceChildren(new Option(sel === b ? 'None' : 'Choose installed model', ''));
+                    modelsData.filter(isUpscalerModel).forEach(function(m) {
+                        if (!m.downloaded || m.input_frames > 1 || !(m.scale >= 1 && m.scale <= 4)) return;
+                        var opt = new Option(m.name || m.id, m.id);
+                        opt.dataset.scale = m.scale;
+                        sel.add(opt);
+                    });
+                    if (Array.from(sel.options).some(o => o.value === previous)) sel.value = previous;
+                });
+                estimate();
+            };
+            page.refreshPreviewModels();
+            run.onclick = async function() {
+                if (controller) return;
+                clear();
+                if (!item.value || !a.value || a.value === b.value) {
+                    status.textContent = 'Select media and one or two distinct installed models.';
+                    return;
+                }
+                controller = new AbortController();
+                run.disabled = true;
+                stop.disabled = false;
+                try {
+                    for (var opt of [a.selectedOptions[0], b.selectedOptions[0]]) {
+                        if (!opt || !opt.value) continue;
+                        status.textContent = 'Rendering ' + opt.textContent + '…';
+                        var path = 'Upscaler/preview/' + encodeURIComponent(item.value);
+                        var url = ApiClient.getUrl(path, {model: opt.value, scale: opt.dataset.scale});
+                        var response = await fetch(url, {method: 'POST', signal: controller.signal,
+                            headers: { 'Authorization': 'MediaBrowser Token="' + ApiClient.accessToken() + '"' }});
+                        if (!response.ok) {
+                            var error = await response.json().catch(() => ({}));
+                            throw new Error(error.message || 'Preview failed (HTTP ' + response.status + ').');
+                        }
+                        var blob = await response.blob();
+                        if (controller.signal.aborted) return;
+                        var video = document.createElement('video'), label = document.createElement('p');
+                        label.textContent = 'Original (left) · ' + opt.textContent + ' (right)';
+                        video.controls = video.playsInline = video.loop = true;
+                        video.style.width = '100%';
+                        video.src = URL.createObjectURL(blob);
+                        urls.push(video.src);
+                        find('clip-results').append(label, video);
+                    }
+                    status.textContent = 'Ready. Press play to compare.';
+                } catch (e) {
+                    status.textContent = controller.signal.aborted ? 'Preview cancelled.' : e.message;
+                } finally {
+                    controller = null;
+                    run.disabled = false;
+                    stop.disabled = true;
+                }
+            };
+        }
+
         function updateScaleOptions(page, requestedScale) {
             var modelId = page.querySelector('#Model').value;
             var model = modelsData.find(function(m) { return m.id === modelId; });
@@ -2398,12 +2875,12 @@
         function loadMediaItems(page) {
             try {
                 ApiClient.getItems(ApiClient.getCurrentUserId(), {
-                    IncludeItemTypes: 'Movie,Episode',
+                    IncludeItemTypes: 'Movie,Episode,Video',
                     Recursive: true,
                     Limit: 50,
                     SortBy: 'DateCreated',
                     SortOrder: 'Descending',
-                    Fields: 'Path'
+                    Fields: 'MediaStreams'
                 }).then(function(result) {
                     var selects = [
                         page.querySelector('#comparison-item'),
@@ -2417,11 +2894,14 @@
                         result.Items.forEach(function(item) {
                             var label = item.Type === 'Episode' && item.SeriesName
                                 ? item.SeriesName + ' — ' + item.Name + ' [EP]'
-                                : item.Name + (item.ProductionYear ? ' (' + item.ProductionYear + ')' : '') + ' [Movie]';
+                                : item.Name + (item.ProductionYear ? ' (' + item.ProductionYear + ')' : '') + ' [' + item.Type + ']';
                             selects.forEach(function(sel) {
                                 if (!sel) return;
                                 var opt = document.createElement('option');
                                 opt.value = item.Id;
+                                var stream = (item.MediaStreams || []).find(x => x.Type === 'Video');
+                                opt.dataset.seconds = (item.RunTimeTicks || 0) / 10000000;
+                                opt.dataset.fps = stream && (stream.AverageFrameRate || stream.RealFrameRate) || 0;
                                 opt.textContent = label;
                                 sel.appendChild(opt);
                             });
@@ -2435,6 +2915,7 @@
         var _librariesCache = null;
 
         function _renderLibraryChips(page, libs, selectedIds) {
+            renderLibraryProfiles(page, libs);
             var container = page.querySelector('#EnabledLibraryIdsList');
             var hidden = page.querySelector('#EnabledLibraryIds');
             if (!container || !hidden) return;
@@ -2496,6 +2977,20 @@
         // ===== CONFIG LOAD/SAVE =====
         function loadConfig(page) {
             ApiClient.getPluginConfiguration(pluginId).then(function(config) {
+                if (page.querySelector('#EnableSmartNightMode')) {
+                    initScheduling(page);
+                    page._scanProfiles = new Map();
+                    (config.LibraryScanProfiles || []).forEach(function(p) {
+                        if (p && p.LibraryId) page._scanProfiles.set(p.LibraryId.replace(/-/g, '').toLowerCase(), p);
+                    });
+                    var smartNight = page.querySelector('#EnableSmartNightMode');
+                    smartNight.checked = !!config.EnableSmartNightMode;
+                    smartNight.onchange();
+                    var nightStart = page.querySelector('#NightStartHour');
+                    nightStart.value = config.NightStartHour ?? 22;
+                    page.querySelector('#NightEndHour').value = config.NightEndHour ?? 6;
+                    nightStart.onchange();
+                }
                 // Store config globally for perf monitor / benchmark fetch calls
                 window._pluginConfig = config;
 
@@ -2668,7 +3163,13 @@
 
                 var libHidden = page.querySelector('#EnabledLibraryIds');
                 if (libHidden) config.EnabledLibraryIds = libHidden.value || '';
-                config.PluginVersion = '1.8.3.39';
+                if (page._scanProfiles) {
+                    config.LibraryScanProfiles = Array.from(page._scanProfiles.values());
+                    config.EnableSmartNightMode = page.querySelector('#EnableSmartNightMode').checked;
+                    config.NightStartHour = Number(page.querySelector('#NightStartHour').value);
+                    config.NightEndHour = Number(page.querySelector('#NightEndHour').value);
+                }
+                config.PluginVersion = '1.8.3.40';
 
                 ApiClient.updatePluginConfiguration(pluginId, config).then(function() {
                     showToast('Settings saved!');
@@ -3907,6 +4408,8 @@
 
             var page = document.querySelector('#UpscalerConfigurationPage');
             if (!page) { _pageShowRunning = false; return; }
+            initWizard(page);
+            initVideoPreview(page);
 
             // v1.8.3.20 - load the i18n helper and its catalogue before the first
             // render. Both are page resources: one fetch each on first open, cached
@@ -3964,6 +4467,7 @@
                     clearInterval(refreshInterval);
                     refreshInterval = null;
                 }
+                if (e.target.clearVideoPreview) e.target.clearVideoPreview();
                 // Stop perf monitor polling to prevent interval accumulation in SPA
                 stopPerfMonitor();
                 _initialized = false;

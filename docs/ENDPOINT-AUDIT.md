@@ -1,6 +1,6 @@
 # Endpoint audit — which routes anything actually calls
 
-Updated for v1.8.3.39-alpha.2 by extracting every `[HttpVerb(...)]` from
+Updated for v1.8.3.40-alpha.3 by extracting every `[HttpVerb(...)]` from
 `Controllers/UpscalerController.cs` and searching for its real call form
 (`Upscaler/<path>` and `api/Upscaler/<path>`) across three consumer groups:
 
@@ -19,11 +19,13 @@ which. The Models tab loads the pinned ONNX choices from `GET Upscaler/models/fe
 
 | | Count |
 |---|---:|
-| Routes on the controller | **72** |
+| Routes on the controller | **73** |
 
 Jellyfin 12 serves these routes under `/Upscaler/` relative to the configured base URL. The former `/api/Upscaler/` prefix in the sidebar and quick menu returned HTTP 404. Count controller actions separately from UI references. Dynamic paths and shared prefixes make substring counts unreliable.
 
 ## Selected routes and their consumers
+
+The Models tab uses the admin-only `POST Upscaler/preview/{itemId}` to generate a temporary SDR comparison.
 
 ### External API
 

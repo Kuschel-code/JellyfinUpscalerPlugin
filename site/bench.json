@@ -1,0 +1,72 @@
+{
+  "date": "2026-12-19",
+  "device": "Intel Core i5-6500 · CPU only",
+  "samples": 5,
+  "models": [
+    {
+      "id": "fsrcnn-x2",
+      "name": "FSRCNN",
+      "source": "https://github.com/Saafke/FSRCNN_Tensorflow",
+      "license": "Apache-2.0",
+      "scale": 2,
+      "sha256": "366b33f0084c7b3f2bf6724f0a2c77bca94fcec9d7b6d72389d330073b380d5c",
+      "vramMB": null,
+      "image": "assets/lab/fsrcnn-x2.png",
+      "timesMs": [
+        71.15,
+        66.16,
+        66.36,
+        81.4,
+        74.47
+      ],
+      "ms": 71.15,
+      "psnr": 34.58,
+      "ssim": 0.9442
+    },
+    {
+      "id": "nomosuni-compact-x2",
+      "name": "NomosUni Compact · Helaman",
+      "source": "https://openmodeldb.info/models/2x-NomosUni-compact-otf-medium",
+      "license": "CC BY 4.0",
+      "scale": 2,
+      "sha256": "75c3f46fb2efd5866d35a39ccd15ffed3277c5afe6da16e6351276a8a087b5e7",
+      "vramMB": null,
+      "image": "assets/lab/nomosuni-compact-x2.png",
+      "timesMs": [
+        997.94,
+        974.23,
+        1017.7,
+        1035.45,
+        1024.99
+      ],
+      "ms": 1017.7,
+      "psnr": 32.05,
+      "ssim": 0.8994
+    },
+    {
+      "id": "omdb-2x-starsample-v2-lite-fp32",
+      "name": "StarSample V2 Lite FP32 · Derpiesaurus",
+      "source": "https://github.com/Derpiesaurus/models/releases/tag/v2.0_Lite",
+      "license": "CC0",
+      "scale": 2,
+      "sha256": "d7676a9a67f895d2a8ffaec4a6c76612b555368d71875e4ef6547e2e2f760f55",
+      "vramMB": null,
+      "image": "assets/lab/omdb-2x-starsample-v2-lite-fp32.png",
+      "timesMs": [
+        720.72,
+        691.41,
+        744.09,
+        743.54,
+        767.84
+      ],
+      "ms": 743.54,
+      "psnr": 37.87,
+      "ssim": 0.9768
+    }
+  ],
+  "original": "assets/lab/original.png",
+  "reference": "assets/lab/reference.png",
+  "method": "One synthetic illustration, 320×180 JPEG to 640×360. Median of five interleaved single-thread runs after one warm-up per model on a shared host. Includes pixel conversion, excludes file I/O and loading. PSNR and mean channel SSIM compare the full output to the original artwork. Results may differ on film or anime. GPU memory was not measured.",
+  "opencv": "4.14.0",
+  "onnxruntime": "1.32.0"
+}

@@ -3,7 +3,7 @@
 (function() {
     'use strict';
 
-    const PLUGIN_VERSION = '1.8.3.39';
+    const PLUGIN_VERSION = '1.8.3.40';
     var _observer = null;
     var _observerAttached = false;
 

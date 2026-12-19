@@ -2000,12 +2000,11 @@ async def lifespan(app: FastAPI):
     logger.info(f"CPU: {state.cpu_name} ({state.cpu_cores} cores)")
     logger.info(f"GPU: {state.gpu_name} ({state.gpu_memory})")
     
-    # Detect available ONNX providers
+    # Capabilities do not identify the active model backend.
+    state.providers = []
     if ONNX_AVAILABLE:
-        state.providers = ort.get_available_providers()
-        logger.info(f"ONNX Runtime Providers: {state.providers}")
+        logger.info(f"ONNX Runtime Providers: {ort.get_available_providers()}")
     else:
-        state.providers = ["OpenCV-DNN"]
         logger.warning("ONNX Runtime not available. Install with: pip install onnxruntime-gpu")
     
     state.use_gpu = os.getenv("USE_GPU", "true").lower() == "true"
@@ -2173,6 +2172,7 @@ async def load_opencv_model(model_name: str, model_info: dict, model_path: Path)
         
         with _model_lock:
             state.cv_model = sr
+            state.providers = ["CUDAExecutionProvider" if state.use_gpu and cuda_device_count > 0 else "CPUExecutionProvider"]
             state.cv_model_name = model_name
             state.cv_model_scale = scale
             state.current_model = model_name
@@ -2283,7 +2283,14 @@ async def load_ncnn_model(model_name: str, model_info: dict, model_path: Path) -
 
     try:
         net = ncnn.Net()
-        net.opt.use_vulkan_compute = True
+        # A Vulkan-capable build can expose a software adapter (e.g. llvmpipe).
+        # ncnn classifies discrete, integrated and virtual GPUs as types 0, 1, 2.
+        use_vulkan = (state.use_gpu and hasattr(ncnn, "get_gpu_count")
+                      and 0 <= gpu_id < ncnn.get_gpu_count()
+                      and ncnn.get_gpu_info(gpu_id).type() in (0, 1, 2))
+        if use_vulkan:
+            net.set_vulkan_device(gpu_id)
+        net.opt.use_vulkan_compute = use_vulkan
         net.opt.num_threads = 4
         # ncnn reports a bad file through its return code, not an exception.
         if net.load_param(str(param_path)) != 0:
@@ -2291,7 +2298,7 @@ async def load_ncnn_model(model_name: str, model_info: dict, model_path: Path) -
         if net.load_model(str(bin_path)) != 0:
             raise RuntimeError(f"ncnn could not load the weights in {bin_path.name}")
         upscaler = net
-        logger.info(f"ncnn-Vulkan: Loaded {model_name} (GPU {gpu_id})")
+        logger.info("Loaded %s on %s", model_name, f"Vulkan device {gpu_id}" if use_vulkan else "CPU")
 
         with _model_lock:
             state.ncnn_upscaler = upscaler
@@ -2302,7 +2309,11 @@ async def load_ncnn_model(model_name: str, model_info: dict, model_path: Path) -
             state.current_model_type = "ncnn"
             state.current_model_input_frames = model_info.get("input_frames", 1)
             state.onnx_model_scale = scale  # For compatibility with benchmark
-            state.providers = ["VulkanComputeProvider"]
+            state.providers = ["VulkanComputeProvider" if use_vulkan else "CPUExecutionProvider"]
+            state.gpu_unavailable_reason = (
+                f"No hardware Vulkan device at index {gpu_id}. Check the driver and render node."
+                if state.use_gpu and not use_vulkan else None
+            )
             # Clear competing backends to prevent stale references
             state.cv_model = None
             state.onnx_session = None
@@ -4223,20 +4234,18 @@ _NON_CPU_PROVIDERS = frozenset({
     "CUDAExecutionProvider", "TensorrtExecutionProvider",
     "OpenVINOExecutionProvider", "ROCMExecutionProvider",
     "MIGraphXExecutionProvider", "CoreMLExecutionProvider",
-    "DmlExecutionProvider",
+    "DmlExecutionProvider", "VulkanComputeProvider",
 })
 
 
 def gpu_is_active() -> bool:
-    """True when a non-CPU execution provider is active. Before any model is
-    loaded (provider list still empty) fall back to the requested USE_GPU
-    intent so a freshly started GPU box doesn't read 'no GPU'."""
+    """Report the active backend only after a provider has been selected."""
     if state.providers:
         # OpenVINO stays in the provider list when it runs on its CPU device (issue #90),
         # which is not a GPU.
         return any(p in _NON_CPU_PROVIDERS and not (p == "OpenVINOExecutionProvider" and state.openvino_on_cpu)
                    for p in state.providers)
-    return state.use_gpu
+    return False
 
 
 @app.get("/health")
@@ -4610,10 +4619,12 @@ def _detect_backend() -> str:
     """Best-effort backend label. There is no single stored backend value, so
     derive it from the live ONNX provider list, falling back to device hints
     when no model is loaded yet. Returns one clean key:
-    nvidia | amd | intel | intel-wsl2 | apple | directml | cpu."""
+    nvidia | amd | vulkan | intel | intel-wsl2 | apple | directml | cpu."""
     providers = state.providers or []
     if any("Tensorrt" in p or "CUDA" in p for p in providers):
         return "nvidia"
+    if "VulkanComputeProvider" in providers:
+        return "vulkan"
     if any("ROCM" in p or "MIGraphX" in p for p in providers):
         return "amd"
     if any("OpenVINO" in p for p in providers):
@@ -4688,6 +4699,7 @@ async def doctor():
         "nvidia": "Grant the GPU: compose `deploy.resources.reservations.devices: "
                   "[{driver: nvidia, count: all, capabilities: [gpu]}]` "
                   "(older Docker: `runtime: nvidia`; CLI: `docker run --gpus all`).",
+        "vulkan": "Expose /dev/dri and its render group. Check vulkaninfo and use an ncnn model.",
         "amd": "Pass ROCm devices: `--device=/dev/kfd --device=/dev/dri` + the HOST's "
                "numeric video/render GIDs (`group_add: [\"<gid>\"]`, `stat -c '%g' /dev/dri/renderD128`).",
         "intel": "Pass the render node: `--device=/dev/dri` + the HOST's numeric render GID "
@@ -4714,6 +4726,10 @@ async def doctor():
     if gpu_active:
         checks.append({"check": "gpu_provider_active", "status": "ok",
                        "detail": f"active providers: {providers}", "fix": None})
+    elif not providers:
+        checks.append({"check": "gpu_provider_active", "status": "warn",
+                       "detail": "No active provider reported yet.",
+                       "fix": "Load a compatible upscaler and rerun diagnostics."})
     elif gpu_eps and passthrough_ok:
         # WS2: the onnxruntime build HAS GPU EPs and a GPU device is passed, but none
         # is active -> the GPU runtime failed to initialise (the image is correct).

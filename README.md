@@ -1,28 +1,48 @@
-# Jellyfin AI Upscaler Plugin v1.8.3.39-alpha.2 — Jellyfin 12
+<h1 align="center">
+  <img src="assets/upscaler-header.svg" width="100%" alt="AI Upscaler — real-time playback and library processing">
+</h1>
 
-[![Built with Claude Opus 5.5](https://img.shields.io/badge/Built%20with-Claude%20Opus%205.5-D97757?logo=anthropic&logoColor=white&style=for-the-badge)](https://www.anthropic.com/claude)
+<p align="center">
+  Community plugin for <a href="https://jellyfin.org/"><img src="assets/jellyfin.svg" width="19" height="19" alt=""> <strong>Jellyfin 12</strong></a> · .NET 10<br>
+  <sub><a href="#ai-assisted-development"><strong>AI-assisted development</strong></a> with Claude, ChatGPT and Codex</sub>
+</p>
 
-> **Built with Claude Opus 5.5** — this plugin is developed with [Anthropic's Claude models](https://www.anthropic.com/claude): **Opus 5.5 for v1.8.3.33–v1.8.3.37** (including the review of v1.8.3.31–v1.8.3.32 before it), Opus 5 for v1.8.3.13–v1.8.3.30, Fable 5 for v1.8.3.5–v1.8.3.12 and Opus 4.8 before that. v1.8.3.31, v1.8.3.32 and the two v1.8.3.38/39 alpha builds were prepared with OpenAI Codex. Code, Dockerfiles, CI workflows and documentation are written in a pair-programming style with the model; the maintainer ([Kuschel-code](https://github.com/Kuschel-code)) reviews, tests and publishes every change. Commits made with Claude carry a `Co-Authored-By: Claude` trailer as disclosure.
+<p align="center">
+  <a href="#download-statistics"><img alt="23,103 GitHub ZIP downloads" src="https://img.shields.io/badge/GitHub%20downloads-23%2C103-8054CB?style=flat-square&amp;logo=github&amp;labelColor=212940"></a>
+  <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Kuschel-code/JellyfinUpscalerPlugin?style=flat-square&amp;label=Stars&amp;logo=github&amp;labelColor=212940&amp;color=7355C7"></a>
+  <a href="https://hub.docker.com/r/kuscheltier/jellyfin-ai-upscaler"><img alt="Docker pulls" src="https://img.shields.io/docker/pulls/kuscheltier/jellyfin-ai-upscaler?style=flat-square&amp;logo=docker&amp;label=Docker%20pulls&amp;labelColor=212940&amp;color=087EA9"></a>
+  <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/actions/workflows/build.yml"><img alt="Build status on main" src="https://img.shields.io/github/actions/workflow/status/Kuschel-code/JellyfinUpscalerPlugin/build.yml?branch=main&amp;style=flat-square&amp;label=Build&amp;labelColor=212940"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/License-MIT-425481?style=flat-square&amp;labelColor=212940"></a>
+</p>
 
----
+<p align="center">
+  <a href="https://kuschel-code.github.io/JellyfinUpscalerPlugin/"><strong>Project website &amp; Ask AI</strong></a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#ai-models">Models</a> ·
+  <a href="#docker-image-tags">Hardware</a> ·
+  <a href="#support">Support</a>
+</p>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Jellyfin Version](https://img.shields.io/badge/Jellyfin-12.0+-00A4DC.svg)](https://jellyfin.org)
-[![Docker Hub](https://img.shields.io/docker/pulls/kuscheltier/jellyfin-ai-upscaler?logo=docker&label=Docker%20Hub)](https://hub.docker.com/r/kuscheltier/jellyfin-ai-upscaler)
-[![Docker Image](https://img.shields.io/docker/v/kuscheltier/jellyfin-ai-upscaler?logo=docker&label=Latest)](https://hub.docker.com/r/kuscheltier/jellyfin-ai-upscaler)
-[![Documentation](https://img.shields.io/badge/Docs-kuschel--code.github.io-blueviolet)](https://kuschel-code.github.io/JellyfinUpscalerPlugin/)
+Enhance video while you watch in Jellyfin Web, or save a higher-resolution copy for your TV, phone or tablet. Library jobs keep the original file and write the new version alongside it.
 
-AI-powered video upscaling for Jellyfin. Upscale SD content to HD/4K using neural networks, with AI inference in a Docker service and video decoding/encoding on the Jellyfin host.
+> [!TIP]
+> **Have a question?** [Ask the support assistant](https://kuschel-code.github.io/JellyfinUpscalerPlugin/). Try “Why isn’t my GPU being used?” Open the site menu to browse all guides.
 
-## Alpha 2 · manual installation only
+## Alpha 3 · manual installation only
 
-[Download v1.8.3.39-alpha.2 and checksum](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.39-alpha.2) · [Installation, rollback and test checklist](CHANGELOG-alpha.md) · [Stable v1.8.3.37](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.37)
+[Download v1.8.3.40-alpha.3 and checksum](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.40-alpha.3) · [Installation, rollback and test checklist](CHANGELOG-alpha.md) · [Stable v1.8.3.37](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.37)
 
-Use a **Jellyfin 12 test server with .NET 10**. Jellyfin shows **1.8.3.39**. Back up your settings and move any existing plugin folder outside the plugins directory before installing. To roll back, stop Jellyfin, remove the alpha folder, restore your backup and restart. The catalog below installs the stable version.
+Use a **Jellyfin 12 test server with .NET 10**. Jellyfin shows **1.8.3.40**. Back up your settings and move any existing plugin folder outside the plugins directory before installing. To roll back, stop Jellyfin, remove the alpha folder, restore your backup and restart. The catalog below installs the stable version.
+
+### Try the new tools
+- Start in **Dashboard → Setup wizard & GPU repair**. Check AMD ROCm, Vulkan, NVIDIA CUDA, Intel OpenVINO, Apple Core ML, Windows DirectML or CPU. Review suggestions before saving. [Hardware & Docker setup](https://kuschel-code.github.io/JellyfinUpscalerPlugin/hardware.html#configurator)
+- Use **Models → AI Comparison View** for a short SDR preview with one or two installed models. Set your assumed full-size speed and bitrate to estimate processing time and output size. [Walkthrough](https://kuschel-code.github.io/JellyfinUpscalerPlugin/configuration.html#alpha-setup)
+- Set library-specific model and quality overrides in **Settings → Library Scan**. Smart Night Mode waits before starting another video when playback or AI processing is busy.
+- [Compare real CPU measurements](https://kuschel-code.github.io/JellyfinUpscalerPlugin/lab.html), share a reviewed JSON file voluntarily, or [check the model agent](https://kuschel-code.github.io/JellyfinUpscalerPlugin/status.html).
 
 Alpha 2 preserves multiple audio tracks and subtitles in MKV test clips, fixes incorrect frame rates, checks PQ metadata on decoded frames and corrects Intel VA-API sharpening. The sidebar and quick menu now use Jellyfin's plugin routes. Alpha 1's GPU status and library search fixes are included.
 
-For optional models, open **Models → Tested in Alpha 2 (ONNX)**, select a [model](#ai-models) and choose **Import**. The plugin checks the download against a pinned SHA-256. Keep your existing AI service with uploads enabled. The ZIP contains no weights or Docker image. The service-side OpenCV and GPU access changes are available in the alpha branch source only.
+For optional models, open **Models → Tested ONNX imports**, select a [model](#ai-models) and choose **Import**. The plugin checks the download against a pinned SHA-256. Keep your existing AI service with uploads enabled. The ZIP contains no weights or Docker image. The service-side OpenCV and GPU access changes are available in the alpha branch source only.
 
 **Fixed in v1.8.3.37:**
 - Real-time upscaling never started for users who are not administrators: the player read its settings through Jellyfin's admin-only plugin configuration (HTTP 403). It now reads `GET /Upscaler/config`, which carries only the player's settings and never the AI service URL, its token or the webhooks. Changing settings from the player menu still needs an administrator.
@@ -74,7 +94,7 @@ Jellyfin's plugin system tries to load ALL `.dll` files as .NET assemblies. Nati
 ┌──────────────────────────────────────────┐
 │  Jellyfin Server                         │
 │  ┌────────────────────────────────────┐  │
-│  │  AI Upscaler Plugin v1.8.3.39   │  │
+│  │  AI Upscaler Plugin v1.8.3.40   │  │
 │  │  ~1.6 MB — No native DLLs         │  │
 │  │  Sends frames via HTTP             │  │
 │  └──────────────┬─────────────────────┘  │
@@ -425,7 +445,7 @@ The full version history lives on the website and the release pages — this REA
 - **[Changelog (website)](https://kuschel-code.github.io/JellyfinUpscalerPlugin/changelog.html)** — every release in detail
 - **[GitHub Releases](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases)** — release notes and downloadable ZIPs
 
-**Current preview:** [v1.8.3.39-alpha.2](CHANGELOG-alpha.md). **Stable:** [v1.8.3.37](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.37).
+**Current preview:** [v1.8.3.40-alpha.3](CHANGELOG-alpha.md). **Stable:** [v1.8.3.37](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.37).
 
 ---
 
@@ -511,6 +531,16 @@ The plugin repository auto-updates checksums via CI. If you see a mismatch:
 - [GitHub Wiki](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/wiki)
 
 ---
+
+## Download statistics
+
+The GitHub badge counts ZIP downloads across all public releases, including previews, updates and repeat downloads. GitHub does not report unique users or active installations. Docker pulls are counted separately.
+
+The [weekly refresh](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/actions/workflows/import-catalog-refresh.yml) reads every page of the GitHub Releases API and excludes drafts, checksums and release notes.
+
+## AI-assisted development
+
+[Kuschel-code](https://github.com/Kuschel-code) uses **Claude** by Anthropic and **ChatGPT and Codex** by OpenAI to write code, investigate bugs, create tests and prepare documentation.
 
 ## License
 

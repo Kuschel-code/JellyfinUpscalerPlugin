@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Session;
 using MediaBrowser.Controller.Entities;
 using Jellyfin.Data.Enums;
 using MediaBrowser.Model.Entities;
@@ -24,6 +25,7 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
     {
         private readonly ILogger<LibraryUpscaleScanTask> _logger;
         private readonly ILibraryManager _libraryManager;
+        private readonly ISessionManager _sessions;
         private readonly HttpUpscalerService _httpUpscalerService;
         private readonly VideoProcessor _videoProcessor;
         private readonly UpscalerCore _upscalerCore;
@@ -38,10 +40,12 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
             HttpUpscalerService httpUpscalerService,
             VideoProcessor videoProcessor,
             UpscalerCore upscalerCore,
-            IUserManagerAdapter userManagerAdapter)
+            IUserManagerAdapter userManagerAdapter,
+            ISessionManager sessions)
         {
             _logger = logger;
             _libraryManager = libraryManager;
+            _sessions = sessions;
             _httpUpscalerService = httpUpscalerService;
             _videoProcessor = videoProcessor;
             _upscalerCore = upscalerCore;
@@ -68,12 +72,23 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
             };
         }
 
+        private bool IsBusy() =>
+            _sessions.Sessions.Any(s => s.NowPlayingItem != null && s.PlayState?.IsPaused != true)
+            || _videoProcessor.GetActiveJobs().Count > 0;
+
         public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
         {
             var config = Plugin.Instance?.Configuration;
             if (config == null || !config.EnablePlugin)
             {
                 _logger.LogInformation("AI Upscaler: Plugin disabled, skipping library scan");
+                return;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!SmartNightMode.InWindow(config, DateTime.Now.Hour))
+            {
+                _logger.LogInformation("Smart Night Mode: outside the configured hours, skipping this scan");
                 return;
             }
 
@@ -91,36 +106,13 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
             }
             _logger.LogInformation("AI Upscaler: Docker AI service is online");
 
-            // Parse library filter: empty = all libraries, else CSV of virtual-folder item IDs
-            var enabledLibraryIds = (config.EnabledLibraryIds ?? "")
-                .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
-                .Select(s => s.Trim())
-                .Where(s => Guid.TryParse(s, out _))
-                .Select(Guid.Parse)
-                .ToHashSet();
-
-            // Resolve library IDs to library paths (for path-based filtering post-fetch;
-            // InternalItemsQuery.ParentId only accepts a single GUID, and users may pick multiple).
-            HashSet<string>? enabledLibraryPaths = null;
-            if (enabledLibraryIds.Count > 0)
+            // Keep the default all-libraries scan independent of virtual-folder lookup.
+            IEnumerable<(string Id, string[] Locations)> Folders()
             {
-                var virtualFolders = _libraryManager.GetVirtualFolders();
-                enabledLibraryPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var vf in virtualFolders)
-                {
-                    if (Guid.TryParse(vf.ItemId, out var vfId) && enabledLibraryIds.Contains(vfId))
-                    {
-                        foreach (var loc in vf.Locations ?? Array.Empty<string>())
-                        {
-                            if (!string.IsNullOrEmpty(loc))
-                                enabledLibraryPaths.Add(Path.GetFullPath(loc));
-                        }
-                    }
-                }
-                _logger.LogInformation(
-                    "AI Upscaler: Library filter active — {Count} selected, {Paths} resolved paths",
-                    enabledLibraryIds.Count, enabledLibraryPaths.Count);
+                foreach (var folder in _libraryManager.GetVirtualFolders())
+                    yield return (folder.ItemId ?? "", folder.Locations ?? Array.Empty<string>());
             }
+            var plan = new LibraryScanPlan(config, Folders());
 
             // Get all video items from the library
             var query = new InternalItemsQuery
@@ -132,22 +124,6 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
 
             var items = _libraryManager.GetItemList(query);
 
-            if (enabledLibraryPaths != null && enabledLibraryPaths.Count > 0)
-            {
-                items = items.Where(it =>
-                {
-                    var p = it.Path;
-                    if (string.IsNullOrEmpty(p)) return false;
-                    var full = Path.GetFullPath(p);
-                    foreach (var lib in enabledLibraryPaths)
-                    {
-                        var libWithSep = lib.EndsWith(Path.DirectorySeparatorChar) ? lib : lib + Path.DirectorySeparatorChar;
-                        if (full.StartsWith(libWithSep, StringComparison.OrdinalIgnoreCase)) return true;
-                    }
-                    return false;
-                }).ToList();
-            }
-
             var totalItems = items.Count;
 
             _logger.LogInformation("AI Upscaler: Found {Total} video items to analyze", totalItems);
@@ -157,7 +133,7 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
             var minHeight = config.MinResolutionHeight > 0 ? config.MinResolutionHeight : 1080;
 
             // Phase 1: Scan and collect low-res items
-            var lowResVideos = new List<(Video video, int width, int height)>();
+            var lowResVideos = new List<(Video video, int width, int height, LibraryScanProfile? profile)>();
             var scanned = 0;
             var noResolutionCount = 0;
             var alreadyUpscaledCount = 0;
@@ -171,7 +147,7 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
                 // Use first 30% of progress for scanning
                 progress.Report((double)scanned / totalItems * 30);
 
-                if (item is not Video video || string.IsNullOrEmpty(video.Path))
+                if (item is not Video video || string.IsNullOrEmpty(video.Path) || !plan.TryResolve(video.Path, out var profile))
                 {
                     continue;
                 }
@@ -240,7 +216,7 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
 
                 if (detectedWidth < minWidth || detectedHeight < minHeight)
                 {
-                    lowResVideos.Add((video, detectedWidth.Value, detectedHeight.Value));
+                    lowResVideos.Add((video, detectedWidth.Value, detectedHeight.Value, profile));
                     _logger.LogDebug("AI Upscaler: Candidate: {Name} ({W}x{H})", video.Name, detectedWidth, detectedHeight);
                 }
                 else
@@ -271,13 +247,13 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
 
             // Phase 2: Process low-res videos through the AI upscaling pipeline
             // Get service status for multi-frame model detection
-            var serviceStatus = await _httpUpscalerService.GetServiceStatusAsync();
+            var serviceStatus = await _httpUpscalerService.GetServiceStatusAsync(cancellationToken);
             int serviceInputFrames = serviceStatus?.InputFrames ?? 1;
 
             var scaleFactor = config.ScaleFactor > 0 ? config.ScaleFactor : 2;
             var successCount = 0;
             var failCount = 0;
-            var scaleMismatchLogged = false;
+            var scaleMismatchLogged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             _logger.LogInformation(
                 "AI Upscaler: Starting upscaling of {Count} videos, scale={Scale}x, service input_frames={InputFrames}",
@@ -287,7 +263,16 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var (video, width, height) = lowResVideos[i];
+                if (!await SmartNightMode.WaitForIdleAsync(config, IsBusy,
+                    _httpUpscalerService.GetServiceStatusAsync, _logger, cancellationToken))
+                {
+                    _logger.LogInformation("Smart Night Mode: window closed, leaving {Remaining} videos for a later scan",
+                        lowResVideos.Count - i);
+                    return;
+                }
+
+                var (video, width, height, profile) = lowResVideos[i];
+                var settings = LibraryScanPlan.SettingsFor(config, profile);
                 var inputPath = video.Path;
                 var dir = Path.GetDirectoryName(inputPath) ?? "";
                 var ext = Path.GetExtension(inputPath);
@@ -300,7 +285,7 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
                 // model's native one, so the configured factor was only ever a label. Track
                 // what will REALLY happen, per video, and report that instead.
                 var effectiveScale = scaleFactor;
-                if (config.EnableAutoModelSelection && (string.IsNullOrEmpty(config.Model) || config.Model == "auto"))
+                if (settings.Automatic)
                 {
                     // v1.8.3.14 - use the detailed resolver and LOG the reasoning at
                     // Information level. Batch runs are exactly where nobody is
@@ -312,7 +297,8 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
                         width: width,
                         height: height,
                         isBatch: true,
-                        inputFrames: serviceInputFrames);
+                        inputFrames: serviceInputFrames,
+                        forceAuto: true);
                     model = autoPick.Model;
                     if (autoPick.Scale > 0) effectiveScale = autoPick.Scale;
                     if (autoPick.SubstitutedFrom != null)
@@ -330,15 +316,13 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
                 }
                 else
                 {
-                    model = config.Model ?? "realesrgan-x4";
+                    model = settings.Model;
                     var nativeScale = Services.ModelScale.NativeScaleOf(model);
                     if (nativeScale > 0 && nativeScale != scaleFactor)
                     {
-                        // Same model for the whole run, so this is a property of the config,
-                        // not of the file - say it once instead of once per episode.
-                        if (!scaleMismatchLogged)
+                        // Different libraries may use different models. Log once per model.
+                        if (scaleMismatchLogged.Add(model))
                         {
-                            scaleMismatchLogged = true;
                             _logger.LogInformation(
                                 "Model {Model} is a {Native}x model - the configured {Configured}x is not applied to AI upscaling.",
                                 model, nativeScale, scaleFactor);
@@ -370,7 +354,7 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
                     {
                         Model = model,
                         ScaleFactor = effectiveScale,
-                        QualityLevel = config.QualityLevel ?? "medium",
+                        QualityLevel = settings.Quality,
                         PreserveAudio = true,
                         PreserveSubtitles = true,
                         EnableAIUpscaling = true

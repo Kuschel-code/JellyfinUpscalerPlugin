@@ -199,6 +199,14 @@ namespace JellyfinUpscalerPlugin
         /// </summary>
         public string EnabledLibraryIds { get; set; } = "";
 
+        /// <summary>Overrides for scheduled video scans, keyed by Jellyfin virtual-folder ID.</summary>
+        public LibraryScanProfile[] LibraryScanProfiles { get; set; } = Array.Empty<LibraryScanProfile>();
+
+        /// <summary>Only start scheduled video jobs during idle server-local hours.</summary>
+        public bool EnableSmartNightMode { get; set; } = false;
+        public int NightStartHour { get; set; } = 22;
+        public int NightEndHour { get; set; } = 6;
+
         // ── Real-Time Upscaling ──────────────────────────────────────────
 
         /// <summary>Enable real-time upscaling during video playback.</summary>
@@ -601,6 +609,14 @@ namespace JellyfinUpscalerPlugin
         // ── Version Tracking ─────────────────────────────────────────────
 
         /// <summary>Current plugin version string for webhook payloads and diagnostics.</summary>
-        public string PluginVersion { get; set; } = "1.8.3.39";
+        public string PluginVersion { get; set; } = "1.8.3.40";
+    }
+
+    /// <summary>Empty fields inherit the corresponding global setting. "auto" requests content selection.</summary>
+    public sealed class LibraryScanProfile
+    {
+        public string LibraryId { get; set; } = string.Empty;
+        public string Model { get; set; } = string.Empty;
+        public string QualityLevel { get; set; } = string.Empty;
     }
 }

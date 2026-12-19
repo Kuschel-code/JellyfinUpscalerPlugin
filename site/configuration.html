@@ -10,7 +10,7 @@
 <body>
 <header class="topbar">
   <div class="topbar-inner">
-    <a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.39</span></a>
+    <a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.40</span></a>
     <nav class="nav" data-nav></nav>
     <div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div>
   </div>
@@ -19,6 +19,15 @@
 <main class="container-narrow">
   <h1>Configuration reference</h1>
   <p class="lead" style="color: var(--text-dim);">The settings page is organised into six tabs. Every control here maps 1:1 to a key in <code>PluginConfiguration.cs</code>.</p>
+
+  <h2 id="alpha-setup">Alpha 3 · Test on a short video</h2>
+  <ol>
+    <li>Save the AI service URL and token. Under Dashboard, open <strong>Setup wizard &amp; GPU repair</strong> and select your expected backend. Check the loaded model as well as the device. For AMD, choose ROCm or Vulkan to match your image.</li>
+    <li>In <strong>Models → AI Comparison View</strong>, choose a recent local SDR video. Open the 10-second comparison, select one or two installed models and press <strong>Create preview</strong>. Each player shows the source on the left and model output on the right. The sample uses up to 320 × 180 input pixels at 5 fps without audio. It changes the active service model.</li>
+    <li>Enter the expected full-size processing speed and total output bitrate. The estimate uses the video's duration and frame rate. Temporary files can require more space.</li>
+    <li>Under <strong>Settings → Library Scan</strong>, set the scan scope first. Profiles override model and quality within that scope. Enable Smart Night Mode and schedule <strong>Scan &amp; Upscale Library</strong> inside the window in server time. Running encodes finish. Playback or a busy AI service delays the next video.</li>
+  </ol>
+  <p>Benchmark sharing is optional. Review the JSON before <a href="lab.html#community">posting it publicly</a>. No report is sent automatically.</p>
 
   <h2>Settings tab</h2>
   <h3>AI Service connection</h3>
@@ -155,7 +164,7 @@
   </table>
 </main>
 
-<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.39</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div></div></footer>
+<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.40</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
 <script src="assets/nav.js"></script>
 </body>
 </html>

@@ -1,0 +1,60 @@
+/* Documentation tools share the type, color and spacing of the main guide. */
+.tool-section, #gallery, #ranking, #community { scroll-margin-top: 6rem; }
+.tool-section { margin: 2rem 0 3rem; padding: 1.5rem 0; border-top: 1px solid var(--rule-strong); }
+.tool-section h2, .status-grid h2 { margin: 0 0 .75rem; }
+.tool-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 1.25rem 0; }
+.tool-grid label, .tool-meta, .channel-links, .tool-links { font: 500 .84rem/1.6 var(--mono); color: var(--ink-dim); }
+.tool-grid select, .tool-grid input {
+  display: block; width: 100%; margin-top: .35rem; padding: .7rem;
+  font: 1rem var(--sans); background: var(--paper-tint); color: var(--ink);
+  border: 1px solid var(--rule-strong); border-radius: .55rem;
+}
+.tool-row, .channel-links, .tool-links { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem 1.3rem; }
+.channel-links, .tool-links { justify-content: center; }
+.channel-links span { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }
+.channel-links span + span a { color: var(--warn); }
+.tool-links { margin: .9rem auto 1.8rem; }
+.tool-row button, #lab-table button {
+  cursor: pointer; color: var(--ink); font: 500 .88rem var(--sans); background: var(--paper-tint);
+  border: 1px solid var(--rule-strong); border-radius: .55rem; padding: .7rem 1rem;
+}
+.tool-row button:hover, #lab-table button:hover { border-color: var(--accent); color: var(--accent-ink); }
+.tool-row button:disabled { opacity: .6; cursor: wait; }
+.tool-section :focus-visible, .tool-row :focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
+.tool-note, .tool-row small, .status-grid small, #lab-table small { color: var(--ink-dim); font-size: .88rem; }
+.status-grid > div { background: var(--paper-tint); padding: 1.4rem; border: 1px solid var(--rule); border-radius: var(--radius); }
+.status-grid h2 { font-size: 1.15rem; }
+.status-grid a { font: 500 clamp(1rem, 3.5vw, 1.3rem) var(--mono); overflow-wrap: anywhere; }
+.status-grid small, #lab-table small { display: block; margin-top: .35rem; }
+.status-grid [data-state="success"] { color: var(--ok); }
+.status-grid [data-state="failure"] { color: var(--danger); }
+.tool-section progress { display: block; width: 100%; height: .85rem; margin: 1rem 0 2rem; accent-color: var(--accent); }
+.roadmap-steps .tag { margin-right: .65rem; }
+.roadmap-steps li { padding-left: .4rem; }
+#configurator pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.lab-frame { position: relative; overflow: hidden; border-radius: var(--radius); background: var(--paper-deep); }
+.lab-frame img { display: block; width: 100%; height: auto; margin: 0; border: none; }
+#before-image, .lab-divider, #lab-split { position: absolute; inset: 0; }
+#before-image { clip-path: inset(0 calc(100% - var(--split)) 0 0); }
+.lab-divider { left: var(--split); width: 2px; background: white; box-shadow: 0 0 5px #0008; }
+.lab-divider::before {
+  content: "↔"; background: #101015; color: white; border: 2px solid white; border-radius: 50%;
+  position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: 2.4rem; height: 2.4rem;
+  display: grid; place-items: center; font: 1.3rem var(--sans);
+}
+#lab-split { width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.lab-frame:focus-within { outline: 3px solid var(--accent-ink); outline-offset: 3px; }
+.table-scroll { overflow-x: auto; }
+#lab-table { margin: .5rem 0; }
+#lab-table td:not(:first-child), #lab-table th:not(:first-child) { text-align: right; }
+#lab-table button { padding: .55rem .1rem; background: none; border: 0; white-space: nowrap; color: var(--accent-ink); }
+#lab-table [aria-sort="ascending"] button::after { content: " ↑"; }
+#lab-table [aria-sort="descending"] button::after { content: " ↓"; }
+#lab-table td:first-child { min-width: 10rem; }
+@media (max-width: 640px) {
+  .tool-grid { grid-template-columns: minmax(0, 1fr); gap: .7rem; }
+  .tool-links { gap: .5rem 1rem; }
+  .tool-section { margin: 1rem 0 1.5rem; }
+  .container-narrow > table { display: block; max-width: 100%; overflow-x: auto; }
+  .container-narrow { overflow-wrap: anywhere; }
+}

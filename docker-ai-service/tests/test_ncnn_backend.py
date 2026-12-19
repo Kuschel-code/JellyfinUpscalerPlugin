@@ -102,6 +102,7 @@ def _load(client, model_id=MODEL_ID):
     r = client.post("/models/load", data={"model_name": model_id, "use_gpu": "false"})
     assert r.status_code == 200, r.text
     assert r.json()["model_type"] == "ncnn"
+    assert r.json()["using_gpu"] is False
 
 
 def test_the_model_sees_rgb_in_0_1_and_the_frame_comes_back_as_bgr_0_255(service):
@@ -178,3 +179,18 @@ def _download_job(client, timeout=10.0):
             return job
         time.sleep(0.05)
     raise AssertionError(f"download job {job_id} did not finish: {job}")
+
+def test_ncnn_uses_selected_hardware_or_reports_cpu(service):
+    app_main, client, models_dir = service
+    _install_model(models_dir)
+    r = client.post("/models/load", data={"model_name": MODEL_ID, "use_gpu": "true", "gpu_device_id": 0})
+    assert r.status_code == 200, r.text
+    hardware = bool(hasattr(ncnn, "get_gpu_count") and ncnn.get_gpu_count()
+                    and ncnn.get_gpu_info(0).type() in (0, 1, 2))
+    assert r.json()["using_gpu"] is hardware
+    assert r.json()["providers"] == (["VulkanComputeProvider"] if hardware else ["CPUExecutionProvider"])
+    img = np.full((24, 40, 3), (40, 120, 200), np.uint8)
+    assert np.abs(app_main.upscale_with_ncnn(img).astype(int) - _expected(img)).max() <= 1
+    r = client.post("/models/load", data={"model_name": MODEL_ID, "use_gpu": "true", "gpu_device_id": 99})
+    assert r.status_code == 200
+    assert not r.json()["using_gpu"]

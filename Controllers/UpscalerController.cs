@@ -1252,6 +1252,51 @@ namespace JellyfinUpscalerPlugin.Controllers
             }
         }
 
+        private static readonly SemaphoreSlim PreviewSlot = new(1, 1);
+
+        [HttpPost("preview/{itemId}")]
+        [Authorize(Policy = "RequiresElevation")]
+        public async Task<IActionResult> PreviewClip(string itemId, [FromQuery] string model,
+            [FromQuery] int scale, [FromServices] HttpUpscalerService service, CancellationToken cancellationToken)
+        {
+            if (!Guid.TryParse(itemId, out var id) || id == Guid.Empty || string.IsNullOrEmpty(model) ||
+                model.Length > 128 || !ValidModelNameRegex.IsMatch(model) || model == "auto" ||
+                !ModelAvailability.IsUsableUpscaler(model) || scale is < 1 or > 4)
+                return BadRequest(new { message = "Choose a video and a 1× to 4× single-frame model." });
+
+            if (_libraryManager.GetItemById(id) is not Video video || string.IsNullOrEmpty(video.Path) ||
+                !IOFile.Exists(video.Path) || !IsInsideMediaLibrary(Path.GetFullPath(video.Path)))
+                return NotFound(new { message = "A local library video is required." });
+            if (_videoProcessor.GetActiveJobs().Count > 0 || !await PreviewSlot.WaitAsync(0, cancellationToken))
+                return Conflict(new { message = "Wait for the current video job or preview to finish." });
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(TimeSpan.FromMinutes(3));
+                var bytes = await VideoPreview.RenderAsync(video.Path, _mediaEncoder.EncoderPath,
+                    _mediaEncoder.ProbePath, service, model, scale, timeout.Token);
+                Response.Headers.CacheControl = "private, no-store";
+                return File(bytes, "video/mp4");
+            }
+            catch (NotSupportedException)
+            {
+                return BadRequest(new { message = "Video previews require a decodable SDR clip." });
+            }
+            catch (OperationCanceledException)
+            {
+                return StatusCode(408, new { message = "Preview cancelled or timed out." });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Preview failed for item {Id}", id);
+                return StatusCode(502, new { message = "Check that the service is idle and the selected single-frame model is installed at this scale." });
+            }
+            finally
+            {
+                PreviewSlot.Release();
+            }
+        }
+
         [HttpGet("compare/{itemId}")]
         [Produces(MediaTypeNames.Application.Json)]
         public async Task<ActionResult<object>> GetComparisonData(
@@ -2528,6 +2573,7 @@ namespace JellyfinUpscalerPlugin.Controllers
         /// Proxy: Run benchmark on the currently loaded model.
         /// </summary>
         [HttpGet("model-benchmark")]
+        [Authorize(Policy = "RequiresElevation")]
         [Produces(MediaTypeNames.Application.Json)]
         public async Task<ActionResult> ModelBenchmark()
         {
