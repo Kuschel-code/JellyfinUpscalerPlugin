@@ -58,7 +58,7 @@ def private_path(path, *, directory):
 $ErrorActionPreference = 'Stop'
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
 $item = Get-Item -LiteralPath $env:JELLYFIN_PRIVATE_PATH -Force
-$acl = Get-Acl -LiteralPath $item.FullName
+$acl = $item.GetAccessControl()
 $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
 if ($owner.Value -ne $sid.Value) {
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -69,7 +69,7 @@ foreach ($rule in @($acl.Access)) { $acl.RemoveAccessRuleSpecific($rule) }
 $flags = if ($item.PSIsContainer) { 'ContainerInherit,ObjectInherit' } else { 'None' }
 $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
     $sid, 'FullControl', $flags, 'None', 'Allow'))
-Set-Acl -LiteralPath $item.FullName -AclObject $acl
+$item.SetAccessControl($acl)
 """
         powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         subprocess.run([powershell, "-NoProfile", "-NonInteractive", "-Command", script],
