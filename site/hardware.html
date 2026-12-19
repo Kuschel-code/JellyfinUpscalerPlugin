@@ -5,13 +5,45 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hardware guide - Jellyfin AI Upscaler</title>
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="assets/tools.css">
 </head>
 <body>
 <header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.37</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
 
 <main class="container-narrow">
   <h1>Hardware guide</h1>
-  <p class="lead" style="color: var(--text-dim);">Which GPU + how much VRAM + which execution provider you actually need. No marketing fluff.</p>
+  <p class="lead">Choose a backend, connect Jellyfin and verify which device actually runs your model.</p>
+  <section id="configurator" class="tool-section">
+    <h2>Docker configurator</h2>
+    <p>For a new installation, create a private <code>upscaler.env</code> file with one line, <code>API_TOKEN=</code> followed by a long random secret. Keep it on your host and restrict access to your account. Run the command from that directory in a POSIX shell.</p>
+    <div class="tool-grid">
+      <label>AI service backend
+        <select id="backend">
+          <option value="cpu">CPU · ONNX</option><option value="amd">AMD · ROCm</option>
+          <option value="vulkan">AMD / Intel · Vulkan (ncnn)</option><option value="nvidia">NVIDIA · CUDA</option>
+          <option value="intel">Intel · OpenVINO</option><option value="apple">Apple Silicon · Docker CPU</option>
+          <option value="converter">Model converter</option>
+        </select>
+      </label>
+      <label>Jellyfin runs
+        <select id="connection"><option value="local">Directly on the Docker host</option><option value="shared">In a container on a shared network</option></select>
+      </label>
+      <label>Local host port<input id="port" inputmode="numeric" value="5000"></label>
+      <label hidden>Existing private Docker network<input id="network" value="jellyfin"></label>
+      <label hidden>Linux render node<input id="render-device" value="renderD128" spellcheck="false"></label>
+    </div>
+    <p id="backend-help" role="status"></p>
+    <pre><code id="docker-command"></code></pre>
+    <div class="tool-row"><button type="button" id="copy-docker" disabled>Copy command</button><span id="copy-result" role="status"></span></div>
+    <p>Use <code id="service-url">—</code> and the same token in <a href="installation.html">Jellyfin settings</a>. A shared network must already include Jellyfin. If upgrading, keep your current volume names and settings.</p>
+    <noscript>Enable JavaScript to generate a command or see the <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin#docker-image-tags">image guide</a>.</noscript>
+  </section>
+  <h2>AMD on Linux</h2>
+  <p>Check <code>ls -l /dev/dri/</code> and match the render node to your GPU. The command reads the numeric group ID of each required device on the host. If a node is missing or inaccessible, fix the driver or device permissions first. Keep privileged mode off.</p>
+  <ul>
+    <li><strong>ROCm</strong> needs a supported GPU, compatible host driver and <code>/dev/kfd</code>. Load an ONNX model and run a test. Check <code>/health</code> for <code>model_loaded</code>, <code>ROCMExecutionProvider</code> in <code>providers</code> and <code>using_gpu</code> set to true. A successful container start alone can hide CPU fallback. Check <code>docker logs jellyfin-ai-upscaler</code> for probe failures.</li>
+    <li><strong>Vulkan</strong> uses the render node with an ncnn model. Try it if ROCm is unavailable. Check <code>vulkaninfo --summary</code> on the host if installed, then confirm <code>model_type</code> is <code>ncnn</code> and observe GPU activity during a test.</li>
+  </ul>
 
   <h2>Client-side VSR vs. server-side upscaling - which one?</h2>
   <p>There are two fundamentally different ways to make a stream look sharper, and they are <em>not</em> interchangeable. Pick the wrong one and you either melt a Celeron NAS or get shader-grade results when you wanted Real-ESRGAN. This plugin is the <strong>server-side</strong> path; client-side VSR is the alternative you should reach for on weak hardware.</p>
@@ -33,19 +65,23 @@
   <h3>Vendor VSR (RTX VSR / Intel / AMD) - client-only by design</h3>
   <p>NVIDIA RTX Video Super Resolution and Intel Video Super Resolution are <em>driver/GPU features of the viewing device</em>. The server cannot invoke them - there is no API to drive another machine's display pipeline. If your client supports RTX VSR, turn it on in the GeForce/driver settings; it composes fine with a server that just streams the source untouched.</p>
 
-  <h2>The four providers, ranked</h2>
+  <h2>Choose a runtime for your hardware</h2>
+  <p>Model support and speed depend on the device, driver and workload. Start with one short clip and verify the active provider after loading the model.</p>
   <table>
-    <thead><tr><th>Tier</th><th>Provider</th><th>What it looks like</th></tr></thead>
+    <thead><tr><th>Hardware</th><th>Runtime</th><th>What to check</th></tr></thead>
     <tbody>
-      <tr><td><span class="tag success">1</span></td><td>NVIDIA CUDA (TensorRT opt-in)</td><td>RTX 2060 and up, ≥6 GB VRAM. CUDA is the default provider. TensorRT requires an image with compatible libraries and explicit opt-in.</td></tr>
-      <tr><td><span class="tag accent">2</span></td><td>Intel OpenVINO</td><td>Arc A-series discrete, Iris Xe iGPU, N100/N305 mini-PCs. Great power/perf for home-lab, needs <code>/dev/dri</code> in container.</td></tr>
-      <tr><td><span class="tag warn">3</span></td><td>AMD ROCm</td><td>RDNA2+ (6600/6700/7000 series) on Linux hosts with <code>/dev/kfd</code>. Works, but fewer models have official ROCm kernels.</td></tr>
-      <tr><td><span class="tag">4</span></td><td>CPU (ONNX)</td><td>AVX2-capable modern x86. Works for FSRCNN/ESPCN real-time, anything ESRGAN+ will be minutes-per-frame.</td></tr>
+      <tr><td>AMD</td><td>ROCm</td><td>Use a supported Linux GPU and matching driver. Check access to both <code>/dev/kfd</code> and the render node.</td></tr>
+      <tr><td>AMD, Intel or other Vulkan hardware</td><td>ncnn</td><td>Use a compatible pair of .param and .bin files. Verify a hardware adapter is selected. Software Vulkan runs on CPU.</td></tr>
+      <tr><td>Intel</td><td>OpenVINO</td><td>Pass the render node and verify the GPU target. OpenVINO can also execute on CPU.</td></tr>
+      <tr><td>NVIDIA</td><td>CUDA</td><td>Install the NVIDIA Container Toolkit. TensorRT requires compatible libraries and explicit opt-in.</td></tr>
+      <tr><td>Apple Silicon</td><td>Core ML</td><td>Run the service natively for acceleration. The Apple Docker image uses CPU.</td></tr>
+      <tr><td>Windows</td><td>DirectML</td><td>Use a native service with a compatible DirectX 12 device and DirectML provider.</td></tr>
+      <tr><td>CPU</td><td>OpenCV or ONNX Runtime</td><td>Start with a lightweight 2× model. Measure full-resolution processing speed before a library job.</td></tr>
     </tbody>
   </table>
 
   <h2>VRAM budget by model</h2>
-  <p>These numbers are measured on CUDA at FP16 with a single 1080p→4K pass. Double them for 4K→8K.</p>
+  <p>Use these as rough planning estimates for a single 1080p to 4K pass at FP16 on CUDA. Memory use varies with backend, tile size and model. Measure your own workload before increasing concurrency.</p>
   <table>
     <thead><tr><th>Model family</th><th>Min VRAM (FP16)</th><th>Comfort VRAM</th></tr></thead>
     <tbody>
@@ -83,7 +119,7 @@
     <li><strong>Provider:</strong> CUDA; optional TensorRT with matching image libraries</li>
     <li><strong>Good for:</strong> SwinIR-L, HAT-L, EDVR-M temporal, GFPGAN pipeline</li>
     <li><strong>Config:</strong> Max Concurrent Streams = 2, pre-processing cache on NVMe</li>
-    <li><strong>Expect:</strong> Near real-time 4× on any model</li>
+    <li><strong>Expect:</strong> Benchmark each model before relying on live playback</li>
   </ul>
 
   <h3>CPU-only NAS (e.g. Synology DS920+)</h3>
@@ -105,5 +141,6 @@
 
 <footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.37</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
 <script src="assets/nav.js"></script>
+<script src="assets/configurator.js"></script>
 </body>
 </html>

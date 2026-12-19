@@ -148,36 +148,12 @@
       .filter(function (r) { return r.s > 0; }).sort(function (a, b) { return b.s - a.s; });
   }
 
-  // --- live release facts (fetched once from the plugin feed; the feed is the
-  // source of truth, so the AI can never quote a stale "latest" version) ---
-  var LATEST = null; // { version, date, abi, changelog }
-  function loadLatest() {
-    fetch("https://raw.githubusercontent.com/" + REPO + "/main/repository-jellyfin.json", { cache: "no-cache" })
-      .then(function (r) { return r.json(); })
-      .then(function (d) {
-        var v = d && d[0] && d[0].versions && d[0].versions[0];
-        if (v && v.version) {
-          LATEST = {
-            version: String(v.version),
-            date: String(v.timestamp || "").slice(0, 10),
-            abi: String(v.targetAbi || ""),
-            changelog: String(v.changelog || "").split(" | ")[0].slice(0, 900)
-          };
-        }
-      })
-      .catch(function () {
-        // fallback: GitHub releases API
-        fetch("https://api.github.com/repos/" + REPO + "/releases/latest")
-          .then(function (r) { return r.json(); })
-          .then(function (d) {
-            if (d && d.tag_name) {
-              LATEST = { version: String(d.tag_name).replace(/^v/, ""), date: String(d.published_at || "").slice(0, 10), abi: "", changelog: String(d.body || "").slice(0, 900) };
-            }
-          })
-          .catch(function () { LATEST = null; });
-      });
-  }
-  loadLatest();
+  // Keep the stable channel as the baseline for support diagnostics.
+  var LATEST = null, ALPHA = null;
+  var releasesReady = window.upscalerReleases.then(function (data) {
+    LATEST = data.stable;
+    ALPHA = data.alpha;
+  });
 
   // --- importable-models catalog (OpenModelDB) ---------------------------
   // site/models-import.json is the same data the "Importable models" page
@@ -261,12 +237,9 @@
   // authoritative live facts, prepended to every Worker prompt
   function currentFacts() {
     var out = "CURRENT FACTS (live, authoritative - always prefer these over anything below):\n";
-    if (LATEST) {
-      out += "- Latest plugin release: v" + LATEST.version + (LATEST.date ? " (" + LATEST.date + ")" : "") +
-        (LATEST.abi ? ", targetAbi " + LATEST.abi : "") +
-        ". Users on older versions should update via Jellyfin Dashboard -> Plugins -> Catalog.\n";
-      if (LATEST.changelog) out += "- What's new: " + LATEST.changelog + "\n";
-    }
+    out += "- Stable release: " + (LATEST ? "v" + LATEST.version : "unknown") + "\n";
+    out += "- Alpha prerelease for testing: " + (ALPHA ? "v" + ALPHA.version : "unknown") + "\n";
+    out += "- Never infer missing versions. Refer to GitHub Releases for updates.\n";
     out += "- Docker images: docker.io/kuscheltier/jellyfin-ai-upscaler - rolling tags docker7 (NVIDIA), docker7-cpu, docker7-intel, docker7-amd, docker7-vulkan, docker7-apple (auto-update targets); ':latest' = NVIDIA variant; version pins vX.Y.Z-<variant>. The AI service listens on port 5000. The PLUGIN updates through the Jellyfin catalog; the DOCKER image updates via docker pull.\n";
     return out + "\n";
   }
@@ -387,21 +360,6 @@
     return out.slice(0, 1750);
   }
 
-  // deterministic answer for "what's the latest version?" style questions
-  function isVersionQuestion(q) {
-    if (q.length > 90 || looksLikeLog(q)) return false;
-    return /(latest|newest|current|aktuellste?|neueste?|new)\s+(version|release)|version.*(latest|newest|current|out|available)|what'?s new|which version|welche version|neue version/i.test(q.toLowerCase());
-  }
-  function renderVersion() {
-    if (!LATEST) return null;
-    var txt = "**Latest release: v" + LATEST.version + "**" + (LATEST.date ? " (" + LATEST.date + ")" : "") + "\n\n" +
-      (LATEST.changelog ? LATEST.changelog + "\n\n" : "") +
-      "**Update:** Jellyfin Dashboard → Plugins → Catalog → AI Upscaler → Update, then restart Jellyfin. " +
-      "Docker images: `docker pull kuscheltier/jellyfin-ai-upscaler:docker7-<variant>`.";
-    return srcLabel("kb", "Live release info") + md(txt) +
-      '<div class="hc-rel"><a href="https://github.com/' + REPO + '/releases" target="_blank" rel="noopener">All releases</a></div>';
-  }
-
   // --- DOM refs ---
   var consoleEl = document.getElementById("home-console");
   var input = document.getElementById("hc-input");
@@ -474,15 +432,12 @@
   var KB_MIN_SCORE = 6;
   function respond(query) {
     // 1) version questions -> answered live from the release feed (never stale)
-    if (isVersionQuestion(query)) {
-      var v = renderVersion();
-      if (v) {
-        addEl(v, "bot");
-        remember(query, "Latest release is v" + LATEST.version + (LATEST.date ? " (" + LATEST.date + ")" : ""));
+    if (window.upscalerReleaseInfo.versionQuestion(query) && !looksLikeLog(query)) {
+      releasesReady.then(function () {
+        addEl(srcLabel("kb", "GitHub Releases") + window.upscalerReleaseInfo.answer({ stable: LATEST, alpha: ALPHA }), "bot");
         finish();
-        return;
-      }
-      // feed not loaded (yet/offline) -> fall through to the AI
+      });
+      return;
     }
     // 2) GitHub issue link/reference -> fetch it and analyze
     var issueNum = looksLikeLog(query) ? null : detectIssueRef(query);

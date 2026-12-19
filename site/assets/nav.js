@@ -12,6 +12,7 @@
       label: 'Reference',
       items: [
         { href: 'features.html',     label: 'Features' },
+        { href: 'lab.html',          label: 'Model lab' },
         { href: 'models.html',       label: 'Model catalog' },
         { href: 'models-import.html', label: 'Importable models' },
         { href: 'hardware.html',     label: 'Hardware guide' },
@@ -30,6 +31,7 @@
     {
       label: 'Project',
       items: [
+        { href: 'status.html',       label: 'Project status' },
         { href: 'roadmap.html',      label: 'Roadmap' },
         { href: 'contributing.html', label: 'Contributing' },
         { href: 'changelog.html',    label: 'Changelog' }

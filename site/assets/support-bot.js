@@ -18,21 +18,23 @@
   var NEWISSUE = "https://github.com/" + REPO + "/issues/new";
   var KB = null;
 
-  // live release facts from the plugin feed — keeps AI answers version-accurate
-  var LATEST = null;
-  fetch("https://raw.githubusercontent.com/" + REPO + "/main/repository-jellyfin.json", { cache: "no-cache" })
-    .then(function (r) { return r.json(); })
-    .then(function (d) {
-      var v = d && d[0] && d[0].versions && d[0].versions[0];
-      if (v && v.version) LATEST = { version: String(v.version), date: String(v.timestamp || "").slice(0, 10), changelog: String(v.changelog || "").split(" | ")[0].slice(0, 700) };
-    })
-    .catch(function () { LATEST = null; });
+  // Load release facts only when the visitor opens the assistant.
+  var LATEST = null, ALPHA = null, releasesReady;
+  function loadReleases() {
+    if (window.upscalerReleases) return window.upscalerReleases;
+    return new Promise(function (resolve) {
+      var script = document.createElement("script");
+      script.src = "assets/releases.js";
+      script.onload = function () { resolve(window.upscalerReleases); };
+      script.onerror = function () { resolve(null); };
+      document.head.appendChild(script);
+    });
+  }
   function currentFacts() {
     var out = "CURRENT FACTS (live, authoritative - always prefer these over anything below):\n";
-    if (LATEST) {
-      out += "- Latest plugin release: v" + LATEST.version + (LATEST.date ? " (" + LATEST.date + ")" : "") + ". Users on older versions should update via Jellyfin Dashboard -> Plugins -> Catalog.\n";
-      if (LATEST.changelog) out += "- What's new: " + LATEST.changelog + "\n";
-    }
+    out += "- Stable release: " + (LATEST ? "v" + LATEST.version : "unknown") + "\n";
+    out += "- Alpha prerelease for testing: " + (ALPHA ? "v" + ALPHA.version : "unknown") + "\n";
+    out += "- Never infer missing versions. Refer to GitHub Releases for updates.\n";
     out += "- Docker images: docker.io/kuscheltier/jellyfin-ai-upscaler - rolling tags docker7 (NVIDIA), docker7-cpu, docker7-intel, docker7-amd, docker7-vulkan, docker7-apple; ':latest' = NVIDIA variant. AI service port 5000; the plugin updates via the Jellyfin catalog, the Docker image via docker pull.\n";
     out += "- Importable community models: the 'Importable models' page (models-import.html) lists OpenModelDB models usable with the plugin (ready ONNX + convertible; refreshed weekly). Import directly on the plugin config page (card 'Import Community Model', v1.8.3.6+; whole catalog incl. .pth conversion with the docker7-converter image since v1.8.3.8) - or via the :5000 dashboard, or manually via POST /models/upload (validated, then listed in the plugin).\n";
     return out + "\n";
@@ -295,7 +297,19 @@
     addMsg("<strong>Diagnosis</strong><br>" + md(dx.markdown), "bot");
     if (dx.entries.length) addMsg(answerFor(dx.entries[0], dx.entries.slice(1)), "bot");
   }
-  function respond(query) {
+  async function respond(query) {
+    var data = await (window.upscalerReleases || releasesReady);
+    if (data) {
+      LATEST = data.stable;
+      ALPHA = data.alpha;
+      if (window.upscalerReleaseInfo.versionQuestion(query)) {
+        addMsg(window.upscalerReleaseInfo.answer(data), "bot");
+        return;
+      }
+    } else if (/version|release|alpha|stable/i.test(query)) {
+      addMsg('Could not verify the latest versions. <a href="status.html">Check project status</a>.', "bot");
+      return;
+    }
     var dx = window.SupportDiagnose && window.SupportDiagnose.analyze(query, KB, LATEST);
     if (dx) { showDiagnosis(dx); return; }
     var hits = search(query);
@@ -402,6 +416,7 @@
       panel.classList.add("open");
       if (!opened) {
         opened = true;
+        releasesReady = loadReleases();
         if (!restore()) {
           if (KB) {
             addMsg(esc(t("intro")), "bot", true);

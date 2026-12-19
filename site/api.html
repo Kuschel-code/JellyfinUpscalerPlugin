@@ -11,6 +11,8 @@
 
 <main class="container-narrow">
   <h1>REST API reference</h1>
+  <h2>Alpha 3 · Administrator preview</h2>
+  <p><code>POST /Upscaler/preview/{itemId}?model=fsrcnn-x2&amp;scale=2</code> returns a private, silent MP4 comparison of the first ten seconds of a local SDR library video. Use the Jellyfin item ID and a single-frame model at its native scale (1× to 4×). The service can switch models. Only one preview can run at a time.</p>
   <p class="lead" style="color: var(--text-dim);">Two API surfaces: the <strong>plugin controller</strong> (proxied behind Jellyfin auth at <code>/Upscaler/*</code>) and the <strong>AI service</strong> (direct, <code>:5000</code>).</p>
 
   <h2>Auth</h2>

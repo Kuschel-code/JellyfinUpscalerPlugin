@@ -13,6 +13,16 @@
   <h1>Changelog</h1>
   <p class="lead" style="color: var(--text-dim);">Highlights of recent releases. Every release carries its full notes on the <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases">GitHub Releases</a> page.</p>
 
+  <h2 id="alpha-3"><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.40-alpha.3">v1.8.3.40-alpha.3</a> · Test release</h2>
+  <p class="date">19 December 2026 · Manual installation on Jellyfin 12</p>
+  <ul>
+    <li>Use the setup wizard to check GPU access, review a model suggestion or export local timings. AMD ROCm and Vulkan have separate instructions.</li>
+    <li>Compare up to two installed models on the same short SDR sample and estimate disk space and processing time before queuing a full video.</li>
+    <li>Choose a model and quality per library. Smart Night Mode waits between videos while playback or AI processing is busy.</li>
+    <li>Service source fixes distinguish available providers from the loaded model and respect the selected Vulkan device. The plugin ZIP does not replace Docker images.</li>
+  </ul>
+  <p>Earlier previews added <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.39-alpha.2">tested ONNX imports and video fixes</a> and <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.38-alpha.1">GPU and library status fixes</a>. See <a href="status.html">current releases</a>.</p>
+
   <h2>v1.8.3.37 - Real-time upscaling for every user; three security fixes; Pre-upscaled tab</h2>
   <p class="date">2026-11-10 · plugin released, the matching Docker images are not published yet · target-server acceptance not run; GPU, live-player and HDR target-hardware behavior remain unverified</p>
   <ul>

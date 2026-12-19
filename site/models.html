@@ -11,13 +11,17 @@
 
 <main class="container">
   <h1>AI model catalog</h1>
-  <p class="lead" style="color: var(--text-dim);">76 models registered, 17 marked <em>[self-host required]</em>. Weights are pulled on demand - none of them are bundled in the Docker image.</p>
+  <p>The alpha channel also offers optional StarSample V2 Lite FP32 (2×), Lite NS FP32 (1×) and LiveAction V1 SPAN (2×, noncommercial) imports. See <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.39-alpha.2/README.md#ai-models">sources and licenses</a> or <a href="lab.html">compare sample outputs</a>.</p>
+  <p class="lead" style="color: var(--text-dim);">77 models registered (including one object detector), 17 marked <em>[self-host required]</em>. Weights are pulled on demand - none of them are bundled in the Docker image.</p>
   <p style="color: var(--text-dim); font-size: .95rem;">Looking for more? <a href="models-import.html">660+ importable community models</a> from OpenModelDB, with license and checksum info.</p>
 
   <!-- AUTO-GENERATED FROM docker-ai-service/app/main.py:AVAILABLE_MODELS -->
   <!-- Generator: Scripts/sync-fallback-models.ps1 -->
   <!-- DO NOT EDIT BY HAND. Regenerate the JSON, then re-render this section. -->
   <p style="color: var(--text-dim); font-size: 0.9em;">Last regenerated: <code>2026-07-03</code> from <code>docker-ai-service/app/main.py:AVAILABLE_MODELS</code></p>
+
+  <h2>Object detection</h2>
+  <p><code>tiny-yolov3</code> detects objects for playback masking. It does not upscale frames.</p>
 
   <h2>Real-ESRGAN <small>(2)</small></h2>
   <table>
