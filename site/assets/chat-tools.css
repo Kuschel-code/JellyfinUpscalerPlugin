@@ -1,0 +1,37 @@
+.chat-actions { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .55rem; margin: .85rem 0; font: .85rem/1.45 var(--sans); }
+.chat-actions button, .chat-actions a {
+  font: inherit; color: var(--ink); padding: .5rem .85rem; border: 1px solid var(--rule-strong);
+  border-radius: 2rem; background: var(--paper-tint); cursor: pointer; text-decoration: none;
+}
+.chat-actions button:hover, .chat-actions a:hover { color: var(--accent-ink); border-color: var(--accent); }
+.chat-actions small:not(:empty) { flex-basis: 100%; color: var(--ink-soft); text-align: center; }
+.chat-review {
+  max-width: min(94vw, 38rem); width: 100%; max-height: 90vh; padding: 1.4rem; border-radius: 1rem;
+  background: var(--paper-tint); border: 1px solid var(--rule-strong); color: var(--ink-soft); font: 1rem/1.5 var(--sans);
+}
+.chat-review::backdrop { background: #030712ce; }
+.chat-review h2 { margin: 0 0 .75rem; font-size: 1.4rem; }
+.chat-review p { font-size: .95rem; }
+.chat-review textarea {
+  width: 100%; min-height: 11rem; max-height: 42vh; resize: vertical; padding: .9rem;
+  border: 1px solid var(--rule-strong); border-radius: .6rem; color: var(--ink); background: var(--paper); font: .85rem/1.6 var(--mono);
+}
+.chat-review .chat-actions { justify-content: flex-end; margin-bottom: 0; }
+.chat-review .chat-actions button:last-child { background: var(--accent-soft); border-color: var(--accent); }
+.sb-panel .chat-actions { margin: .35rem .5rem; gap: .3rem; font-size: .76rem; }
+.sb-panel .chat-actions > :is(button,a) { padding: .3rem .5rem; }
+.sb-panel .sb-foot textarea { min-width: 0; resize: vertical; max-height: 7rem; font-family: var(--sans); }
+.sb-panel .sb-msgs, .hc-msg { overflow-wrap: anywhere; }
+.hc-frame .tool-note { max-width: 38rem; margin: .85rem auto 0; font-size: .8rem; }
+.advisor-options { background: var(--paper-tint); padding: 1.25rem; border: 1px solid var(--rule); border-radius: var(--radius); }
+.advisor-options select { background: var(--paper); }
+.advisor-result { padding: 1.15rem; border-left: 3px solid var(--accent); background: var(--accent-soft); margin: 1rem 0; }
+.advisor-result h2 { margin-top: 0; font-size: 1.35rem; }
+.advisor-result p:last-child { margin-bottom: 0; }
+.advisor-result code { overflow-wrap: anywhere; }
+.advisor-result + .advisor-result { border-color: var(--rule-strong); background: var(--paper-tint); }
+@media (max-width: 560px) {
+  .chat-actions { gap: .4rem; font-size: .79rem; }
+  .chat-actions button, .chat-actions a { padding: .45rem .65rem; }
+  .chat-review { padding: 1rem; }
+}

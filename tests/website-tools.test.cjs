@@ -76,3 +76,30 @@ test('both assistants distinguish release channels and explain missing data', ()
   assert.match(html, /Stable<\/strong> could not be verified/);
   assert.match(html, /releases\/tag\/v1\.8\.3\.40-alpha\.3/);
 });
+
+test('known issues use only real issue numbers and project links, never supplied URLs', () => {
+  const { select } = require('../site/assets/known-issues.js');
+  const item = {number: 102, state: 'open', title: 'AMD report', html_url: 'https://example.com/'};
+  const rows = select([item, null, {...item, number: '1'}, {...item, pull_request: {}}, {...item, state: 'closed'}]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].href, 'https://github.com/Kuschel-code/JellyfinUpscalerPlugin/issues/102');
+  assert.throws(() => select({}));
+});
+
+test('Alpha 4 isolates each test image, token file, Docker service and model volume', () => {
+  const settings = { shared: true, network: 'testnet', node: 'renderD128', channel: 'alpha4' };
+  for (const backend of ['nvidia', 'amd', 'vulkan', 'intel', 'apple', 'cpu', 'converter']) {
+    const result = configure({ ...settings, backend });
+    assert.ok(result.command.endsWith(':rc-v1.8.3.41' + (backend === 'nvidia' ? '' : '-' + backend)));
+    assert.ok(result.command.includes('--env-file ./upscaler-alpha4.env -v ai-models-alpha4:/app/models'));
+    assert.equal(result.url, 'http://jellyfin-ai-upscaler-alpha4:5000');
+  }
+  assert.throws(() => configure({ ...settings, backend: 'cpu', channel: 'unknown' }), /channel/);
+});
+
+test('advisor keeps the selected test channel for Vulkan and the comparison image', () => {
+  const { suggest } = require('../site/assets/advisor.js');
+  const advice = suggest({ os: 'linux', gpu: 'vulkan', channel: 'alpha4', resolution: 480, vram: 6 });
+  assert.equal(advice.settings.dockerTag, 'rc-v1.8.3.41-vulkan');
+  assert.equal(advice.comparison.dockerTag, 'rc-v1.8.3.41-cpu');
+});

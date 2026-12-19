@@ -5,6 +5,7 @@
       items: [
         { href: 'index.html',        label: 'Overview' },
         { href: 'installation.html', label: 'Installation' },
+        { href: 'advisor.html',      label: 'Setup advisor' },
         { href: 'configuration.html',label: 'Configuration' }
       ]
     },

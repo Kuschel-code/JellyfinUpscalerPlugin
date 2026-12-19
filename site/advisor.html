@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setup advisor - Jellyfin AI Upscaler</title>
+<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="assets/tools.css">
+<link rel="stylesheet" href="assets/chat-tools.css">
+</head>
+<body>
+<header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.37</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
+
+<main class="container-narrow">
+  <h1>Setup advisor</h1>
+  <p class="lead">Choose a starting model for your server. These suggestions run in your browser and use only the options you select.</p>
+  <div class="tool-grid advisor-options" id="advisor-options">
+    <label id="channel-label">Docker image channel
+      <select id="advisor-channel"><option value="stable">Stable · docker7</option><option value="alpha4">Alpha 4 · test only</option></select>
+    </label>
+    <label>AI service host
+      <select id="advisor-os"><option value="linux">Linux / NAS</option><option value="windows">Windows</option><option value="mac">macOS · Apple Silicon</option></select>
+    </label>
+    <label>AI service installation
+      <select id="advisor-service"><option value="docker">Docker container</option><option value="native">Native · Alpha 4</option></select>
+    </label>
+    <label>Jellyfin installation
+      <select id="advisor-install"><option value="native">Directly on the host</option><option value="docker">Docker container</option></select>
+    </label>
+    <label>GPU or backend
+      <select id="advisor-gpu">
+        <option value="cpu">CPU only / unsure</option><option value="amd">AMD · ROCm</option>
+        <option value="vulkan">AMD / Intel · Vulkan</option><option value="nvidia">NVIDIA · CUDA</option>
+        <option value="intel">Intel · OpenVINO</option>
+      </select>
+    </label>
+    <label>Available GPU memory
+      <select id="advisor-vram"><option value="0">Unknown / shared</option><option value="2">Under 4 GB</option><option value="4">4–5 GB</option><option value="6">6–7 GB</option><option value="8">8 GB or more</option></select>
+    </label>
+    <label>Content
+      <select id="advisor-content"><option value="film">Film and live action</option><option value="anime">Anime and animation</option><option value="mixed">Mixed library</option></select>
+    </label>
+    <label>Source resolution
+      <select id="advisor-resolution"><option value="480">480p</option><option value="720" selected>720p</option><option value="1080">1080p</option><option value="2160">2160p / 4K</option></select>
+    </label>
+  </div>
+  <noscript>Enable JavaScript for local suggestions or read the <a href="hardware.html">hardware guide</a>.</noscript>
+  <div id="advisor-results" aria-live="polite"></div>
+  <div class="tool-row">
+    <button id="advisor-save" disabled>Download suggestions</button>
+    <a id="advisor-docker" href="hardware.html#configurator">Build a Docker command →</a>
+    <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.41-alpha.4/docker-ai-service/NATIVE.md">Native setup guide ↗</a>
+    <a href="lab.html#ranking">Compare CPU measurements →</a>
+  </div>
+  <p class="tool-note">The JSON file is a reference for manual setup. It contains no token, media path or server address. The plugin does not import it automatically.</p>
+  <h2>Check the result</h2>
+  <p>These are conservative starting points. Test a short clip with one job, then check <code>/health</code> and GPU activity. Driver support, video length and memory use vary. Only increase concurrency after measuring your own workload.</p>
+  <p>See the <a href="models.html">model catalog</a>, <a href="hardware.html">hardware guide</a> and <a href="installation.html">installation instructions</a>.</p>
+  <section id="known-issues"></section>
+</main>
+
+<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.37</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
+<script src="assets/nav.js"></script>
+<script src="assets/advisor.js"></script>
+<script src="assets/known-issues.js"></script>
+</body>
+</html>

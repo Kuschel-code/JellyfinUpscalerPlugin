@@ -1,9 +1,9 @@
 {
-  "version": "1.8.3.36",
-  "updated": "2026-10-07",
+  "version": "1.8.3.41-alpha.4",
+  "updated": "2026-12-19",
   "repo": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin",
   "newIssueUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/issues/new",
-  "intro": "Hi! I'm the AI Upscaler support assistant. I answer from every support topic we've ever handled (each with a step-by-step guide), and I can search all GitHub issues live. Ask about install errors, GPU not used, Docker/NAS setup, API tokens, models, and more. You can ask in English or German.",
+  "intro": "Search the project’s support notes, check known issues, or review a filtered excerpt before asking external AI. English and German questions are welcome.",
   "entries": [
     {
       "id": "install-checksum",
@@ -90,7 +90,7 @@
         "nicht unterstützt",
         "inkompatibel"
       ],
-      "answer": "Match the plugin to your Jellyfin server.\n1. v1.8.3.32 is a Jellyfin 12 / .NET 10 release with minimum ABI 12.0.0.0. Do not install it on 10.11.\n2. v1.8.3.31 is the published 10.11.8-ABI build.\n3. Install the complete six-file release ZIP and restart Jellyfin.\n4. If the plugin is disabled, inspect the server log for ABI, missing assembly or initialization errors."
+      "answer": "Match the plugin to your Jellyfin server.\n1. The current plugin line targets Jellyfin 12 / .NET 10 with minimum ABI 12.0.0.0. Do not install it on 10.11.\n2. v1.8.3.31 is the published 10.11.8-ABI build.\n3. Install the complete six-file release ZIP and restart Jellyfin.\n4. If the plugin is disabled, inspect the server log for ABI, missing assembly or initialization errors."
     },
     {
       "id": "docker-unreachable",
@@ -116,7 +116,7 @@
         "keine verbindung",
         "nicht erreichbar"
       ],
-      "answer": "The plugin reaches the Docker container over HTTP. Step by step:\n1. Confirm the container is **running**.\n2. Confirm port **5000** is published (`-p 5000:5000`).\n3. In a browser open `http://YOUR-SERVER-IP:5000/health` → expect `{\"status\":\"healthy\"}`.\n4. In the plugin set **AI Service URL** = `http://YOUR-SERVER-IP:5000` (use the LAN IP, not `localhost`, if Jellyfin runs in its own container).\n5. Make sure no firewall / reverse proxy blocks port 5000.\n6. Click **Test Connection** in the plugin config."
+      "answer": "1. Verify that the AI service is running and open its /health endpoint from the same network as Jellyfin.\n2. If Jellyfin runs directly on the same host, use a loopback port and http://127.0.0.1:5000.\n3. For two containers, use a shared private Docker network and the service container name as the host. A native service bound to loopback needs a protected connection from a separate container.\n4. Check the URL and token, save, then use Test Connection. Keep the service off the public internet."
     },
     {
       "id": "gpu-on-cpu",
@@ -198,7 +198,7 @@
         "igpu",
         "docker desktop"
       ],
-      "answer": "Step by step for Intel Arc / iGPU on Windows/WSL2:\n1. Use the **`docker7-intel`** image (it bundles `onnxruntime-openvino`).\n2. Pass **`/dev/dxg`** (NOT `/dev/dri/renderD128`) and mount `/usr/lib/wsl`.\n3. Force a fresh image: `docker compose pull` (plain `up` reuses the cached old one).\n4. `docker compose up -d --force-recreate`.\n5. Check `http://IP:5000/gpu-verify` → should show `OpenVINOExecutionProvider`.\n6. For full-length files use **batch** mode — live 4x HD is too heavy for an A380."
+      "answer": "On Windows x64, try the Alpha 4 native installer with DirectML if your Intel GPU and driver support DirectX 12. Start with a small ONNX model and check both the active provider and GPU activity.\nFor Docker Desktop, start with CPU. WSL2 device access varies by driver and runtime. A visible /dev/dxg device alone does not establish support. On a compatible Linux host use the Intel OpenVINO image with the correct render node and group permissions.\nUse the Setup advisor and check a short clip before a full library job."
     },
     {
       "id": "onnx-reshape-fp16",
@@ -251,7 +251,7 @@
         "expiry",
         "30 days"
       ],
-      "answer": "The API token is a **shared secret you choose** that gates the Docker AI service so only your plugin can use it. For the env secret there's **no \"generate\" button** — you set the **same value in two places** (or pick the no-auth path); the plugin's *API Tokens* tab can additionally mint named tokens (see below).\n\n**Home/LAN (simplest)** — turn auth off:\n1. Set `API_TOKEN=disable` on the container.\n2. Restart the container. The \"not configured\" message is gone and model downloads work.\n\n**Secure it instead** — same secret in both places:\n1. On the Docker container set `API_TOKEN=your-secret` (docker-compose: `environment:` → `- API_TOKEN=your-secret`).\n2. In the plugin: **Settings → AI Service API Token** — paste the identical value, then Save.\n3. Restart the container. If the two differ, the service returns **401/403**.\n4. Verify: open `http://YOUR-IP:5000/status` → expect `api_token_configured: true` and `auth_enabled: true`.\n\n**Named / expiring tokens (v1.8+)**: the plugin's **API Tokens** tab (Jellyfin admin) also mints named tokens with an optional expiry (30 days / 90 days / 1 year / never). Each is shown once, stored only as a hash, and revocable individually; the `API_TOKEN` env value stays valid as a non-revocable bootstrap.\nFull walkthrough: the **API** page on the project website."
+      "answer": "Use a long, unique secret. Keep it out of chat, issue reports and command history.\n1. For Docker, store API_TOKEN in a private environment file. For an Alpha 4 native installation, use the private config/api-token file created by the installer.\n2. Put the same value in Jellyfin’s AI Service API Token setting. Save and test the connection.\n3. If you see 401 or 403, confirm the service and plugin use the same token. Rotate exposed credentials.\n4. Jellyfin administrators can also issue named tokens with an expiry and revoke them individually."
     },
     {
       "id": "non-admin-users",
@@ -314,7 +314,7 @@
         "rx 6800",
         "rocm-smi"
       ],
-      "answer": "Two AMD paths. **ROCm (`docker7-amd`)** — step by step:\n1. Use a `docker7-amd` image **from v1.8.3.36 on**. Older ones never ran ONNX models on the GPU: the service had no ROCm path at all, and the image's ONNX Runtime did not match its ROCm libraries (issue #98). They fell back to the CPU without an error.\n2. Pass `/dev/kfd` **and** `/dev/dri`, plus the HOST's numeric `--group-add` IDs (`stat -c '%g' /dev/kfd /dev/dri/renderD128` on the host), not the names `video`/`render`.\n3. Load a model, then check `/gpu-verify`: `active_providers` must start with `ROCMExecutionProvider` and `using_gpu` must be `true`. `onnx_providers` lists ROCm even when it does not run, so it proves nothing. If it is still on the CPU, `/status` → `gpu_unavailable_reason` and `/doctor` say why.\n4. Supported out of the box: RX 6800/6900 (gfx1030), RX 7900/7800/7700 (gfx1100/1101), RX 9000 (gfx1200/1201). Other RDNA2/3 cards (e.g. RX 6600/6700, RX 7600) need `HSA_OVERRIDE_GFX_VERSION=10.3.0` (RDNA2) or `11.0.0` (RDNA3).\n\n**Vulkan (`docker7-vulkan`, best for older cards)** — step by step:\n1. Use the `docker7-vulkan` image.\n2. Pass `/dev/dri`.\n3. ncnn-Vulkan runs on most AMD/Intel GPUs."
+      "answer": "Two AMD paths. **ROCm (`docker7-amd`)** — step by step:\n1. Use a `docker7-amd` image **from v1.8.3.36 on**. Older ones never ran ONNX models on the GPU: the service had no ROCm path at all, and the image's ONNX Runtime did not match its ROCm libraries (issue #98). They fell back to the CPU without an error.\n2. Pass `/dev/kfd` **and** `/dev/dri`, plus the HOST's numeric `--group-add` IDs (`stat -c '%g' /dev/kfd /dev/dri/renderD128` on the host), not the names `video`/`render`.\n3. Load a model, then check `/gpu-verify`: `active_providers` must start with `ROCMExecutionProvider` and `using_gpu` must be `true`. `onnx_providers` lists ROCm even when it does not run, so it proves nothing. If it is still on the CPU, `/status` → `gpu_unavailable_reason` and `/doctor` say why.\n4. Verify your exact card and driver combination. The Docker tag alone cannot prove GPU inference.\n\n**Vulkan** uses the docker7-vulkan image, a Linux render node and an ncnn model. Check GPU activity with a short clip. Native Windows can use DirectML on a supported DirectX 12 device."
     },
     {
       "id": "nvidia-error",
@@ -362,7 +362,7 @@
         "echtzeit startet nicht",
         "farbmetadaten"
       ],
-      "answer": "**Fixed in v1.8.3.34.** v1.8.3.31–v1.8.3.33 refused real-time upscaling for *every* video in the Jellyfin web client with \"Video color metadata unavailable; realtime processing cannot be validated\", and the menu stayed on **Standby**. The player looked for the playing item in the page address, which Jellyfin 10.9 and later no longer contains. The AI service is not the cause: if its log ends with `Uvicorn running on http://0.0.0.0:5000`, it is fine.\n1. Update the plugin to **v1.8.3.34** (Dashboard → Plugins → Catalog), restart Jellyfin, then reload the browser tab (Ctrl+F5) so the new player script loads.\n2. Play the video again. If the message stays, run **⋮ → Refresh metadata** on the item once: a file Jellyfin has not scanned yet has no colour information to check.\n3. Still refused? Open an issue and include the browser console lines that start with `AI Upscaler`.\n\nv1.8.3.31, the version for Jellyfin 10.11, has the same defect."
+      "answer": "**Fixed in v1.8.3.34.** v1.8.3.31–v1.8.3.33 refused real-time upscaling for *every* video in the Jellyfin web client with \"Video color metadata unavailable; realtime processing cannot be validated\", and the menu stayed on **Standby**. The player looked for the playing item in the page address, which Jellyfin 10.9 and later no longer contains. The AI service is not the cause: if its log ends with `Uvicorn running on http://0.0.0.0:5000`, it is fine.\n1. Update the plugin to **v1.8.3.34 or later** (Dashboard → Plugins → Catalog), restart Jellyfin, then reload the browser tab (Ctrl+F5) so the new player script loads.\n2. Play the video again. If the message stays, run **⋮ → Refresh metadata** on the item once: a file Jellyfin has not scanned yet has no colour information to check.\n3. Still refused? Open an issue and include the browser console lines that start with `AI Upscaler`.\n\nv1.8.3.31, the version for Jellyfin 10.11, has the same defect."
     },
     {
       "id": "realtime-webgl",
@@ -447,7 +447,7 @@
         "docker run",
         "container"
       ],
-      "answer": "Deploy with docker compose. Step by step:\n1. In your NAS app manager, add a custom app / import a Docker Compose:\n```\nservices:\n  ai-upscaler:\n    image: kuscheltier/jellyfin-ai-upscaler:docker7-cpu\n    ports: [\"5000:5000\"]\n    environment: [\"API_TOKEN=disable\"]\n    volumes: [\"ai-models:/app/models\"]\n    restart: unless-stopped\nvolumes:\n  ai-models:\n```\n2. Intel iGPU? Use `docker7-intel` and add `devices: [\"/dev/dri:/dev/dri\"]`.\n3. Start it, open `http://NAS-IP:5000` to confirm it's up.\n4. In the plugin set **AI Service URL** = `http://NAS-IP:5000`.\n5. Download a model. (TrueNAS: a ready compose is in `docker-ai-service/truenas/`.)"
+      "answer": "1. Use the Docker configurator to choose an image and create a private API token file on your NAS.\n2. Put both containers on the same private Docker network. If Jellyfin runs directly on the NAS, bind the AI service to loopback.\n3. Keep the model volume across upgrades. For Intel and AMD, check which GPU device and numeric device groups the container needs.\n4. In Jellyfin, enter the URL and token, test the connection and load a small model first."
     },
     {
       "id": "select-library",
@@ -503,7 +503,7 @@
         "setup guide",
         "how does it work"
       ],
-      "answer": "From zero. Step by step:\n1. Deploy the **Docker AI service** (compose — see the NAS/setup topic).\n2. Open `http://server:5000` → confirm the dashboard loads and **download a model**.\n3. In Jellyfin, install the plugin from the repo.\n4. Plugin config → **AI Service URL** = `http://server:5000` → Save.\n5. Use it: **batch** mode (nightly scheduled task) upscales your library; **real-time** mode enhances during playback.\n6. See the Installation and Configuration pages for details."
+      "answer": "1. Choose a backend in the Setup advisor. Install the AI service with Docker or try the native launcher in Alpha 4.\n2. Install the Jellyfin plugin separately. Choose a published stable version for regular use.\n3. Set the private service URL and API token in Jellyfin, save and test the connection.\n4. Load a model, check the active provider and test one short clip before scheduling a batch."
     },
     {
       "id": "plugin-wont-enable",
@@ -624,7 +624,7 @@
         "log auswerten",
         "doctor ausgabe"
       ],
-      "answer": "v1.7.9 adds a one-shot Setup Doctor that inspects YOUR running AI service and tells you exactly what to fix. Step by step:\n1. Open http://YOUR-SERVER-IP:5000/doctor in a browser (or run: curl http://IP:5000/doctor | jq). The Docker dashboard also has a 'Setup Check' button on the Hardware tab.\n2. Read the rows top to bottom - each is green (ok) / amber (warn) / red (fail) with a copy-paste fix.\n3. backend: which image/GPU was detected (info only).\n4. gpu_provider_active: red means you are on CPU - pull the matching docker7-<nvidia|amd|intel> image and pass the GPU device.\n5. device_passthrough: red prints the exact line for your backend (--gpus all, or /dev/dri, or WSL2 /dev/dxg + group_add).\n6. onnx_provider_pkg: red means the wrong onnxruntime build (a plain onnxruntime shadows the GPU one) - pull the clean docker7-<backend> image.\n7. api_token: warn if no token is set - use API_TOKEN=disable for a trusted LAN, or the same token on both the plugin and the service.\n8. model_smoke: runs a tiny inference on the loaded model; 'no model loaded yet' is fine on a fresh start, not an error.\n9. **gpu_device_access** (v1.8.3.36+): fail if the GPU device exists but the container user cannot open it; the fix names the exact numeric group ID for `group_add`.\n**Paste the /doctor output (or /status, /gpu-verify, or a log excerpt) right here in this chat:** the assistant reads it, lists every failed check with its fix, and tells you if your version is outdated. Still stuck? Paste it into a GitHub issue and we can pinpoint the problem in one reply."
+      "answer": "v1.7.9 adds a one-shot Setup Doctor that inspects YOUR running AI service and tells you exactly what to fix. Step by step:\n1. Open http://YOUR-SERVER-IP:5000/doctor in a browser (or run: curl http://IP:5000/doctor | jq). The Docker dashboard also has a 'Setup Check' button on the Hardware tab.\n2. Read the rows top to bottom - each is green (ok) / amber (warn) / red (fail) with a copy-paste fix.\n3. backend: which image/GPU was detected (info only).\n4. gpu_provider_active: red means you are on CPU - pull the matching docker7-<nvidia|amd|intel> image and pass the GPU device.\n5. device_passthrough: red prints the exact line for your backend (--gpus all, or /dev/dri, or WSL2 /dev/dxg + group_add).\n6. onnx_provider_pkg: red means the wrong onnxruntime build (a plain onnxruntime shadows the GPU one) - pull the clean docker7-<backend> image.\n7. api_token: warn if no token is set - use the same private token on the plugin and the service.\n8. model_smoke: runs a tiny inference on the loaded model; 'no model loaded yet' is fine on a fresh start, not an error.\n9. **gpu_device_access** (v1.8.3.36+): fail if the GPU device exists but the container user cannot open it; the fix names the exact numeric group ID for `group_add`.\nDrop a filtered diagnostic file into this assistant for a local check. Review the redacted issue draft before posting anything publicly."
     },
     {
       "id": "anime4k",
@@ -711,7 +711,7 @@
         "new jellyfin",
         "compatible 12"
       ],
-      "answer": "v1.8.3.32 was the first native Jellyfin 12 / .NET 10 release; v1.8.3.33 is the current one (redesigned menus and the SDR/HDR fixes). It passed 443 C# tests against 12.0 and another 443 against 12.1. The 12.0-targeted publish loaded in an isolated official Jellyfin 12.1 container, injected its player script and reached Healthy startup. Actual playback, GPU, HDR and target-server acceptance remain unverified. v1.8.3.32 and all seven regular Docker variants are published. Version pins and latest/docker7 tags point to 1.8.3.32. See docs/RELEASE-PLAN-v1.8.3.32.md."
+      "answer": "The Jellyfin 12 plugin targets .NET 10 with minimum ABI 12.0.0.0. Jellyfin 10.11.8 users can keep v1.8.3.31. Do not mix the builds.\nCheck Project status for the current stable release and the newest alpha. Alpha 4 adds a native AI service setup alongside Docker. Test a short clip and verify your GPU before starting a large job."
     },
     {
       "id": "models-self-host",
@@ -815,7 +815,7 @@
         "bild friert ein",
         "nach 10 bildern"
       ],
-      "answer": "**Stops after 10 frames / \"Rate limit exceeded. Max 10 upscale requests per minute\"** was issue #79: live frames counted against the limit meant for image actions. **Fixed in v1.8.3.31**, so update the plugin (Jellyfin 10.11: v1.8.3.31, Jellyfin 12: v1.8.3.32). The 10-per-minute limit still applies to explicit image actions such as Compare and Upscale image.\n\nWhat the other messages mean:\n1. **HTTP 503 \"Busy\"**: the AI service is already processing as many frames as it allows. The player waits (250 ms up to 2 s, or whatever the service's `Retry-After` asks) and then sends a fresh frame. An occasional 503 on a loaded server is normal.\n2. **\"Circuit breaker open\"**: several requests in a row failed, so the service pauses briefly. The container log (`docker logs <container>`) shows the real error; often the GPU ran out of memory or no model is loaded.\n3. **Constant 503s**: the server can't keep up. Use a lighter model (e.g. `span-x2`, `clearreality-x4`), lower the real-time capture width (Settings → Real-Time Upscaling), or let **Auto** decide: it only picks Server AI when the benchmark reaches 80 % of the video's frame rate.\n\n**Fixed in v1.8.3.33:** during an outage the stale frame is hidden after 1.5 s instead of freezing over the video, and a server that delivers under half the video's frame rate for 5 s hands over to Lanczos. On v1.8.3.31–v1.8.3.32, stop real-time upscaling or switch the mode in the AI Upscaler menu (**Realtime** tab)."
+      "answer": "**Stops after 10 frames / \"Rate limit exceeded. Max 10 upscale requests per minute\"** was issue #79: live frames counted against the limit meant for image actions. **Fixed in v1.8.3.31**, so update the plugin (Jellyfin 10.11: v1.8.3.31, Jellyfin 12: current stable release). The 10-per-minute limit still applies to explicit image actions such as Compare and Upscale image.\n\nWhat the other messages mean:\n1. **HTTP 503 \"Busy\"**: the AI service is already processing as many frames as it allows. The player waits (250 ms up to 2 s, or whatever the service's `Retry-After` asks) and then sends a fresh frame. An occasional 503 on a loaded server is normal.\n2. **\"Circuit breaker open\"**: several requests in a row failed, so the service pauses briefly. The container log (`docker logs <container>`) shows the real error; often the GPU ran out of memory or no model is loaded.\n3. **Constant 503s**: the server can't keep up. Use a lighter model (e.g. `span-x2`, `clearreality-x4`), lower the real-time capture width (Settings → Real-Time Upscaling), or let **Auto** decide: it only picks Server AI when the benchmark reaches 80 % of the video's frame rate.\n\n**Fixed in v1.8.3.33:** during an outage the stale frame is hidden after 1.5 s instead of freezing over the video, and a server that delivers under half the video's frame rate for 5 s hands over to Lanczos. On v1.8.3.31–v1.8.3.32, stop real-time upscaling or switch the mode in the AI Upscaler menu (**Realtime** tab)."
     },
     {
       "id": "object-masking",
@@ -883,6 +883,25 @@
         "color grading"
       ],
       "answer": "Filters change the look of the video without transcoding.\n1. During playback open the AI Upscaler menu → **Filters**: pick a preset (Cinematic, Vivid, Noir, Teal/Orange …) or use the Brightness / Contrast / Saturation sliders. These apply instantly in your browser.\n2. **Advanced** (gamma, sharpness, colour temperature, vignette, grain, denoise) is applied by the server and takes effect on the next seek.\n3. **Save** makes the look the default and needs an admin account. The settings page has the same controls on its **Filters** tab.\n\nIn Auto mode the plugin may *suggest* a look for a video, but it never replaces your chosen preset by itself."
+    },
+    {
+      "id": "native-setup",
+      "title": "Native AI service on Windows, macOS or Linux (Alpha 4)",
+      "issues": [],
+      "keywords": [
+        "directml",
+        "coreml",
+        "native",
+        "without docker",
+        "native installer",
+        "no docker",
+        "ohne docker",
+        "windows native",
+        "apple silicon",
+        "macos",
+        "native launcher"
+      ],
+      "answer": "Install the plugin and the AI service separately. Alpha 4 includes native launchers for Linux CPU, macOS CoreML on Apple Silicon with arm64 Python, and Windows x64 CPU or DirectML with a DirectX 12 device.\nThe native service listens on loopback. For Jellyfin on the same host use the private API token created by the installer. A separate container needs a protected connection to the host service.\nLoad an ONNX model and verify the active provider with a short inference test. See the Setup advisor for the native installation guide."
     }
   ]
 }

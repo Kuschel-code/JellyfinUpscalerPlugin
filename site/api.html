@@ -11,7 +11,7 @@
 
 <main class="container-narrow">
   <h1>REST API reference</h1>
-  <h2>Alpha 3 · Administrator preview</h2>
+  <h2>Alpha 4 · Administrator preview</h2>
   <p><code>POST /Upscaler/preview/{itemId}?model=fsrcnn-x2&amp;scale=2</code> returns a private, silent MP4 comparison of the first ten seconds of a local SDR library video. Use the Jellyfin item ID and a single-frame model at its native scale (1× to 4×). The service can switch models. Only one preview can run at a time.</p>
   <p class="lead" style="color: var(--text-dim);">Two API surfaces: the <strong>plugin controller</strong> (proxied behind Jellyfin auth at <code>/Upscaler/*</code>) and the <strong>AI service</strong> (direct, <code>:5000</code>).</p>
 
@@ -39,7 +39,7 @@
     <li>Set it as <code>API_TOKEN</code> on the container (compose / run below) and <strong>restart the container</strong>.</li>
     <li>Paste the <strong>identical</strong> value into <em>Plugin → Settings → AI Service API Token</em> and save. <strong>⚠️ If the two differ, every call returns <code>401/403</code></strong> - the #1 setup mistake. Then hit <strong>Test Connection</strong>: green means the tokens match.</li>
   </ol>
-  <div class="callout">💡 <strong>Trusted home LAN, no auth wanted?</strong> Set <code>API_TOKEN=disable</code> and leave the plugin field empty - the service runs open (the homelab default). You can still create managed tokens, but they are <strong>not enforced</strong> until you switch <code>disable</code> off.</div>
+  <div class="callout"><strong>Keep authentication enabled.</strong> The Alpha 4 native installer creates a private token and binds to loopback. For Docker, use the <a href="hardware.html#configurator">private environment file</a> and restrict service access to the host or a dedicated container network. Keep tokens out of support logs.</div>
 
   <h3>Generating named tokens in Jellyfin (<em>API Tokens</em> tab)</h3>
   <p>Once auth is on, the plugin's <strong>API Tokens</strong> tab (Jellyfin <strong>admin only</strong>) mints extra tokens without ever touching the env var:</p>
