@@ -1,4 +1,4 @@
-# Jellyfin AI Upscaler Plugin v1.8.3.37 — Jellyfin 12
+# Jellyfin AI Upscaler Plugin v1.8.3.38-alpha.1 — Jellyfin 12
 
 [![Built with Claude Opus 5.5](https://img.shields.io/badge/Built%20with-Claude%20Opus%205.5-D97757?logo=anthropic&logoColor=white&style=for-the-badge)](https://www.anthropic.com/claude)
 
@@ -14,9 +14,13 @@
 
 AI-powered video upscaling for Jellyfin. Upscale SD content to HD/4K using neural networks, with AI inference in a Docker service and video decoding/encoding on the Jellyfin host.
 
-**Release status (2026-11-10):** v1.8.3.37 is published for Jellyfin 12.0+ / .NET 10; the matching Docker images are not published yet. It makes real-time upscaling work for users who are not Jellyfin administrators, closes three security holes (script injection through a file name in the dashboard, library paths and the job queue open to every user, the viewer's Jellyfin token sent to HuggingFace by the WebGPU mode), and adds a Pre-upscaled tab. Target-server acceptance was not run; actual playback, GPU and HDR target-hardware behavior remain unverified.
+## Alpha 1 · manual installation only
 
-**Previous release status (2026-10-07):** v1.8.3.36 is released for Jellyfin 12.0+ / .NET 10. Library jobs now wait out a busy AI service (HTTP 429/503) instead of failing the whole video. The AI service now explains why an Intel/AMD GPU is not used (issue #90: pass the host's numeric render group ID, not the name `render`) and runs OpenVINO on its CPU device instead of silently falling back. The AMD image now actually uses ROCm (issue #98: it never did before; new ROCm 7.2.4 base, about 7.5 GB instead of about 20 GB). Both parts live in the AI service, so it reaches you with the 1.8.3.36 Docker images, which are **not published yet**. Target-server acceptance was not run; actual playback, GPU and HDR target-hardware behavior remain unverified.
+[Download v1.8.3.38-alpha.1 and checksum](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.38-alpha.1) · [Installation, rollback and test checklist](CHANGELOG-alpha.md) · [Stable v1.8.3.37](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.37)
+
+Use a Jellyfin 12 test server with .NET 10. The System tab now shows the GPU mode reported by the AI service. The Pre-upscaled tab separates unknown resolutions from HD and keeps the newest search results when requests finish out of order. Refreshing after a library change returns a valid page.
+
+Jellyfin displays the internal version as **1.8.3.38**. Back up your settings and move the stable plugin folder out of the plugins directory before installing. To roll back, stop Jellyfin, remove the alpha folder, restore your backup and restart. The catalog below installs the stable version. No new Docker image accompanies this alpha. GPU, playback and HDR testing on target hardware is still pending.
 
 **Fixed in v1.8.3.37:**
 - Real-time upscaling never started for users who are not administrators: the player read its settings through Jellyfin's admin-only plugin configuration (HTTP 403). It now reads `GET /Upscaler/config`, which carries only the player's settings and never the AI service URL, its token or the webhooks. Changing settings from the player menu still needs an administrator.
@@ -41,7 +45,7 @@ AI-powered video upscaling for Jellyfin. Upscale SD content to HD/4K using neura
 
 **New in v1.8.3.33:** a redesigned in-player menu (live frame-rate readout, filter previews on the playing frame, phone and TV layouts) and settings page (keyboard- and remote-friendly tabs).
 
-**Docker Images (to be released in lockstep with the plugin, both at v1.8.3.37):** The published images are at v1.8.3.35: all seven regular version pins and docker7 tags, registry-verified, including ten platform configurations, and NVIDIA latest. The AI service changed in v1.8.3.36 (Intel/OpenVINO fallback and diagnostics, AMD ROCm support on a ROCm 7.2.4 base, numeric GPU group IDs) and in v1.8.3.37 (no Pillow, GPU-provider build guards, correct Vulkan/ncnn upscaling), so its images need a rebuild and are **not published yet**; update the container together with the plugin once they are. Until then, Intel/AMD users can apply the fix from issue #90 by hand: pass the host's numeric render group ID. The AI service was unchanged from v1.8.3.33 to v1.8.3.35. [Release notes](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.36).
+**Docker images:** Keep your current AI service for this plugin-only test. The plugin and service are independently versioned. Do not infer the installed ROCm version from the plugin version. See [AMD image report #102](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/issues/102).
 *   `kuscheltier/jellyfin-ai-upscaler:docker7` (NVIDIA CUDA + cuDNN 9)
 *   `kuscheltier/jellyfin-ai-upscaler:docker7-amd` (AMD ROCm)
 *   `kuscheltier/jellyfin-ai-upscaler:docker7-intel` (Intel Arc/iGPU OpenVINO)
@@ -68,7 +72,7 @@ Jellyfin's plugin system tries to load ALL `.dll` files as .NET assemblies. Nati
 ┌──────────────────────────────────────────┐
 │  Jellyfin Server                         │
 │  ┌────────────────────────────────────┐  │
-│  │  AI Upscaler Plugin v1.8.3.37   │  │
+│  │  AI Upscaler Plugin v1.8.3.38   │  │
 │  │  ~1.6 MB — No native DLLs         │  │
 │  │  Sends frames via HTTP             │  │
 │  └──────────────┬─────────────────────┘  │
@@ -258,6 +262,8 @@ Verify the container is running: `curl http://YOUR_SERVER_IP:5000/health`
 
 ### Step 2: Install the Jellyfin Plugin
 
+For the **alpha**, follow the [manual installation steps](CHANGELOG-alpha.md#install-on-a-test-server) and skip the stable catalog instructions below.
+
 1. Open Jellyfin Dashboard → **Plugins** → **Repositories** → **Add**
 2. Enter this repository URL:
    ```
@@ -403,7 +409,7 @@ The full version history lives on the website and the release pages — this REA
 - **[Changelog (website)](https://kuschel-code.github.io/JellyfinUpscalerPlugin/changelog.html)** — every release in detail
 - **[GitHub Releases](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases)** — release notes and downloadable ZIPs
 
-Release: **v1.8.3.36** — library jobs wait out a busy AI service (HTTP 429/503), and the AI service explains an unusable Intel/AMD GPU (numeric render group ID); the plugin ZIP is released, the matching Docker images are not published yet. v1.8.3.35 made the player button work without write access to Jellyfin's web folder and loads the browser real-time engines behind a base URL. v1.8.3.31 remains available for Jellyfin 10.11.
+**Current preview:** [v1.8.3.38-alpha.1](CHANGELOG-alpha.md). **Stable:** [v1.8.3.37](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.37).
 
 ---
 

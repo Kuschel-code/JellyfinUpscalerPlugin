@@ -120,7 +120,9 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         [InlineData(1920, 1079, "Pending")]
         [InlineData(1920, 1080, "Native HD")]
         [InlineData(3840, 2160, "Native HD")]
-        [InlineData(0, 0, "Native HD")] // unknown size: never queued as low resolution
+        [InlineData(0, 0, "Unknown")]
+        [InlineData(720, 0, "Unknown")]
+        [InlineData(0, 480, "Unknown")]
         public void Below_the_minimum_resolution_is_pending(int width, int height, string status)
         {
             var path = File("movies/Film.mkv");
@@ -195,6 +197,20 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             Json(controller.GetPreUpscaledVideos(filter: "pending")).GetProperty("filteredTotal").GetInt32().Should().Be(24);
             Json(controller.GetPreUpscaledVideos(filter: "highres")).GetProperty("filteredTotal").GetInt32().Should().Be(2);
             Json(controller.GetPreUpscaledVideos(search: "EP2")).GetProperty("filteredTotal").GetInt32().Should().Be(6, "Ep20 to Ep25");
+        }
+
+        [Fact]
+        public void A_stale_page_returns_the_last_available_page_even_after_the_library_shrinks()
+        {
+            var (controller, library) = Controller();
+            library.Add(Video(File("show/Episode.mkv"), 720, 480));
+            var result = Json(controller.GetPreUpscaledVideos(page: int.MaxValue, pageSize: 10, refresh: true));
+            result.GetProperty("page").GetInt32().Should().Be(1);
+            result.GetProperty("items").GetArrayLength().Should().Be(1);
+            var empty = Json(controller.GetPreUpscaledVideos(page: 2, filter: "unknown"));
+            empty.GetProperty("page").GetInt32().Should().Be(1);
+            empty.GetProperty("unknownCount").GetInt32().Should().Be(0);
+            empty.GetProperty("items").GetArrayLength().Should().Be(0);
         }
 
         [Fact]

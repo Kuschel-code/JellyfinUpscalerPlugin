@@ -113,6 +113,7 @@ namespace JellyfinUpscalerPlugin.Services
                     results.Hardware = new HardwareProfile
                     {
                         ServiceAvailable = true,
+                        UsingGpu = status.UsingGpu,
                         CpuCores = Environment.ProcessorCount,
                         AvailableProviders = new List<string>(status.AvailableProviders),
                         CudaAvailable = HasProvider(status.AvailableProviders, "CUDA", "Tensorrt"),

@@ -1697,12 +1697,18 @@ namespace JellyfinUpscalerPlugin.Controllers
                     filtered = filtered.Where(v => v.Status == PreUpscaledScanner.NativeHdStatus);
                 }
 
+                if (string.Equals(filter, "unknown", StringComparison.OrdinalIgnoreCase))
+                {
+                    filtered = filtered.Where(v => v.Status == PreUpscaledScanner.UnknownStatus);
+                }
+
                 var filteredList = filtered.ToList();
                 int filteredTotal = filteredList.Count;
 
                 // Paginate
-                page = Math.Max(1, page);
                 pageSize = Math.Clamp(pageSize, 10, 200);
+                int totalPages = (int)Math.Ceiling((double)filteredTotal / pageSize);
+                page = Math.Clamp(page, 1, Math.Max(1, totalPages));
                 var pagedItems = filteredList
                     .Skip((page - 1) * pageSize)
                     .Take(pageSize)
@@ -1731,10 +1737,11 @@ namespace JellyfinUpscalerPlugin.Controllers
                     filteredTotal = filteredTotal,
                     upscaledCount = rows.Count(r => r.Status == PreUpscaledScanner.UpscaledStatus),
                     pendingCount = rows.Count(r => r.Status == PreUpscaledScanner.PendingStatus),
+                    unknownCount = rows.Count(r => r.Status == PreUpscaledScanner.UnknownStatus),
                     highResCount = rows.Count(r => r.Status == PreUpscaledScanner.NativeHdStatus),
                     page = page,
                     pageSize = pageSize,
-                    totalPages = (int)Math.Ceiling((double)filteredTotal / pageSize),
+                    totalPages,
                     items = pagedItems
                 });
             }

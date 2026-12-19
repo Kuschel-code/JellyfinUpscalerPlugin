@@ -204,6 +204,7 @@ namespace JellyfinUpscalerPlugin.Models
         
         // Docker AI Service compatibility
         public bool ServiceAvailable { get; set; }
+        public bool? UsingGpu { get; set; }
         public bool CudaAvailable { get; set; }
         public bool DirectMlAvailable { get; set; }
         public DateTime DetectionTime { get; set; } = DateTime.UtcNow;

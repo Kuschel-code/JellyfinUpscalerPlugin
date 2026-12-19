@@ -272,7 +272,7 @@
             <!-- Header -->
             <div class="upscaler-header">
                 <h1><span class="material-icons upscaler-logo" aria-hidden="true">auto_awesome</span>AI Upscaler Plugin <span id="service-badge" class="status-pill status-pill--checking">Checking...</span></h1>
-                <div class="upscaler-header-meta">v1.8.3.37 &middot; AI Upscaling + Filters + Face Restore</div>
+                <div class="upscaler-header-meta">v1.8.3.38-alpha.1 &middot; AI Upscaling + Filters + Face Restore</div>
             </div>
 
             <!-- Tab bar: plain buttons, so keyboards and TV remotes can reach every tab -->
@@ -889,6 +889,10 @@
                         <div class="stat-value" style="color:#60a5fa;" id="stat-preupscaled-highres">-</div>
                         <div class="stat-label">Native HD / 4K</div>
                     </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="stat-preupscaled-unknown">-</div>
+                        <div class="stat-label">Unknown resolution</div>
+                    </div>
                 </div>
 
                 <div class="upscaler-card" style="margin-bottom:1rem;padding:14px 18px;">
@@ -902,6 +906,7 @@
                                 <option value="upscaled">Pre-Upscaled Only</option>
                                 <option value="pending">Pending (&lt; 720p)</option>
                                 <option value="highres">Native HD / 4K</option>
+                                <option value="unknown">Unknown resolution</option>
                             </select>
                         </div>
                         <div style="display:flex;gap:8px;align-items:center;">
@@ -1451,6 +1456,7 @@
 
         // ===== PRE-UPSCALED VIDEOS =====
         var _preupscaledPage = 1;
+        var _preupscaledRequest = 0;
         var _preupscaledSearchDebounce = null;
 
         function _formatFileSize(bytes) {
@@ -1464,6 +1470,7 @@
         // rescan: the Refresh button asks the server for a new library scan; paging, the
         // filter and search reuse the last one (kept for a minute).
         function refreshPreUpscaled(page, targetPage, rescan) {
+            var request = ++_preupscaledRequest;
             if (targetPage !== undefined) _preupscaledPage = targetPage;
             var filterEl = page.querySelector('#preupscaled-filter');
             var searchEl = page.querySelector('#preupscaled-search');
@@ -1477,6 +1484,10 @@
             ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl(url), dataType: 'json' }).then(function(data) {
                 if (!data || !data.success) throw new Error(data && data.error || 'Failed');
 
+                if (request !== _preupscaledRequest) return;
+                _preupscaledPage = data.page;
+                var unknownEl = page.querySelector('#stat-preupscaled-unknown');
+                if (unknownEl) unknownEl.textContent = data.unknownCount ?? '-';
                 var totalEl = page.querySelector('#stat-preupscaled-total');
                 var upscaledEl = page.querySelector('#stat-preupscaled-upscaled');
                 var pendingEl = page.querySelector('#stat-preupscaled-pending');
@@ -1500,6 +1511,9 @@
                         if (item.status === 'Pre-Upscaled') {
                             statusPill = '<span class="status-pill status-pill--online">Pre-Upscaled</span>';
                             actionHtml = '<button type="button" data-action="enqueue-video" data-path="' + esc(item.path) + '" data-name="' + esc(item.name) + '" class="quick-action-btn" style="padding:0.25rem 0.6rem;font-size:0.78rem;">Re-upscale</button>';
+                        } else if (item.status === 'Unknown') {
+                            statusPill = '<span class="status-pill status-pill--standalone">Unknown resolution</span>';
+                            actionHtml = 'Check media info';
                         } else if (item.status === 'Pending') {
                             statusPill = '<span class="status-pill status-pill--warning">Pending</span>';
                             actionHtml = '<button type="button" data-action="enqueue-video" data-path="' + esc(item.path) + '" data-name="' + esc(item.name) + '" class="raised btn-primary" style="padding:0.25rem 0.75rem;font-size:0.8rem;min-height:30px;width:auto;">Enqueue</button>';
@@ -1545,6 +1559,7 @@
                 if (nextBtn) nextBtn.disabled = data.page >= data.totalPages;
 
             }).catch(function(err) {
+                if (request !== _preupscaledRequest) return;
                 var tbody = page.querySelector('#preupscaled-tbody');
                 if (tbody) tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:2rem;color:var(--danger);">Error loading library videos: ' + esc(err.message || err) + '</td></tr>';
             });
@@ -1595,16 +1610,20 @@
         // ===== SYSTEM =====
         function refreshSystem(page) {
             ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Upscaler/hardware-benchmark'), dataType: 'json' }).then(function(data) {
-                if (data && data.system) {
-                    page.querySelector('#hw-cpu').textContent = data.system.ProcessorCount + ' Cores (' + data.system.Architecture + ')';
-                    page.querySelector('#hw-platform').textContent = data.system.Platform || '-';
-                    page.querySelector('#hw-container').textContent = data.system.IsContainer ? 'Yes' : 'No';
-                }
-                if (data && data.hardware) {
-                    var gpu = data.hardware.CudaAvailable ? 'NVIDIA (CUDA)' : data.hardware.DirectMlAvailable ? 'AMD/Intel (DirectML)' : 'CPU only';
-                    page.querySelector('#hw-gpu').textContent = gpu;
-                    page.querySelector('#hw-providers').textContent = (data.hardware.AvailableProviders || []).join(', ') || '-';
-                }
+                // Jellyfin serializers can emit either camelCase or PascalCase.
+                var system = data.system ?? data.System ?? {};
+                var hardware = data.hardware ?? data.Hardware ?? {};
+                var cores = system.processorCount ?? system.ProcessorCount;
+                var arch = system.architecture ?? system.Architecture;
+                var container = system.isContainer ?? system.IsContainer;
+                page.querySelector('#hw-cpu').textContent = cores ? cores + ' Cores (' + (arch || '-') + ')' : '-';
+                page.querySelector('#hw-platform').textContent = system.platform ?? system.Platform ?? '-';
+                page.querySelector('#hw-container').textContent = container == null ? '-' : container ? 'Yes' : 'No';
+                var available = hardware.serviceAvailable ?? hardware.ServiceAvailable;
+                var usingGpu = hardware.usingGpu ?? hardware.UsingGpu;
+                page.querySelector('#hw-gpu').textContent = available === false ? 'Service unavailable'
+                    : usingGpu == null ? 'Unknown' : usingGpu ? 'GPU active' : 'CPU mode';
+                page.querySelector('#hw-providers').textContent = (hardware.availableProviders ?? hardware.AvailableProviders ?? []).join(', ') || '-';
             }).catch(function() {
                 var ids = ['hw-cpu', 'hw-platform', 'hw-container', 'hw-gpu', 'hw-providers'];
                 ids.forEach(function(id) {
@@ -2637,7 +2656,7 @@
 
                 var libHidden = page.querySelector('#EnabledLibraryIds');
                 if (libHidden) config.EnabledLibraryIds = libHidden.value || '';
-                config.PluginVersion = '1.8.3.37';
+                config.PluginVersion = '1.8.3.38';
 
                 ApiClient.updatePluginConfiguration(pluginId, config).then(function() {
                     showToast('Settings saved!');
