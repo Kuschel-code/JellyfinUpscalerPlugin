@@ -3,7 +3,8 @@
 </h1>
 
 <p align="center">
-  Community plugin for <a href="https://jellyfin.org/"><img src="assets/jellyfin.svg" width="19" height="19" alt=""> <strong>Jellyfin 12</strong></a> · .NET 10
+  Community plugin for <a href="https://jellyfin.org/"><img src="assets/jellyfin.svg" width="19" height="19" alt=""> <strong>Jellyfin 12</strong></a> · .NET 10<br>
+  <sub><a href="#ai-assisted-development"><strong>AI-assisted development</strong></a> with Claude, ChatGPT and Codex</sub>
 </p>
 
 <p align="center">
@@ -530,12 +531,9 @@ Start on the **[project website](https://kuschel-code.github.io/JellyfinUpscaler
 - [Report an issue](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/issues) with your Jellyfin version, plugin version, Docker tag and steps to reproduce it.
 - [Jellyfin 12 compatibility notes](docs/JELLYFIN-12-READINESS.md) describe the checks for server compatibility, playback and HDR.
 
-<details>
-<summary>Development credits</summary>
+## AI-assisted development
 
-[Kuschel-code](https://github.com/Kuschel-code) maintains this independent plugin. Claude Opus 4.8, Fable 5, Opus 5 and Opus 5.5 assisted with development. OpenAI Codex assisted with v1.8.3.31, v1.8.3.32, the first two alpha builds and the model agent.
-
-</details>
+[Kuschel-code](https://github.com/Kuschel-code) uses **Claude** by Anthropic and **ChatGPT and Codex** by OpenAI to write code, investigate bugs, create tests and prepare documentation.
 
 ## License
 
