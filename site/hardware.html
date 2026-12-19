@@ -13,10 +13,14 @@
 <main class="container-narrow">
   <h1>Hardware guide</h1>
   <p class="lead">Choose a backend, connect Jellyfin and verify which device actually runs your model.</p>
+  <p>For Windows DirectML, Apple Silicon Core ML or native Linux CPU, follow the Alpha 4 <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.41-alpha.4/docker-ai-service/NATIVE.md">native setup guide</a>. The <a href="advisor.html">setup advisor</a> also covers mixed installations.</p>
   <section id="configurator" class="tool-section">
     <h2>Docker configurator</h2>
-    <p>For a new installation, create a private <code>upscaler.env</code> file with one line, <code>API_TOKEN=</code> followed by a long random secret. Keep it on your host and restrict access to your account. Run the command from that directory in a POSIX shell.</p>
+    <p>For a new installation, create a private <code id="env-file">upscaler.env</code> file with one line, <code>API_TOKEN=</code> followed by a long random secret. Keep it on your host and restrict access to your account. Run the command from that directory in a POSIX shell.</p>
     <div class="tool-grid">
+      <label>Image channel
+        <select id="image-channel"><option value="stable">Stable · docker7</option><option value="alpha4">Alpha 4 · test only</option></select>
+      </label>
       <label>AI service backend
         <select id="backend">
           <option value="cpu">CPU · ONNX</option><option value="amd">AMD · ROCm</option>
@@ -33,6 +37,7 @@
       <label hidden>Linux render node<input id="render-device" value="renderD128" spellcheck="false"></label>
     </div>
     <p id="backend-help" role="status"></p>
+    <p>Alpha 4 uses a separate container, environment file and model volume. Use a fresh token and a free port on your test server. Keep stable settings unchanged.</p>
     <pre><code id="docker-command"></code></pre>
     <div class="tool-row"><button type="button" id="copy-docker" disabled>Copy command</button><span id="copy-result" role="status"></span></div>
     <p>Use <code id="service-url">—</code> and the same token in <a href="installation.html">Jellyfin settings</a>. A shared network must already include Jellyfin. If upgrading, keep your current volume names and settings.</p>
@@ -65,14 +70,18 @@
   <h3>Vendor VSR (RTX VSR / Intel / AMD) - client-only by design</h3>
   <p>NVIDIA RTX Video Super Resolution and Intel Video Super Resolution are <em>driver/GPU features of the viewing device</em>. The server cannot invoke them - there is no API to drive another machine's display pipeline. If your client supports RTX VSR, turn it on in the GeForce/driver settings; it composes fine with a server that just streams the source untouched.</p>
 
-  <h2>The four providers, ranked</h2>
+  <h2>Choose a runtime for your hardware</h2>
+  <p>Model support and speed depend on the device, driver and workload. Start with one short clip and verify the active provider after loading the model.</p>
   <table>
-    <thead><tr><th>Tier</th><th>Provider</th><th>What it looks like</th></tr></thead>
+    <thead><tr><th>Hardware</th><th>Runtime</th><th>What to check</th></tr></thead>
     <tbody>
-      <tr><td><span class="tag success">1</span></td><td>NVIDIA CUDA (TensorRT opt-in)</td><td>RTX 2060 and up, ≥6 GB VRAM. CUDA is the default provider. TensorRT requires an image with compatible libraries and explicit opt-in.</td></tr>
-      <tr><td><span class="tag accent">2</span></td><td>Intel OpenVINO</td><td>Arc A-series discrete, Iris Xe iGPU, N100/N305 mini-PCs. Great power/perf for home-lab, needs <code>/dev/dri</code> in container.</td></tr>
-      <tr><td><span class="tag warn">3</span></td><td>AMD ROCm</td><td>Linux with a supported card and driver. Verify the provider after loading the model.</td></tr>
-      <tr><td><span class="tag">4</span></td><td>CPU (ONNX)</td><td>AVX2-capable modern x86. Works for FSRCNN/ESPCN real-time, anything ESRGAN+ will be minutes-per-frame.</td></tr>
+      <tr><td>AMD</td><td>ROCm</td><td>Use a supported Linux GPU and matching driver. Check access to both <code>/dev/kfd</code> and the render node.</td></tr>
+      <tr><td>AMD, Intel or other Vulkan hardware</td><td>ncnn</td><td>Use a compatible pair of .param and .bin files. Verify a hardware adapter is selected. Software Vulkan runs on CPU.</td></tr>
+      <tr><td>Intel</td><td>OpenVINO</td><td>Pass the render node and verify the GPU target. OpenVINO can also execute on CPU.</td></tr>
+      <tr><td>NVIDIA</td><td>CUDA</td><td>Install the NVIDIA Container Toolkit. TensorRT requires compatible libraries and explicit opt-in.</td></tr>
+      <tr><td>Apple Silicon</td><td>Core ML</td><td>Run the service natively for acceleration. The Apple Docker image uses CPU.</td></tr>
+      <tr><td>Windows</td><td>DirectML</td><td>Use a native service with a compatible DirectX 12 device and DirectML provider.</td></tr>
+      <tr><td>CPU</td><td>OpenCV or ONNX Runtime</td><td>Start with a lightweight 2× model. Measure full-resolution processing speed before a library job.</td></tr>
     </tbody>
   </table>
 

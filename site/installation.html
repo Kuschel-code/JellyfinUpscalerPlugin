@@ -23,7 +23,7 @@
 
 <main class="container-narrow">
   <h1>Installation</h1>
-  <p class="lead" style="color: var(--text-dim);">Two components: the <strong>Jellyfin plugin</strong> (DLL loaded by the server) and the <strong>Docker AI service</strong> (containerised ONNX runtime). Both are required.</p>
+  <p class="lead" style="color: var(--text-dim);">Install the <strong>plugin</strong> in Jellyfin. Server AI also needs the <strong>AI service</strong>. The stable instructions below use Docker.</p>
 
   <h2>1 · Requirements</h2>
   <table>
@@ -33,13 +33,15 @@
       <tr><td>.NET runtime</td><td>net10.0 (shipped with Jellyfin)</td><td>-</td></tr>
       <tr><td>Host OS</td><td>Any Jellyfin-supported</td><td>Linux Docker host</td></tr>
       <tr><td>GPU (optional)</td><td>-</td><td><a href="hardware.html#configurator">Choose NVIDIA, Intel, AMD ROCm or Vulkan</a></td></tr>
-      <tr><td>Docker</td><td>20.10+</td><td>Use the runtime for your chosen backend</td></tr>
+      <tr><td>Docker (container setup)</td><td>20.10+</td><td>Use the runtime for your chosen backend</td></tr>
       <tr><td>RAM</td><td>4 GB free</td><td>8 GB+ for heavy models</td></tr>
       <tr><td>Disk</td><td>5 GB</td><td>20 GB (full model catalog)</td></tr>
     </tbody>
   </table>
 
-  <div class="callout warn"><strong>Testing Alpha 3?</strong> The repository installs stable builds. Back up your settings and follow the <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.40-alpha.3">manual setup and rollback instructions</a> on a separate server.</div>
+  <div class="callout warn"><strong>Testing Alpha 4?</strong> The repository installs stable builds. Back up your settings and follow the <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.41-alpha.4">manual setup and rollback instructions</a> on a separate server.</div>
+
+  <p>For Alpha 4, use the <a href="advisor.html">setup advisor</a>. For native installation, extract the <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/archive/refs/tags/v1.8.3.41-alpha.4.zip">source archive</a> and follow the <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.41-alpha.4/docker-ai-service/NATIVE.md">native setup guide</a> in <code>docker-ai-service</code>. The plugin ZIP is a separate download. For containers, select Alpha 4 in the <a href="hardware.html#configurator">Docker configurator</a>.</p>
 
   <h2>2 · Install the plugin (repository)</h2>
   <p>Jellyfin's plugin manager can pull from any HTTPS JSON manifest. This is the recommended method because updates install automatically.</p>
@@ -65,10 +67,10 @@
     <li>Download <code>JellyfinUpscalerPlugin-v&lt;version&gt;.zip</code> from <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases" target="_blank">GitHub Releases</a>.</li>
     <li>Extract into Jellyfin's plugin folder: <code>&lt;config&gt;/plugins/AI Upscaler Plugin_&lt;version&gt;/</code>. Use a directory for the downloaded version and keep a recoverable backup of the previous installation.</li>
     <li><code>chown</code> the extracted files to Jellyfin's UID/GID (typically <code>568:568</code> on TrueNAS SCALE, <code>105:108</code> on LinuxServer.io images).</li>
-    <li>Restart Jellyfin. The plugin will load the DLL + shipped transitive NuGet dependencies (<code>CliWrap.dll</code>, <code>FFMpegCore.dll</code>, <code>Instances.dll</code>, <code>SixLabors.ImageSharp.dll</code>).</li>
+    <li>Restart Jellyfin and verify the installed version on the plugin settings page.</li>
   </ol>
   <div class="callout warn">
-    <strong>All DLLs must be present.</strong> Jellyfin's plugin loader does <em>not</em> transitively resolve NuGets - if one of the four helper DLLs is missing, the plugin silently tombstones with <code>NotSupported</code>. Recovery: call <code>/Plugins/{id}/{version}/Enable</code> after adding the missing DLL.
+    <strong>All DLLs must be present.</strong> Extract the complete ZIP, including <code>meta.json</code> and every dependency, into the same folder. A missing dependency can cause <code>NotSupported</code>. Recovery: call <code>/Plugins/{id}/{version}/Enable</code> after adding the missing DLL.
   </div>
 
   <h2>4 · Install the Docker AI service</h2>
@@ -106,7 +108,9 @@
   <div class="callout success">
     <strong>Done.</strong> Head to <a href="configuration.html">Configuration</a> for the complete settings reference, or <a href="troubleshooting.html">Troubleshooting</a> if something didn't stick.
   </div>
+  <section id="known-issues"></section>
 </main>
+<script src="assets/known-issues.js"></script>
 
 <footer class="footer">
   <div class="footer-inner">

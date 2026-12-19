@@ -9,9 +9,14 @@
     apple: 'The ARM64 Docker image runs on CPU. Apple GPU acceleration via Core ML requires a native setup.',
     converter: 'Opt-in model conversion. Only convert trusted checkpoints. Keep the converter isolated from untrusted clients.'
   };
-  function configure({ backend, network, port, shared, node }) {
+  function configure({ backend, network, port, shared, node, channel = 'stable' }) {
     if (!Object.hasOwn(options, backend)) throw new Error('Select a backend.');
-    const args = ['docker run -d --name jellyfin-ai-upscaler'];
+    if (!['stable', 'alpha4'].includes(channel)) throw new Error('Select an image channel.');
+    const alpha = channel === 'alpha4';
+    const suffix = alpha ? '-alpha4' : '';
+    const name = 'jellyfin-ai-upscaler' + suffix;
+    const tag = alpha ? 'rc-v1.8.3.41' : 'docker7';
+    const args = ['docker run -d --name ' + name];
     if (shared) {
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/.test(network) || /^(host|none|bridge|default)$/i.test(network))
         throw new Error('Enter an existing user-defined Docker network name. Use letters, digits, dots, underscores or hyphens.');
@@ -30,16 +35,26 @@
       if (!/^renderD\d{1,4}$/.test(node)) throw new Error('Enter a render node such as renderD128.');
       device('/dev/dri/' + node);
     }
-    args.push('--env-file ./upscaler.env -v ai-models:/app/models');
-    args.push('kuscheltier/jellyfin-ai-upscaler:docker7' + (backend === 'nvidia' ? '' : '-' + backend));
+    args.push('--env-file ./upscaler' + suffix + '.env -v ai-models' + suffix + ':/app/models');
+    args.push('kuscheltier/jellyfin-ai-upscaler:' + tag + (backend === 'nvidia' ? '' : '-' + backend));
     return { command: args.join(' \\\n  '), help: options[backend],
-      url: shared ? 'http://jellyfin-ai-upscaler:5000' : 'http://127.0.0.1:' + port };
+      url: shared ? 'http://' + name + ':5000' : 'http://127.0.0.1:' + port };
   }
   if (typeof module !== 'undefined') { module.exports = { configure }; return; }
   const byId = id => document.getElementById(id);
   const copy = byId('copy-docker');
   const output = byId('docker-command');
+  let previousChannel = 'stable';
   function render() {
+    const channel = byId('image-channel').value;
+    if (channel !== previousChannel) {
+      const field = byId('port');
+      if (field.value === (previousChannel === 'stable' ? '5000' : '5051')) {
+        field.value = channel === 'stable' ? '5000' : '5051';
+      }
+      previousChannel = channel;
+    }
+    byId('env-file').textContent = channel === 'stable' ? 'upscaler.env' : 'upscaler-alpha4.env';
     const backend = byId('backend').value;
     const shared = byId('connection').value === 'shared';
     byId('port').parentElement.hidden = shared;
@@ -47,7 +62,7 @@
     byId('render-device').parentElement.hidden = !['amd', 'intel', 'vulkan'].includes(backend);
     byId('copy-result').textContent = '';
     try {
-      const result = configure({ backend, shared, port: byId('port').value,
+      const result = configure({ backend, shared, channel, port: byId('port').value,
         network: byId('network').value, node: byId('render-device').value });
       output.textContent = result.command;
       byId('backend-help').textContent = result.help;
@@ -59,6 +74,11 @@
       byId('service-url').textContent = '—';
       copy.disabled = true;
     }
+  }
+  const query = new URLSearchParams(location.search);
+  for (const id of ['backend', 'connection', 'image-channel']) {
+    const value = query.get(id === 'image-channel' ? 'channel' : id);
+    if ([...byId(id).options].some(o => o.value === value)) byId(id).value = value;
   }
   byId('configurator').addEventListener('input', render);
   copy.addEventListener('click', async () => {

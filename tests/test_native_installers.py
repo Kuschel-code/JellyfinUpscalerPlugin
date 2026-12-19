@@ -63,7 +63,8 @@ class NativeTests(unittest.TestCase):
                 self.assertEqual(stat.S_IMODE(token_file.stat().st_mode), 0o600)
             else:
                 subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", """
-                    $acl = Get-Acl -LiteralPath $env:TEST_FILE
+                    $ErrorActionPreference = "Stop"
+                    $acl = [System.IO.File]::GetAccessControl($env:TEST_FILE)
                     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
                     $rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
                     if (!$acl.AreAccessRulesProtected -or $rules.Count -ne 1 -or

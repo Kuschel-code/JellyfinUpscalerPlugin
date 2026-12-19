@@ -2,9 +2,9 @@
  * KB answers from site/assets/support-kb.json + LIVE GitHub Issues search
  * (public, CORS-enabled api.github.com — no token). Self-contained: injects
  * its own CSS + DOM. Loaded site-wide via nav.js.
- * Features: KB keyword match, live GitHub issue search on miss, pre-filled
- * new-issue, per-topic docs deep-links, code-copy buttons, typing indicator,
- * persistent chat history, 8-language UI (answers stay English).
+ * Features: KB keyword match, reviewed GitHub issue search, local issue draft,
+ * per-topic docs deep-links, code-copy buttons, typing indicator,
+ * in-memory conversation, 8-language UI (answers stay English).
  */
 (function () {
   "use strict";
@@ -15,7 +15,8 @@
   if (document.getElementById("home-console")) return;
 
   var REPO = "Kuschel-code/JellyfinUpscalerPlugin";
-  var NEWISSUE = "https://github.com/" + REPO + "/issues/new";
+  var tools, prepare;
+  var sources = '<div class="sb-rel"><a href="status.html#known-issues">Known issues</a> · <a href="troubleshooting.html">Troubleshooting</a> · <a href="assets/support-kb.json">Support sources</a></div>';
   var KB = null;
 
   // Load release facts only when the visitor opens the assistant.
@@ -35,6 +36,7 @@
     out += "- Stable release: " + (LATEST ? "v" + LATEST.version : "unknown") + "\n";
     out += "- Alpha prerelease for testing: " + (ALPHA ? "v" + ALPHA.version : "unknown") + "\n";
     out += "- Never infer missing versions. Refer to GitHub Releases for updates.\n";
+    out += "- Alpha 4 native AI service: Windows x64 DirectML or CPU, Apple Silicon CoreML with arm64 Python, Linux CPU. Native launchers bind only to loopback. See advisor.html.\n";
     out += "- Docker images: docker.io/kuscheltier/jellyfin-ai-upscaler - rolling tags docker7 (NVIDIA), docker7-cpu, docker7-intel, docker7-amd, docker7-vulkan, docker7-apple; ':latest' = NVIDIA variant. AI service port 5000; the plugin updates via the Jellyfin catalog, the Docker image via docker pull.\n";
     out += "- Importable community models: the 'Importable models' page (models-import.html) lists OpenModelDB models usable with the plugin (ready ONNX + convertible; refreshed weekly). Import directly on the plugin config page (card 'Import Community Model', v1.8.3.6+; whole catalog incl. .pth conversion with the docker7-converter image since v1.8.3.8) - or via the :5000 dashboard, or manually via POST /models/upload (validated, then listed in the plugin).\n";
     return out + "\n";
@@ -48,6 +50,7 @@
   var HAIKU_ENDPOINT = "https://upscaler-support-chat.weltraumaffe02.workers.dev";
 
   var DOC_MAP = {
+    "native-setup": "advisor.html",
     "hdr-support": "features.html", "service-busy": "troubleshooting.html", "object-masking": "features.html",
     "face-restore": "features.html", "video-filters": "features.html",
     "install-checksum": "installation.html", "no-newer-version": "installation.html",
@@ -73,7 +76,7 @@
     pl: { name: "Polski", title: "Asystent wsparcia", sub: "odpowiedzi z każdego wcześniejszego zgłoszenia", placeholder: "Opisz swój problem...", ask: "Zapytaj", intro: "Cześć! Odpowiadam ze wszystkich tematów wsparcia i mogę przeszukać wszystkie zgłoszenia GitHub na żywo. Pytaj o błędy instalacji, nieużywane GPU, Docker/NAS, tokeny API, modele i więcej.", common: "Częste tematy:", related: "Powiązane:", seeAlso: "Zobacz też:", noMatch: "Brak szybkiego dopasowania — przeszukuję GitHub...", openIssue: "Otwórz zgłoszenie na GitHub", note: "(Odpowiedzi są po angielsku dla dokładności.)", searchAll: "🔎 Przeszukaj wszystkie zgłoszenia GitHub", searching: "Przeszukiwanie GitHub...", ghFound: "Pasujące zgłoszenia na GitHub:", ghNone: "Brak pasujących zgłoszeń na GitHub.", ghError: "Wyszukiwarka GitHub zajęta (limit) — spróbuj za chwilę.", openDocs: "📖 Dokumentacja", copy: "Kopiuj", copied: "Skopiowano!", prefill: "Otwórz wstępnie wypełnione zgłoszenie" }
   };
 
-  var LANG = (function () { try { return localStorage.getItem("sb-lang") || "en"; } catch (e) { return "en"; } })();
+  var LANG = (function () { try { return localStorage.getItem("sb-lang") || navigator.language.split("-")[0]; } catch (e) { return "en"; } })();
   if (!I18N[LANG]) LANG = "en";
   function t(k) { return (I18N[LANG] && I18N[LANG][k] != null) ? I18N[LANG][k] : I18N.en[k]; }
 
@@ -196,11 +199,7 @@
       })
       .catch(function () { cb(null); });
   }
-  function issueUrl(q) {
-    var body = "**Problem:**\n" + (q || "") + "\n\n**Plugin version:** " + (LATEST ? "v" + LATEST.version : "(your version)") + "\n**Docker image tag:** (e.g. docker7-intel)\n**Hardware / GPU:** \n**Jellyfin version:** \n**/gpu-verify output:** \n**Relevant logs:** ";
-    return NEWISSUE + "?title=" + encodeURIComponent((q || "Support request").slice(0, 80)) + "&body=" + encodeURIComponent(body);
-  }
-  function issueCta(q) { return '<div class="sb-rel"><a href="' + esc(issueUrl(q)) + '" target="_blank" rel="noopener">' + esc(t("prefill")) + "</a></div>"; }
+  function issueCta() { return '<div class="sb-rel">Review a report with Issue draft.</div>' + sources; }
   function ghSearchChip() { return '<div class="sb-rel"><button class="sb-ghsearch" type="button">' + esc(t("searchAll")) + "</button></div>"; }
 
   function renderGh(items, query) {
@@ -217,17 +216,12 @@
   // ---- DOM ----
   var panel, msgs, input, langSel, head, lastQuery = "";
 
-  function persist() {
-    try {
-      var arr = [].slice.call(msgs.children).map(function (d) { return { w: d.classList.contains("sb-user") ? "user" : "bot", h: d.innerHTML }; }).slice(-40);
-      localStorage.setItem("sb-hist", JSON.stringify(arr));
-    } catch (e) {}
-  }
-  function addMsg(html, who, skipPersist) {
+  // Discard legacy HTML transcripts. Keep only the current tab's DOM.
+  try { localStorage.removeItem("sb-hist"); } catch (e) {}
+  function addMsg(html, who) {
     var d = document.createElement("div");
     d.className = "sb-msg sb-" + who; d.innerHTML = html;
     msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight;
-    if (!skipPersist) persist();
     return d;
   }
 
@@ -244,7 +238,7 @@
   function answerFor(entry, alsoSee) {
     var html = "<strong>" + esc(entry.title) + "</strong><br>" + md(entry.answer);
     var note = t("note"); if (note) html += '<div class="sb-note">' + esc(note) + "</div>";
-    html += issueLinks(entry);
+    html += issueLinks(entry) || sources;
     if (alsoSee && alsoSee.length) {
       html += '<div class="sb-rel">' + t("seeAlso") + " " + alsoSee.map(function (e) {
         return '<button class="sb-chip" data-id="' + e.id + '">' + esc(e.title) + "</button>";
@@ -256,9 +250,11 @@
     return '<div class="sb-chips">' + list.map(function (e) { return '<button class="sb-chip" data-id="' + e.id + '">' + esc(e.title) + "</button>"; }).join("") + "</div>";
   }
 
-  function doGitHub(query) {
+  async function doGitHub(query) {
+    query = await tools.review(query, "search");
+    if (!query) return;
     var typing = addMsg('<span class="sb-typing">' + esc(t("searching")) + "</span>", "bot", true);
-    searchGitHub(query, function (items) { typing.innerHTML = renderGh(items, query); msgs.scrollTop = msgs.scrollHeight; persist(); });
+    searchGitHub(query, function (items) { typing.innerHTML = renderGh(items, query); msgs.scrollTop = msgs.scrollHeight; });
   }
   // --- Claude Haiku fallback (only when HAIKU_ENDPOINT is configured) ---
   function haikuContext(query) {
@@ -272,32 +268,39 @@
     }
     return out.slice(0, 5900);
   }
-  function askHaiku(query, cb) {
-    fetch(HAIKU_ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question: query, context: haikuContext(query) }) })
+  async function askHaiku(query, cb) {
+    query = await tools.review(query, "ai");
+    if (!query) { cb(null, "local"); return; }
+    fetch(HAIKU_ENDPOINT, { credentials: "omit", signal: AbortSignal.timeout(30000), method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: query, context: ("Reply in the user’s language (" + tools.language(query, LANG) + ").\n" + haikuContext(query)).slice(0, 5900) }) })
       .then(function (r) { if (!r.ok) throw r.status; return r.json(); })
       .then(function (d) { cb(d && d.answer ? String(d.answer) : null); })
       .catch(function () { cb(null); });
   }
   function doHaiku(query) {
     var typing = addMsg('<span class="sb-typing">' + esc(t("aiThinking")) + "</span>", "bot", true);
-    askHaiku(query, function (answer) {
+    askHaiku(query, function (answer, reason) {
       if (answer) {
-        typing.innerHTML = '<span class="sb-aibadge">' + esc(t("aiBadge")) + "</span> " + md(answer) + ghSearchChip();
-        msgs.scrollTop = msgs.scrollHeight; persist();
+        typing.innerHTML = '<span class="sb-aibadge">' + esc(t("aiBadge")) + "</span> " + md(answer) + sources + ghSearchChip();
+        msgs.scrollTop = msgs.scrollHeight;
       } else {
-        typing.innerHTML = esc(t("aiError")); msgs.scrollTop = msgs.scrollHeight;
-        doGitHub(query);
+        typing.innerHTML = (reason === "local" ? "Your message stayed local." : esc(t("aiError"))) + sources + ghSearchChip(); msgs.scrollTop = msgs.scrollHeight;
       }
     });
   }
   // Pasted /doctor, /status, /gpu-verify JSON or a log with known failure signatures: answer from
   // the paste itself (support-diagnose.js), then show the matching KB steps.
   function showDiagnosis(dx) {
-    addMsg("<strong>Diagnosis</strong><br>" + md(dx.markdown), "bot");
+    addMsg("<strong>Diagnosis</strong><br>" + md(dx.markdown) + sources, "bot");
     if (dx.entries.length) addMsg(answerFor(dx.entries[0], dx.entries.slice(1)), "bot");
   }
-  async function respond(query) {
+  async function respond(query, local) {
+    if (local) {
+      var report = window.SupportDiagnose && window.SupportDiagnose.analyze(query, KB, LATEST);
+      if (report) showDiagnosis(report);
+      else doHaiku(query);
+      return;
+    }
     var data = await (window.upscalerReleases || releasesReady);
     if (data) {
       LATEST = data.stable;
@@ -316,12 +319,12 @@
     if (hits.length) { addMsg(answerFor(hits[0], hits.slice(1, 3)), "bot"); return; }
     if (HAIKU_ENDPOINT) { doHaiku(query); return; }
     addMsg(esc(t("noMatch")), "bot");
-    doGitHub(query);
+    addMsg(sources + ghSearchChip(), "bot");
   }
   function send() {
-    var q = input.value.trim(); if (!q) return;
+    var request = prepare(input.value), q = request.text; if (!q) return;
     lastQuery = q; addMsg(esc(q.length > 400 ? q.slice(0, 400) + "\u2026 (" + q.length + " characters pasted)" : q), "user"); input.value = "";
-    setTimeout(function () { respond(q); }, 120);
+    setTimeout(function () { respond(q, request.local); }, 120);
   }
 
   function buildCSS() {
@@ -356,8 +359,8 @@
       + ".sb-chip,.sb-ghsearch{background:#0c0f16;border:1px solid #2a3040;color:#c7cdd9;border-radius:999px;padding:5px 10px;font-size:12px;cursor:pointer;text-align:left}"
       + ".sb-chip:hover,.sb-ghsearch:hover{border-color:#3b82f6;color:#fff}"
       + ".sb-foot{display:flex;gap:8px;padding:10px;border-top:1px solid #1f2430;background:#161a23}"
-      + ".sb-foot input{flex:1;background:#0c0f16;border:1px solid #2a3040;color:#e6e9ef;border-radius:8px;padding:9px 10px;font-size:14px}"
-      + ".sb-foot input:focus{outline:0;border-color:#3b82f6}"
+      + ".sb-foot textarea{flex:1;background:#0c0f16;border:1px solid #2a3040;color:#e6e9ef;border-radius:8px;padding:9px 10px;font-size:14px}"
+      + ".sb-foot textarea:focus{outline:0;border-color:#3b82f6}"
       + ".sb-foot button{background:#3b82f6;color:#ffffff;border:0;border-radius:8px;padding:0 14px;font-weight:600;cursor:pointer}";
     var st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
   }
@@ -395,36 +398,31 @@
       + '<select class="sb-lang" aria-label="Language">' + opts + "</select>"
       + '<button class="sb-x" aria-label="Close">&times;</button></div>'
       + '<div class="sb-msgs"></div>'
-      + '<div class="sb-foot"><input type="text" aria-label="Your question"><button type="button"></button></div>';
+      + '<div class="sb-foot"><textarea rows="1" aria-label="Your question"></textarea><button type="button"></button></div>';
     document.body.appendChild(panel);
 
     head = panel.querySelector(".sb-head");
     msgs = panel.querySelector(".sb-msgs");
-    input = panel.querySelector(".sb-foot input");
+    input = panel.querySelector(".sb-foot textarea");
+    prepare = tools.attach(panel, input, panel.querySelector(".sb-foot"));
     langSel = panel.querySelector(".sb-lang");
     applyLangChrome();
 
     try { var saved = localStorage.getItem("sb-size"); if (saved) { var sp = saved.split("|"); if (sp[0]) panel.style.width = sp[0]; if (sp[1]) panel.style.height = sp[1]; } } catch (e) {}
     enableResize(panel.querySelector(".sb-grip"));
 
-    function restore() {
-      try { var arr = JSON.parse(localStorage.getItem("sb-hist") || "[]"); if (arr.length) { arr.forEach(function (m) { addMsg(m.h, m.w, true); }); return true; } } catch (e) {}
-      return false;
-    }
     var opened = false;
     function open() {
       panel.classList.add("open");
       if (!opened) {
         opened = true;
         releasesReady = loadReleases();
-        if (!restore()) {
-          if (KB) {
-            addMsg(esc(t("intro")), "bot", true);
-            var common = ["gpu-on-cpu", "install-checksum", "api-token", "nas-setup", "docker-unreachable", "choose-model"]
-              .map(function (id) { return KB.entries.filter(function (e) { return e.id === id; })[0]; }).filter(Boolean);
-            addMsg(esc(t("common")) + chips(common), "bot", true);
-          } else { addMsg("Loading...", "bot", true); }
-        }
+        if (KB) {
+          addMsg(esc(t("intro")), "bot", true);
+          var common = ["gpu-on-cpu", "install-checksum", "api-token", "nas-setup", "docker-unreachable", "choose-model"]
+            .map(function (id) { return KB.entries.filter(function (e) { return e.id === id; })[0]; }).filter(Boolean);
+          addMsg(esc(t("common")) + chips(common), "bot", true);
+        } else { addMsg("Loading...", "bot", true); }
       }
       setTimeout(function () { input.focus(); }, 50);
     }
@@ -433,7 +431,7 @@
     fab.addEventListener("click", function () { panel.classList.contains("open") ? close() : open(); });
     panel.querySelector(".sb-x").addEventListener("click", close);
     panel.querySelector(".sb-foot button").addEventListener("click", send);
-    input.addEventListener("keydown", function (e) { if (e.key === "Enter") send(); });
+    input.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
     langSel.addEventListener("change", function () { LANG = I18N[langSel.value] ? langSel.value : "en"; try { localStorage.setItem("sb-lang", LANG); } catch (e) {} applyLangChrome(); });
 
     // Delegated clicks: topic chips, GitHub-search button, code copy.
@@ -471,6 +469,17 @@
     fetch("assets/support-kb.json", { cache: "no-cache" }).then(function (r) { return r.json(); }).then(function (d) { KB = d; }).catch(function () { KB = null; });
   }
 
-  if (document.readyState === "loading") { document.addEventListener("DOMContentLoaded", function () { build(); load(); }); }
-  else { build(); load(); }
+  function start() {
+    tools = window.ChatTools;
+    build();
+    load();
+  }
+  var css = document.createElement("link");
+  css.rel = "stylesheet";
+  css.href = "assets/chat-tools.css";
+  document.head.appendChild(css);
+  var helper = document.createElement("script");
+  helper.src = "assets/chat-tools.js";
+  helper.onload = start;
+  document.head.appendChild(helper);
 })();

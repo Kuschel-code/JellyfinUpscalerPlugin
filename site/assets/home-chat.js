@@ -3,10 +3,9 @@
  * (tokenize / scoreEntry / search / md), but renders inline into the page
  * instead of a floating panel. Self-contained, no dependency on support-bot.js.
  *
- * Flow: load support-kb.json -> keyword score the query -> if a confident KB
- * hit, render that answer; otherwise POST {question, context} to the Cloudflare
- * Worker (Claude) and render {answer} with an "AI" badge. On worker error/empty,
- * show a graceful message + a pre-filled GitHub issue link.
+ * Search local support notes first. The external AI receives only the approved
+ * excerpt and public project context after a one-time review. Issue drafts
+ * stay in the browser until the visitor copies them elsewhere.
  *
  * CORS note: the Worker only allows Origin https://kuschel-code.github.io and
  * localhost:8080, so live AI answers work on the deployed site / localhost:8080.
@@ -21,13 +20,12 @@
   if (!form) return; // not the homepage
 
   var REPO = "Kuschel-code/JellyfinUpscalerPlugin";
-  var NEWISSUE = "https://github.com/" + REPO + "/issues/new";
   var WORKER = "https://upscaler-support-chat.weltraumaffe02.workers.dev";
-  var ISSUES_URL = "https://github.com/" + REPO + "/issues";
   var KB = null;
 
   // Maps KB entry id -> deep-link doc page (mirrors support-bot.js DOC_MAP).
   var DOC_MAP = {
+    "native-setup": "advisor.html",
     "hdr-support": "features.html", "service-busy": "troubleshooting.html", "object-masking": "features.html",
     "face-restore": "features.html", "video-filters": "features.html",
     "install-checksum": "installation.html", "no-newer-version": "installation.html",
@@ -240,27 +238,14 @@
     out += "- Stable release: " + (LATEST ? "v" + LATEST.version : "unknown") + "\n";
     out += "- Alpha prerelease for testing: " + (ALPHA ? "v" + ALPHA.version : "unknown") + "\n";
     out += "- Never infer missing versions. Refer to GitHub Releases for updates.\n";
+    out += "- Alpha 4 native AI service: Windows x64 DirectML or CPU, Apple Silicon CoreML with arm64 Python, Linux CPU. Native launchers bind only to loopback. See advisor.html.\n";
     out += "- Docker images: docker.io/kuscheltier/jellyfin-ai-upscaler - rolling tags docker7 (NVIDIA), docker7-cpu, docker7-intel, docker7-amd, docker7-vulkan, docker7-apple (auto-update targets); ':latest' = NVIDIA variant; version pins vX.Y.Z-<variant>. The AI service listens on port 5000. The PLUGIN updates through the Jellyfin catalog; the DOCKER image updates via docker pull.\n";
     return out + "\n";
   }
 
-  // conversation memory for follow-up questions (last few turns, truncated)
-  var HISTORY = [];
-  function remember(q, a) {
-    HISTORY.push({ q: String(q).slice(0, 240), a: String(a).replace(/<[^>]+>/g, " ").slice(0, 320) });
-    if (HISTORY.length > 4) HISTORY.shift();
-  }
-
-  // context for the Worker — live facts + import catalog + conversation + KB.
+  // Keep previous messages out of requests, including follow-up prompts.
   function workerContext(query) {
     var out = currentFacts() + importContext(query);
-    if (HISTORY.length) {
-      out += "CONVERSATION SO FAR (for follow-up questions):\n";
-      for (var h = 0; h < HISTORY.length; h++) {
-        out += "User: " + HISTORY[h].q + "\nAssistant: " + HISTORY[h].a + "\n";
-      }
-      out += "\n";
-    }
     if (!KB || !KB.entries) return out.slice(0, 5900);
     var ranked = KB.entries.map(function (e) { return { e: e, s: scoreEntry(e, tokenize(query), query.toLowerCase()) }; })
       .sort(function (a, b) { return b.s - a.s; });
@@ -271,15 +256,9 @@
     return out.slice(0, 5900);
   }
 
-  function issueUrl(q) {
-    var ver = LATEST ? "v" + LATEST.version : "(your version)";
-    var body = "**Problem:**\n" + (q || "") + "\n\n**Plugin version:** " + ver + "\n**Docker image tag:** (e.g. docker7-intel)\n**Hardware / GPU:** \n**Jellyfin version:** \n**/gpu-verify output:** \n**Relevant logs:** ";
-    return NEWISSUE + "?title=" + encodeURIComponent((q || "Support request").slice(0, 80)) + "&body=" + encodeURIComponent(body);
-  }
-
   // --- log analysis -------------------------------------------------
   // Pasted logs are detected, matched against known failure signatures first
-  // (instant, deterministic), otherwise distilled + sent to the AI.
+  // (instant, deterministic), otherwise distilled for review before sharing.
   var LOG_PATTERNS = [
     { re: /color metadata unavailable|realtime processing cannot be validated/i, kb: "realtime-standby" },
     { re: /HDR requires (PQ|BT\.2020)|HDR realtime and (masking|multi-frame processing) are not supported|unknown transfer functions are not supported|Dynamic HDR \(Dolby Vision/i, kb: "hdr-support" },
@@ -348,7 +327,7 @@
   function renderIssueCard(issue) {
     var state = issue.state === "open" ? "open" : "closed";
     return srcLabel("kb", "GitHub issue") +
-      "<strong>#" + issue.number + " · " + state + " — " + esc(issue.title) + "</strong>" +
+      "<strong>#" + issue.number + " · " + state + " — " + esc(tools.redact(issue.title)) + "</strong>" +
       '<div class="hc-rel"><a href="' + esc(issue.html_url) + '" target="_blank" rel="noopener">View on GitHub</a></div>';
   }
   function issueDigest(issue, comments) {
@@ -366,6 +345,9 @@
   var sendBtn = document.getElementById("hc-send");
   var convo = document.getElementById("hc-convo");
   var suggest = document.getElementById("hc-suggest");
+  var tools = window.ChatTools;
+  var prepare = tools.attach(document.getElementById("hc-frame"), input, suggest);
+  var sources = '<div class="hc-rel"><a href="status.html#known-issues">Known issues</a> · <a href="troubleshooting.html">Troubleshooting</a> · <a href="assets/support-kb.json">Support sources</a></div>';
 
   function activate() { consoleEl.classList.add("has-msgs"); }
 
@@ -395,30 +377,32 @@
 
   function renderKb(entry) {
     return srcLabel("kb", "Knowledge base") +
-      "<strong>" + esc(entry.title) + "</strong><br>" + md(entry.answer) + relLinks(entry);
+      "<strong>" + esc(entry.title) + "</strong><br>" + md(entry.answer) + (relLinks(entry) || sources);
   }
   function renderAi(answer) {
-    return srcLabel("ai", "AI") + md(answer);
+    return srcLabel("ai", "AI · check against the docs") + md(answer) + sources;
   }
-  function renderError() {
-    return srcLabel("err", "Offline") +
-      "I couldn't reach the AI assistant right now and found no close match in the knowledge base. " +
-      "You can browse or open an issue on GitHub:<br>" +
-      '<a href="' + esc(ISSUES_URL) + '" target="_blank" rel="noopener">GitHub issues</a> &nbsp;·&nbsp; ' +
-      '<a href="' + esc(issueUrl(lastQuery)) + '" target="_blank" rel="noopener">Open a pre-filled issue</a>';
+  function renderError(reason) {
+    return srcLabel("err", reason === "local" ? "Local only" : "Offline") +
+      (reason === "local" ? "Your message stayed local. " : "The AI provider could not answer. ") +
+      "Use Issue draft to review and copy a report, or check similar issues." + sources;
   }
 
   function typingEl() {
     return addEl(srcLabel("ai", "AI") + '<span class="hc-typing"><span></span><span></span><span></span></span>', "bot");
   }
 
-  var busy = false, lastQuery = "";
+  var busy = false;
 
-  function askWorker(query, cb, extraContext) {
+  async function askWorker(query, cb) {
+    var approved = await tools.review(query, "ai");
+    if (!approved) { cb(null, "local"); return; }
+    var language = tools.language(approved, navigator.language);
     fetch(WORKER, {
+      credentials: "omit", signal: AbortSignal.timeout(30000),
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question: query, context: ((extraContext || "") + workerContext(query)).slice(0, 5900) })
+      body: JSON.stringify({ question: approved, context: ("Reply in the user’s language (" + language + ").\n" + workerContext(approved)).slice(0, 5900) })
     })
       .then(function (r) { if (!r.ok) throw r.status; return r.json(); })
       .then(function (d) { cb(d && d.answer ? String(d.answer) : null); })
@@ -430,9 +414,9 @@
   // "does it work with X") score low and go to the AI instead of returning an
   // irrelevant KB entry.
   var KB_MIN_SCORE = 6;
-  function respond(query) {
+  function respond(query, local) {
     // 1) version questions -> answered live from the release feed (never stale)
-    if (window.upscalerReleaseInfo.versionQuestion(query) && !looksLikeLog(query)) {
+    if (!local && window.upscalerReleaseInfo.versionQuestion(query) && !looksLikeLog(query)) {
       releasesReady.then(function () {
         addEl(srcLabel("kb", "GitHub Releases") + window.upscalerReleaseInfo.answer({ stable: LATEST, alpha: ALPHA }), "bot");
         finish();
@@ -440,7 +424,7 @@
       return;
     }
     // 2) GitHub issue link/reference -> fetch it and analyze
-    var issueNum = looksLikeLog(query) ? null : detectIssueRef(query);
+    var issueNum = local || looksLikeLog(query) ? null : detectIssueRef(query);
     if (issueNum) {
       var ti = typingEl();
       fetchIssue(issueNum, function (issue, comments) {
@@ -459,16 +443,15 @@
           // the issue body carries a known failure signature and the user asked
           // nothing beyond the link -> answer deterministically from the KB.
           kbHits.forEach(function (e) { addEl(renderKb(e), "bot"); });
-          remember("issue #" + issue.number, kbHits.map(function (e) { return e.title; }).join("; "));
           finish();
           return;
         }
         var t2 = typingEl();
         var q2 = "Help with this GitHub issue of the plugin. Explain the problem and the fix." +
           (extra ? " The user also asks: " + extra.slice(0, 220) : "") + "\n\n" + issueDigest(issue, comments);
-        askWorker(q2, function (answer) {
-          if (answer) { t2.innerHTML = renderAi(answer); remember("issue #" + issue.number + (extra ? " - " + extra.slice(0, 120) : ""), answer); }
-          else { t2.innerHTML = renderError(); }
+        askWorker(q2, function (answer, reason) {
+          if (answer) { t2.innerHTML = renderAi(answer); }
+          else { t2.innerHTML = renderError(reason); }
           t2.scrollIntoView({ behavior: "smooth", block: "nearest" });
           finish();
         });
@@ -480,30 +463,28 @@
     // local LOG_PATTERNS below stay as the fallback when that script did not load.
     var dx = window.SupportDiagnose && window.SupportDiagnose.analyze(query, KB, LATEST);
     if (dx) {
-      addEl(srcLabel("kb", "Diagnosis") + md(dx.markdown), "bot");
+      addEl(srcLabel("kb", "Diagnosis") + md(dx.markdown) + sources, "bot");
       dx.entries.slice(0, 2).forEach(function (e) { addEl(renderKb(e), "bot"); });
-      remember("(pasted " + dx.kind + ")", dx.entries.map(function (e) { return e.title; }).join("; ") || dx.markdown.slice(0, 160));
       finish();
       return;
     }
     // 3) pasted log -> match known failure signatures first (instant, exact)
-    if (looksLikeLog(query)) {
+    if (local || looksLikeLog(query)) {
       var logHits = matchLogPatterns(query);
       if (logHits.length) {
         var html = srcLabel("kb", "Log analysis") +
           "<strong>Found " + (logHits.length === 1 ? "a known signature" : logHits.length + " known signatures") + " in your log:</strong>";
         addEl(html, "bot");
         logHits.forEach(function (e) { addEl(renderKb(e), "bot"); });
-        remember("(pasted log)", logHits.map(function (e) { return e.title; }).join("; "));
         finish();
         return;
       }
       // unknown log -> distill the interesting lines and let the AI analyze it
       var tl = typingEl();
       var distilled = "Analyze this Jellyfin AI Upscaler log excerpt. Identify the problem and give a concrete fix:\n" + distillLog(query);
-      askWorker(distilled, function (answer) {
-        if (answer) { tl.innerHTML = renderAi(answer); remember("(pasted log)", answer); }
-        else { tl.innerHTML = renderError(); }
+      askWorker(distilled, function (answer, reason) {
+        if (answer) { tl.innerHTML = renderAi(answer); }
+        else { tl.innerHTML = renderError(reason); }
         tl.scrollIntoView({ behavior: "smooth", block: "nearest" });
         finish();
       });
@@ -511,9 +492,8 @@
     }
     // 4) confident KB hit -> answer immediately from the knowledge base.
     var hits = search(query);
-    if (hits.length && hits[0].s >= KB_MIN_SCORE && KB) {
+    if (hits.length && (hits[0].s >= KB_MIN_SCORE || hits[0].e.id === "native-setup") && KB) {
       addEl(renderKb(hits[0].e), "bot");
-      remember(query, hits[0].e.title);
       finish();
       return;
     }
@@ -524,15 +504,14 @@
     var importHits = searchImport(query, 2);
     if (importHits.length && importHits[0].s >= 8) {
       importHits.forEach(function (h) { addEl(renderImportHit(h.m), "bot"); });
-      remember(query, "importable model: " + importHits.map(function (h) { return h.m.name; }).join("; "));
       finish();
       return;
     }
     // 5) otherwise ask the Worker (LLM), graceful fallback on failure.
     var t = typingEl();
-    askWorker(query, function (answer) {
-      if (answer) { t.innerHTML = renderAi(answer); remember(query, answer); }
-      else { t.innerHTML = renderError(); }
+    askWorker(query, function (answer, reason) {
+      if (answer) { t.innerHTML = renderAi(answer); }
+      else { t.innerHTML = renderError(reason); }
       t.scrollIntoView({ behavior: "smooth", block: "nearest" });
       finish();
     });
@@ -541,16 +520,16 @@
   function finish() { busy = false; sendBtn.disabled = false; }
 
   function submit(query) {
-    var q = (query || "").trim();
-    if (!q || busy) return;
+    if (!query || !query.trim() || busy) return;
+    var request = prepare(query), q = request.text;
+    if (!q) return;
     busy = true; sendBtn.disabled = true;
-    lastQuery = q;
     activate();
     addEl(esc(q.length > 400 ? q.slice(0, 400) + "\u2026 (" + q.length + " characters pasted)" : q), "user");
     input.value = "";
     input.style.height = "";                    // collapse an expanded log box
     form.classList.remove("hc-multiline");      // regardless of send path
-    setTimeout(function () { respond(q); }, 120);
+    setTimeout(function () { respond(q, request.local); }, 120);
   }
 
   // --- wire events ---
@@ -576,7 +555,7 @@
   }
   input.addEventListener("input", autoGrow);
   input.addEventListener("keydown", function (e) {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       submit(input.value);
       input.style.height = "";

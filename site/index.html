@@ -9,6 +9,7 @@
 <meta property="og:description" content="Dockerized AI upscaler for Jellyfin - 70+ models, NVIDIA/Intel/AMD acceleration, face restoration, camera-style filters. Ask the in-page console.">
 <link rel="stylesheet" href="assets/style.css?v=9">
 <link rel="stylesheet" href="assets/tools.css">
+<link rel="stylesheet" href="assets/chat-tools.css">
 </head>
 <body>
 <header class="topbar">
@@ -40,9 +41,9 @@
       <a href="status.html">Project status</a><a href="roadmap.html">Roadmap</a>
     </nav>
 
-    <div class="hc-frame hc-hero" id="hc-frame">
+    <div class="hc-frame hc-hero notranslate" translate="no" id="hc-frame">
       <form class="hc-form" id="hc-form" autocomplete="off">
-        <textarea class="hc-input" id="hc-input" name="q" rows="1"
+        <textarea class="hc-input" id="hc-input" rows="1"
                placeholder="Ask anything - or paste a redacted log…"
                aria-label="Ask the AI Upscaler assistant"></textarea>
         <button class="hc-send" id="hc-send" type="submit" aria-label="Send">
@@ -61,7 +62,7 @@
         <button type="button" class="hc-chip">Does it support HDR?</button>
         <button type="button" class="hc-chip">Which model is best for anime?</button>
       </div>
-      <p class="tool-note">AI questions may go to an external service. Remove tokens, addresses and personal details before sending logs.</p>
+      <p class="tool-note">Drop a .log, .txt or .json file here (up to 96 KiB). Diagnostics run locally. Review the filtered text before sharing with external AI.</p>
       <div class="hc-convo" id="hc-convo" aria-live="polite"></div>
     </div>
 
@@ -80,6 +81,7 @@
 <script src="assets/nav.js?v=4"></script>
 <script src="assets/support-diagnose.js?v=2"></script>
 <script src="assets/releases.js"></script>
-<script src="assets/home-chat.js?v=11"></script>
+<script src="assets/chat-tools.js"></script>
+<script src="assets/home-chat.js?v=12"></script>
 </body>
 </html>

@@ -1566,3 +1566,15 @@ textarea.hc-input {
 }
 .hc-form.hc-multiline,
 .home-hero .hc-form.hc-multiline { border-radius: 22px; align-items: flex-end; }
+
+/* Keep long identifiers and wide reference tables inside the reading column. */
+main:not(.home-hero) { overflow-wrap: anywhere; }
+@media (max-width: 960px) {
+  main table:not(#lab-table) {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-wrap: normal;
+    overscroll-behavior-inline: contain;
+  }
+}

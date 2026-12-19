@@ -55,6 +55,4 @@
   .tool-grid { grid-template-columns: minmax(0, 1fr); gap: .7rem; }
   .tool-links { gap: .5rem 1rem; }
   .tool-section { margin: 1rem 0 1.5rem; }
-  .container-narrow > table { display: block; max-width: 100%; overflow-x: auto; }
-  .container-narrow { overflow-wrap: anywhere; }
 }

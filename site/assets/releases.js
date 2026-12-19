@@ -67,7 +67,7 @@
     const date = document.getElementById(name + '-date');
     const path = '/actions/workflows/' + name + '.yml';
     try {
-      const data = await github(path + '/runs?branch=main&per_page=1');
+      const data = await github(path + (name === 'compatibility' ? '/runs?per_page=1' : '/runs?branch=main&per_page=1'));
       const run = data.workflow_runs[0];
       if (!run || !Number.isSafeInteger(run.id) || !Number.isFinite(Date.parse(run.updated_at))) throw new Error();
       const state = run.conclusion || run.status;
@@ -89,7 +89,7 @@
     refresh.disabled = true;
     const note = document.getElementById('status-note');
     note.textContent = 'Checking GitHub…';
-    Promise.all([window.upscalerReleases, workflow('build'), workflow('model-agent')]).finally(() => {
+    Promise.all([window.upscalerReleases, workflow('build'), workflow('model-agent'), workflow('compatibility')]).finally(() => {
       refresh.disabled = false;
       note.textContent = 'Last check at ' + new Date().toLocaleTimeString('en-GB') +
         '. If a result is unavailable, open its GitHub link.';
