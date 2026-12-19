@@ -14,11 +14,10 @@ def update(text, tag):
     require(TAG.fullmatch(tag), 'unexpected tag')
     require(text.count(START) == text.count(END) == 1, 'README markers')
     block = f'''{START}
-**Latest version · [{tag}]({ROOT}/releases/tag/{tag})** · Alpha {tag.split('.')[-1]} for Jellyfin 12
-
-[Download ZIP]({ROOT}/releases/download/{tag}/JellyfinUpscalerPlugin-{tag}.zip) · [SHA-256]({ROOT}/releases/download/{tag}/SHA256SUMS.txt) · [Installation and rollback]({ROOT}/blob/{tag}/CHANGELOG-alpha.md#install-on-a-test-server) · [Model list]({ROOT}/blob/{tag}/README.md#ai-models)
-
-Install the alpha manually on a test server. Back up the current plugin and settings first. The plugin catalog continues to install [the stable release]({ROOT}/releases/latest).
+  <tr>
+    <td><strong>Latest version</strong><br><a href="{ROOT}/releases/tag/{tag}">{tag}</a></td>
+    <td><a href="{ROOT}/releases/download/{tag}/JellyfinUpscalerPlugin-{tag}.zip"><strong>Download ZIP</strong></a> · <a href="{ROOT}/releases/download/{tag}/SHA256SUMS.txt">SHA‑256</a> · <a href="{ROOT}/blob/{tag}/CHANGELOG-alpha.md#install-on-a-test-server">Setup and rollback</a> · <a href="{ROOT}/blob/{tag}/README.md#ai-models">Models</a><br>Alpha {tag.split('.')[-1]} for test servers. Back up your settings before installing.</td>
+  </tr>
 {END}'''
     return text.split(START)[0]+block+text.split(END)[1]
 

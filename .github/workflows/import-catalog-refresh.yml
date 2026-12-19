@@ -24,14 +24,20 @@ jobs:
         run: git clone --depth 1 https://github.com/OpenModelDB/open-model-database.git /tmp/omdb
       - name: Regenerate models-import.json
         run: python3 Scripts/generate-import-catalog.py /tmp/omdb site
+      - name: Refresh README download count across all GitHub releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m unittest discover -s tests -p test_readme_downloads.py
+          python3 Scripts/readme_downloads.py
       - name: Commit if changed
         run: |
-          if git diff --quiet site/models-import.json; then
-            echo "No catalog changes."
+          if git diff --quiet site/models-import.json README.md; then
+            echo "No catalog or download changes."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add site/models-import.json
-          git commit -m "site: weekly OpenModelDB import-catalog refresh"
+          git add site/models-import.json README.md
+          git commit -m "docs: refresh OpenModelDB catalog and GitHub ZIP count"
           git push

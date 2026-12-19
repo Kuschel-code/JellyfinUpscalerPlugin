@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 264" width="1200" height="264" role="img" aria-labelledby="title description">
+  <title id="title">AI Upscaler</title>
+  <desc id="description">An illustration of a mountain lake changing from coarse pixels to detailed ridges across a vertical comparison slider.</desc>
+  <defs>
+    <clipPath id="frame"><rect width="1200" height="264" rx="18"/></clipPath>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#181950"/><stop offset=".44" stop-color="#6957bf"/><stop offset=".75" stop-color="#fc93ae"/><stop offset="1" stop-color="#ffd59f"/>
+    </linearGradient>
+    <linearGradient id="shade">
+      <stop stop-color="#0b1027"/><stop offset=".31" stop-color="#101536"/><stop offset=".55" stop-color="#181947" stop-opacity=".76"/><stop offset=".74" stop-color="#26184a" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="ice" x2="1" y2=".6">
+      <stop stop-color="#f9deff"/><stop offset=".56" stop-color="#b6bcff"/><stop offset="1" stop-color="#60d9ff"/>
+    </linearGradient>
+    <linearGradient id="lake" x2="0" y2="1">
+      <stop stop-color="#bcafff"/><stop offset=".15" stop-color="#686dce"/><stop offset="1" stop-color="#152a62"/>
+    </linearGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fffadf"/><stop offset="1" stop-color="#ffad98"/>
+    </linearGradient>
+    <radialGradient id="glow"><stop stop-color="#ffbcad" stop-opacity=".66"/><stop offset="1" stop-color="#fa85a4" stop-opacity="0"/></radialGradient>
+    <path id="pine" d="M0 0-5 14-2 12-8 24-4 22-11 34-2 32-2 37H2V32L11 34 4 22 8 24 2 12 5 14Z"/>
+    <g id="stand">
+      <use href="#pine" transform="translate(0 11) scale(.8)"/>
+      <use href="#pine" transform="translate(11 4)"/>
+      <use href="#pine" transform="translate(21 14) scale(.72)"/>
+      <use href="#pine" transform="translate(30 0) scale(1.16)"/>
+      <use href="#pine" transform="translate(44 10) scale(.91)"/>
+    </g>
+    <path id="spark" d="M0-6 1-1 6 0 1 1 0 6-1 1-6 0-1-1Z"/>
+  </defs>
+  <g clip-path="url(#frame)">
+    <path fill="url(#sky)" d="M0 0H1200V264H0Z"/>
+    <circle cx="912" cy="112" r="151" fill="url(#glow)"/>
+    <g fill="#e1defe">
+      <use href="#spark" x="985" y="36"/><use href="#spark" x="868" y="59"/>
+      <use href="#spark" x="1147" y="46"/>
+      <path d="M840 18h2v2h-2z M1080 16h2v2h-2z M946 53h2v2h-2z M1171 71h2v2h-2z M1009 62h2v2h-2z M1043 28h2v2h-2z M882 29h2v2h-2z M1114 36h2v2h-2z M857 92h2v2h-2z M928 24h2v2h-2z M1168 17h2v2h-2z M968 79h2v2h-2z"/>
+    </g>
+    <circle cx="912" cy="113" r="43" fill="url(#sun)"/>
+    <path fill="#ffc7b6" opacity=".8" d="m830 117 64-2 26 3h-90zm74 10 69-2 17 2zm71-25 55-4 16 4z"/>
+    <!-- Low-resolution side of the comparison. -->
+    <path fill="#8767be" d="M440 176h120v-20h40v-10h40v-10h32v10h24v10h72v-10h24v-10h24v-12h24v84H440Z"/>
+    <path fill="#473f95" d="M411 179h96v-22h30v-10h30v-10h20v-20h30v-10h20V97h20v10h20v20h20v10h20v10h20v10h20v-10h20v-10h30v10h10v10h23v50H411Z"/>
+    <path fill="#d5b9fc" d="M597 117h20v-10h20V97h20v10h20v20h20v10h20v10h-30v-10h-20v-10h-20v-10h-10v10h-20v-10Z"/>
+    <path fill="#6c67c5" d="M667 127h10v10h20v10h20v10h20v10h-30v-10h-20v-10h-10v-10h-10Z"/>
+    <path fill="#262b6c" d="M446 159h40v-20h20v-10h20v10h30v10h20v10h30v10h40v10h20v10h50v10h40v-10h40v-10h44v32H446Z"/>
+    <path fill="#c6a9fb" d="M555 62h8v8h-8z M694 46h6v6h-6z M772 86h8v8h-8z M604 38h4v4h-4z M732 22h4v4h-4z M784 55h4v4h-4z M709 102h4v4h-4z"/>
+    <path fill="#e2a8e7" d="M713 117h33v-6h23v6h14v6h-70z M521 98h34v-6h26v6h17v6h-77z"/>
+    <!-- High-resolution ridges, shoreline and reflections. -->
+    <path fill="#9d71bd" d="m819 125 23 10 13-7 12 11 19 6 14 12 19-9 10 1 44-31 16 7 11 13 32 19 168-11v59H819Z"/>
+    <path fill="#6652af" d="m819 151 22-13 22 13 9-1 24 18 10 1 24-15 17-4 15-11 15-6 14-19 18-3 15-16 17 9 23 20 26-9 110 30v61H819Z"/>
+    <path fill="#403887" d="m819 164 30-7 26 11 32 12 17-8 15-12 12 1 23-25 24-7 28-23 13-3 39-48 18 22 8 3 12 18 9 3 28 24 12-4 35 15v80H819Z"/>
+    <path fill="url(#ice)" d="m939 160 12 1 23-25 24-7 28-23 13-3 39-48-10 30-16 12-1 12-12 4-21 25 8-17-24 16-21 4-14 14-5-4z"/>
+    <path fill="#c599e2" d="m1078 55 18 22 8 3 12 18 9 3 28 24-35-16-18-20 1 11-14-14-2-12z"/>
+    <path fill="#7769cd" d="m1078 55-10 30-16 12-1 12-12 4-21 25-18 17 22-13 8 2 34-30-11 4 19-20-4 15 13-23-4-9z"/>
+    <path fill="#282d75" d="m1092 102 36 28 15-1 57 23v64H864l76-28 48-15 33-14 23-4z"/>
+    <path fill="#1d255f" d="m835 176 27 11 37 10 58-10 31-4 34-14 30-3 45-23 40-7 63-28v105H818v-34Z"/>
+    <path fill="url(#lake)" d="M425 201H1200V264H425Z"/>
+    <path fill="#efb6e4" d="M833 201h134l-33 3h-71zm42 7h66l-24 2h-36zm15 7h52l-16 2h-50zm-10 7h42l-12 2h-27zm10 8h18l17 2h-48zm7 10h26l-31 2z"/>
+    <path fill="#95ceff" opacity=".6" d="M972 219h41l-26 2zm-129 16h37l-21 2zm90-8h32l-25 2zm40 13h47l-28 2zm-51 9h30l-21 2zM824 210h43l-29 1z"/>
+    <path fill="#2c397d" d="M493 204h220v7h24v6h40v6h35v7H675v-9H493Z"/>
+    <path fill="#9094de" d="M745 206h52v5h-52zm-66 16h57v5h-57zm92 17h43v5h-43z"/>
+    <path fill="#111c49" d="m1200 124-63 25-27 21-62 17-37 11-55 7 244 6z"/>
+    <g fill="#101b45">
+      <use href="#stand" transform="translate(1004 184) scale(.4)"/><use href="#stand" transform="translate(1024 174) scale(.59)"/>
+      <use href="#stand" transform="translate(1051 160) scale(.83)"/><use href="#stand" transform="translate(1093 135) scale(1.1)"/>
+      <use href="#stand" transform="translate(1144 100) scale(1.65)"/>
+    </g>
+    <path fill="#0c1534" d="M1200 190 1161 204 1070 218 1050 228 985 239 936 247 895 264H1200Z"/>
+    <g fill="#0c1534"><use href="#stand" transform="translate(1053 188)"/><use href="#stand" transform="translate(1100 159) scale(1.6)"/><use href="#stand" transform="translate(1170 120) scale(2.2)"/></g>
+    <path fill="#111b46" d="M432 164h98v12h26v12h33v12h32v12h19v12h29v11h38v10h61v10h35v9H432Z"/>
+    <path fill="url(#shade)" d="M0 0H1200V264H0Z"/>
+    <path d="M819 0V264" stroke="#fff" stroke-width="2" opacity=".9"/>
+    <circle cx="819" cy="132" r="17" fill="#141736" stroke="#fff" stroke-width="2"/>
+    <path d="m815 127-5 5 5 5m8-10 5 5-5 5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <g font-family="Inter, 'Segoe UI', Arial, sans-serif">
+      <text x="60" y="68" font-size="15" font-weight="700" letter-spacing="3.5" fill="#88dcff">VIDEO SUPER-RESOLUTION</text>
+      <text x="55" y="152" font-size="80" font-weight="700" letter-spacing="-3" fill="white">AI Upscaler</text>
+      <text x="60" y="203" font-size="23" fill="#ced6f8">Real-time playback and library processing</text>
+    </g>
+  </g>
+</svg>

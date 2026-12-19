@@ -38,7 +38,7 @@ def main() -> int:
         ("Configuration/sidebar-upscaler.js", r"(?<=PLUGIN_VERSION = ')([\d.]+)(?=')", new_tag),
         ("meta.json", r'(?<="version": ")([\d.]+)(?=")', new_tag),
         ("README.md", r"(?<=\*\*Stable source on main\*\* · v)([\d.]+)", new_tag),
-        ("README.md", r"(?<=in lockstep with the plugin, both at v)([\d.]+)(?=\))", new_tag),
+        ("README.md", r'(?<=<a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/latest">v)([\d.]+)(?=</a>)', new_tag),
         ("README.md", r"(?<=AI Upscaler Plugin v)([\d.]+)(?=\s+│)", new_tag),
         ("PluginConfiguration.cs", r'(?<=PluginVersion \{ get; set; \} = ")([\d.]+)(?=")', new_tag),
         ("JellyfinUpscalerPlugin.csproj", r"(?<=<Version>)([\d.]+)(?=</Version>)", new),
