@@ -15,14 +15,17 @@
 </p>
 
 <p align="center">
-  <a href="#installation"><strong>Installation</strong></a> ·
+  <a href="https://kuschel-code.github.io/JellyfinUpscalerPlugin/"><strong>Project website &amp; Ask AI</strong></a> ·
+  <a href="#installation">Installation</a> ·
   <a href="#ai-models">Models</a> ·
   <a href="#docker-image-tags">Hardware</a> ·
-  <a href="https://kuschel-code.github.io/JellyfinUpscalerPlugin/">Documentation</a> ·
-  <a href="#troubleshooting">Troubleshooting</a>
+  <a href="#support">Support</a>
 </p>
 
 Enhance video while you watch in Jellyfin Web, or save a higher-resolution copy for your TV, phone or tablet. Library jobs keep the original file and write the new version alongside it.
+
+> [!TIP]
+> **Have a question?** [Ask the support assistant](https://kuschel-code.github.io/JellyfinUpscalerPlugin/) in English or German. Try “Why isn’t my GPU being used?” or “Welches Modell eignet sich für Anime?” Open the site menu to browse all guides.
 
 ## Choose a release
 
@@ -511,8 +514,20 @@ If Jellyfin reports a checksum mismatch, stop the installation and check the pac
 
 ## Support
 
-- [Documentation](https://kuschel-code.github.io/JellyfinUpscalerPlugin/) covers installation, GPU setup, model imports and the API.
-- [Report an issue](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/issues) with your Jellyfin version, plugin version, Docker tag and steps to reproduce it. Remove tokens and private paths from logs.
+Start on the **[project website](https://kuschel-code.github.io/JellyfinUpscalerPlugin/)**. Type a question into **Ask AI** or open a guide below. Remove tokens, server addresses and private paths before sharing logs.
+
+| I need help with… | Guide |
+| --- | --- |
+| Installing the plugin or starting Docker | [Installation](https://kuschel-code.github.io/JellyfinUpscalerPlugin/installation.html) |
+| Choosing a GPU backend or diagnosing CPU fallback | [Hardware guide](https://kuschel-code.github.io/JellyfinUpscalerPlugin/hardware.html) |
+| Picking a model for a film or series | [Model catalog](https://kuschel-code.github.io/JellyfinUpscalerPlugin/models.html) |
+| Changing settings for playback or library jobs | [Configuration](https://kuschel-code.github.io/JellyfinUpscalerPlugin/configuration.html) |
+| Fixing a missing player button or an installation error | [Troubleshooting](https://kuschel-code.github.io/JellyfinUpscalerPlugin/troubleshooting.html) |
+
+**Still stuck?**
+
+- [Check common issues in this README](#troubleshooting).
+- [Report an issue](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/issues) with your Jellyfin version, plugin version, Docker tag and steps to reproduce it.
 - [Jellyfin 12 compatibility notes](docs/JELLYFIN-12-READINESS.md) describe the checks for server compatibility, playback and HDR.
 
 <details>
