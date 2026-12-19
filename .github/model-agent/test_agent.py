@@ -5,6 +5,7 @@ from policy import CONTROL, BASELINE, next_tag, passes, validate
 from readme import update, START, END
 from scan import verify_source
 from prepare import apply
+from publish import branch_for
 
 MODEL = dict(id='2x-Example', scale=2, author='renarchi', architecture='span', license='CC-BY-4.0',
              sha='a'*64, size=121, url='https://github.com/renarchi/Re-SISR/releases/download/v2/example.onnx')
@@ -14,6 +15,7 @@ GOOD = dict(gains=[.4, .2, .3], ms=[1, 2, 3], bicubic_ms=[.1, .2, .3])
 class PolicyTests(unittest.TestCase):
     def test_release_sequence(self):
         self.assertEqual(next_tag('v1.8.3.39-alpha.2'), 'v1.8.3.40-alpha.3')
+        self.assertEqual(branch_for('v1.8.3.40-alpha.3'), 'refs/heads/alpha/v1.8.3.40')
         for tag in ('v1.8.3.37', 'main', 'v1.8.3.39-beta.2'):
             with self.assertRaises(ValueError):
                 next_tag(tag)

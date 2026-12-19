@@ -27,6 +27,10 @@ def check_zip(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def branch_for(tag):
+    return 'refs/heads/alpha/'+tag.split('-alpha.')[0]
+
+
 def release():
     base = os.environ['BASE']
     rehearsal = os.environ['MODE'] == 'rehearse'
@@ -44,7 +48,7 @@ def release():
         print('Rehearsal complete. Tree, decision and package match. Publishing disabled.')
         return
     require(os.environ['MODE'] == 'publish', 'publication disabled')
-    ref = 'refs/heads/alpha/'+tag[1:].split('-')[0]
+    ref = branch_for(tag)
     archive = package.with_name(f'JellyfinUpscalerPlugin-{tag}.zip')
     package.rename(archive)
     sums = package.with_name('SHA256SUMS.txt')
