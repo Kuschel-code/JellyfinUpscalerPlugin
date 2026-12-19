@@ -1,0 +1,184 @@
+name: Model agent
+on:
+  schedule:
+    - cron: '37 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Scan only, rehearse a disposable build, or publish qualifying new models
+        required: true
+        default: scan
+        type: choice
+        options: [scan, rehearse, publish]
+
+permissions:
+  contents: read
+concurrency:
+  group: jellyfin-model-agent
+  cancel-in-progress: false
+
+env:
+  MODE: ${{ github.event_name == 'schedule' && 'publish' || inputs.mode }}
+  AGENT: ${{ github.workspace }}/control/.github/model-agent
+
+jobs:
+  scan:
+    if: github.repository == 'Kuschel-code/JellyfinUpscalerPlugin' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    outputs:
+      base: ${{ steps.base.outputs.tag }}
+      source: ${{ steps.source.outputs.commit }}
+      selected: ${{ steps.run.outputs.selected }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          path: control
+          sparse-checkout: .github/model-agent
+          persist-credentials: false
+      - id: base
+        name: Check release history and selection rules
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 "$AGENT/test_agent.py"
+          tag=$(python3 "$AGENT/prepare.py" base)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        id: source
+        with:
+          ref: refs/tags/${{ steps.base.outputs.tag }}
+          path: candidate
+          persist-credentials: false
+      - name: Fetch catalog and build isolated CPU runner
+        run: |
+          git clone --depth=1 https://github.com/OpenModelDB/open-model-database.git omdb
+          git -C omdb rev-parse HEAD >> "$GITHUB_STEP_SUMMARY"
+          docker build --tag jelly-model-test:local "$AGENT"
+      - id: run
+        name: Discover, verify and compare models
+        working-directory: candidate
+        run: |
+          python3 "$AGENT/scan.py" ../omdb "$MODE"
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          if jq -e 'type == "object"' decision.json > /dev/null; then
+            echo "selected=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: model-report
+          if-no-files-found: error
+          path: |
+            candidate/report.md
+            candidate/decision.json
+            candidate/discovery.json
+            candidate/held.json
+
+  build:
+    needs: scan
+    if: needs.scan.outputs.selected == 'yes' && inputs.mode != 'scan'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      tree: ${{ steps.prepare.outputs.tree }}
+      digest: ${{ steps.package.outputs.digest }}
+    defaults:
+      run:
+        working-directory: candidate
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          path: control
+          sparse-checkout: .github/model-agent
+          persist-credentials: false
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          path: candidate
+          ref: ${{ needs.scan.outputs.source }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: model-report
+          path: report
+      - id: prepare
+        name: Update optional imports, alpha version and documentation
+        env:
+          BASE: ${{ needs.scan.outputs.base }}
+        run: |
+          python3 "$AGENT/prepare.py" "$BASE" ../report/decision.json "$MODE"
+          echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
+          git diff --cached --stat
+          python3 Scripts/check-build-feeds.py
+          python3 Scripts/check_ui_field_consistency.py
+          python3 -m unittest discover -s tests -p 'test_*.py'
+          node --test tests/*.test.cjs
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Test service
+        run: |
+          python -m pip install -q -r docker-ai-service/requirements-test.txt
+          python -m pytest docker-ai-service/tests/ -q
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Build and test plugin
+        env:
+          SixLaborsLicenseKey: ${{ secrets.SIXLABORS_LICENSE_KEY }}
+        run: |
+          dotnet build JellyfinUpscalerPlugin.csproj -c Release -p:TreatWarningsAsErrors=true
+          dotnet test JellyfinUpscalerPlugin.Tests/JellyfinUpscalerPlugin.Tests.csproj -c Release --logger 'trx;LogFileName=csharp.trx' --results-directory TestResults
+          python Scripts/assert-test-results.py TestResults/csharp.trx
+          dotnet publish JellyfinUpscalerPlugin.csproj -c Release --no-build -o ../publish
+      - id: package
+        name: Check runtime files and version
+        env:
+          EXPECTED: ${{ steps.prepare.outputs.tree }}
+        run: |
+          git diff --exit-code
+          test "$(git write-tree)" = "$EXPECTED"
+          mkdir ../verified
+          cp ../report/decision.json ../verified/
+          python Scripts/package-plugin.py ../publish ../verified/plugin.zip
+          pwsh -NoProfile -Command '. ./Scripts/release-validation.ps1; $m = Get-Content meta.json -Raw | ConvertFrom-Json; Assert-PluginArchive ../verified/plugin.zip ("v" + $m.version) $m.targetAbi ../package-check'
+          echo "digest=$(sha256sum ../verified/plugin.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-inputs
+          path: verified/
+          retention-days: 1
+          if-no-files-found: error
+
+  verify:
+    needs: [scan, build]
+    if: inputs.mode == 'rehearse' || github.event_name == 'schedule' || inputs.mode == 'publish'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          path: control
+          sparse-checkout: .github/model-agent
+          persist-credentials: false
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          path: candidate
+          ref: ${{ needs.scan.outputs.source }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: verified-inputs
+          path: verified
+      - name: Reproduce tested tree and publish only in live mode
+        working-directory: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ needs.scan.outputs.base }}
+          SOURCE: ${{ needs.scan.outputs.source }}
+          TREE: ${{ needs.build.outputs.tree }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          if [ "$MODE" = publish ]; then gh auth setup-git; fi
+          python3 "$AGENT/publish.py"
