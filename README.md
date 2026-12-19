@@ -1,4 +1,14 @@
-# Jellyfin AI Upscaler Plugin v1.8.3.37 — Jellyfin 12
+# Jellyfin AI Upscaler Plugin — Jellyfin 12
+
+<!-- latest-plugin:start -->
+**Latest version · [v1.8.3.39-alpha.2](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.39-alpha.2)** · Alpha 2 for Jellyfin 12
+
+[Download ZIP](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.8.3.39-alpha.2/JellyfinUpscalerPlugin-v1.8.3.39-alpha.2.zip) · [SHA-256](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.8.3.39-alpha.2/SHA256SUMS.txt) · [Installation and rollback](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.39-alpha.2/CHANGELOG-alpha.md#install-on-a-test-server) · [Model list](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.39-alpha.2/README.md#ai-models)
+
+Install the alpha manually on a test server. Back up the current plugin and settings first. The plugin catalog continues to install [the stable release](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/latest).
+<!-- latest-plugin:end -->
+
+**Stable source on main** · v1.8.3.37
 
 [![Built with Claude Opus 5.5](https://img.shields.io/badge/Built%20with-Claude%20Opus%205.5-D97757?logo=anthropic&logoColor=white&style=for-the-badge)](https://www.anthropic.com/claude)
 
@@ -14,7 +24,7 @@
 
 AI-powered video upscaling for Jellyfin. Upscale SD content to HD/4K using neural networks, with AI inference in a Docker service and video decoding/encoding on the Jellyfin host.
 
-**Release status (2026-11-10):** v1.8.3.37 is published for Jellyfin 12.0+ / .NET 10; the matching Docker images are not published yet. It makes real-time upscaling work for users who are not Jellyfin administrators, closes three security holes (script injection through a file name in the dashboard, library paths and the job queue open to every user, the viewer's Jellyfin token sent to HuggingFace by the WebGPU mode), and adds a Pre-upscaled tab. Target-server acceptance was not run; actual playback, GPU and HDR target-hardware behavior remain unverified.
+**Stable release (2026-11-10):** v1.8.3.37 is published for Jellyfin 12.0+ / .NET 10; the matching Docker images are not published yet. It makes real-time upscaling work for users who are not Jellyfin administrators, closes three security holes (script injection through a file name in the dashboard, library paths and the job queue open to every user, the viewer's Jellyfin token sent to HuggingFace by the WebGPU mode), and adds a Pre-upscaled tab. Target-server acceptance was not run; actual playback, GPU and HDR target-hardware behavior remain unverified.
 
 **Previous release status (2026-10-07):** v1.8.3.36 is released for Jellyfin 12.0+ / .NET 10. Library jobs now wait out a busy AI service (HTTP 429/503) instead of failing the whole video. The AI service now explains why an Intel/AMD GPU is not used (issue #90: pass the host's numeric render group ID, not the name `render`) and runs OpenVINO on its CPU device instead of silently falling back. The AMD image now actually uses ROCm (issue #98: it never did before; new ROCm 7.2.4 base, about 7.5 GB instead of about 20 GB). Both parts live in the AI service, so it reaches you with the 1.8.3.36 Docker images, which are **not published yet**. Target-server acceptance was not run; actual playback, GPU and HDR target-hardware behavior remain unverified.
 
