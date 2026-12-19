@@ -26,7 +26,7 @@
 Enhance video while you watch in Jellyfin Web, or save a higher-resolution copy for your TV, phone or tablet. Library jobs keep the original file and write the new version alongside it.
 
 > [!TIP]
-> **Have a question?** [Ask the support assistant](https://kuschel-code.github.io/JellyfinUpscalerPlugin/) in English or German. Try “Why isn’t my GPU being used?” or “Welches Modell eignet sich für Anime?” Open the site menu to browse all guides.
+> **Have a question?** [Ask the support assistant](https://kuschel-code.github.io/JellyfinUpscalerPlugin/). Try “Why isn’t my GPU being used?” Open the site menu to browse all guides.
 
 ## Choose a release
 
