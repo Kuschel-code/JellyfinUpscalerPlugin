@@ -28,11 +28,17 @@ Enhance video while you watch in Jellyfin Web, or save a higher-resolution copy 
 > [!TIP]
 > **Have a question?** [Ask the support assistant](https://kuschel-code.github.io/JellyfinUpscalerPlugin/). Try “Why isn’t my GPU being used?” Open the site menu to browse all guides.
 
-## Alpha 3 · manual installation only
+## Alpha 4 · manual installation only
 
-[Download v1.8.3.40-alpha.3 and checksum](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.40-alpha.3) · [Installation, rollback and test checklist](CHANGELOG-alpha.md) · [Stable v1.8.3.37](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.37)
+[Download v1.8.3.41-alpha.4 and checksum](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.41-alpha.4) · [Installation, rollback and test checklist](CHANGELOG-alpha.md) · [Stable v1.8.3.37](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.37)
 
-Use a **Jellyfin 12 test server with .NET 10**. Jellyfin shows **1.8.3.40**. Back up your settings and move any existing plugin folder outside the plugins directory before installing. To roll back, stop Jellyfin, remove the alpha folder, restore your backup and restart. The catalog below installs the stable version.
+Use a **Jellyfin 12 test server with .NET 10**. Jellyfin shows **1.8.3.41**. Back up your settings and move any existing plugin folder outside the plugins directory before installing. To roll back, stop Jellyfin, remove the alpha folder, restore your backup and restart. The catalog below installs the stable version.
+
+### Native service or container
+
+Choose [native setup](docker-ai-service/NATIVE.md) for Windows (DirectML or CPU), macOS (Core ML on Apple Silicon or CPU) or Linux CPU. For Linux GPUs use the [Docker configurator](https://kuschel-code.github.io/JellyfinUpscalerPlugin/hardware.html#configurator) and select the Alpha 4 candidate. The plugin ZIP and the service are separate downloads. Existing containers stay on their current version until you change the image.
+
+[Setup advisor](https://kuschel-code.github.io/JellyfinUpscalerPlugin/advisor.html) · [Known issues](https://kuschel-code.github.io/JellyfinUpscalerPlugin/status.html#known-issues) · [Platform tests](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/actions/workflows/compatibility.yml)
 
 ### Try the new tools
 - Start in **Dashboard → Setup wizard & GPU repair**. Check AMD ROCm, Vulkan, NVIDIA CUDA, Intel OpenVINO, Apple Core ML, Windows DirectML or CPU. Review suggestions before saving. [Hardware & Docker setup](https://kuschel-code.github.io/JellyfinUpscalerPlugin/hardware.html#configurator)
@@ -94,7 +100,7 @@ Jellyfin's plugin system tries to load ALL `.dll` files as .NET assemblies. Nati
 ┌──────────────────────────────────────────┐
 │  Jellyfin Server                         │
 │  ┌────────────────────────────────────┐  │
-│  │  AI Upscaler Plugin v1.8.3.40   │  │
+│  │  AI Upscaler Plugin v1.8.3.41   │  │
 │  │  ~1.6 MB — No native DLLs         │  │
 │  │  Sends frames via HTTP             │  │
 │  └──────────────┬─────────────────────┘  │
@@ -445,7 +451,7 @@ The full version history lives on the website and the release pages — this REA
 - **[Changelog (website)](https://kuschel-code.github.io/JellyfinUpscalerPlugin/changelog.html)** — every release in detail
 - **[GitHub Releases](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases)** — release notes and downloadable ZIPs
 
-**Current preview:** [v1.8.3.40-alpha.3](CHANGELOG-alpha.md). **Stable:** [v1.8.3.37](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.37).
+**Current preview:** [v1.8.3.41-alpha.4](CHANGELOG-alpha.md). **Stable:** [v1.8.3.37](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.37).
 
 ---
 
@@ -493,7 +499,7 @@ docker run --rm --gpus all nvidia/cuda:12.2.2-base-ubuntu22.04 nvidia-smi
   ```bash
   cd docker-ai-service && chmod +x install-native-macos.sh && ./install-native-macos.sh
   ```
-- **Windows Docker Desktop (WSL2)**: Intel/AMD GPUs accessible via `/dev/dxg` + WSL2-driver mount — see `docker-ai-service/docker-compose.yml` WSL2 section. NVIDIA: use NVIDIA Container Toolkit. FP16 mismatch (Issue #67) is auto-detected in v1.7.4+ based on the loaded ONNX model's input type.
+- **Windows** — Native DirectML supports compatible DirectX 12 devices. For NVIDIA containers, use the WSL2 backend. Linux render-node commands do not apply to native Windows.
 
 ### Proxmox LXC GPU Passthrough
 ```bash

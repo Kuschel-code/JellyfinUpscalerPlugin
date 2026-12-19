@@ -147,7 +147,7 @@ test('benchmark blocks custom IDs, stale results and invalid timings', async () 
 test('CoreML and Windows DirectML take precedence over Linux device advice', async () => {
     for (const [provider, title, instruction] of [
         ['CoreMLExecutionProvider', 'Apple CoreML', /arm64 Python.*Docker on macOS uses the CPU/],
-        ['DmlExecutionProvider', 'Windows DirectML', /DirectX 12.*ONNX_PROVIDERS=DmlExecutionProvider/]
+        ['DmlExecutionProvider', 'Windows DirectML', /DirectX 12.*DmlExecutionProvider.*automatically/]
     ]) {
         const h = harness();
         h.gpu.onnx_providers = [provider, 'CPUExecutionProvider'];

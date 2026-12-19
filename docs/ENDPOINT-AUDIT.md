@@ -1,6 +1,6 @@
 # Endpoint audit — which routes anything actually calls
 
-Updated for v1.8.3.40-alpha.3 by extracting every `[HttpVerb(...)]` from
+Updated for v1.8.3.41-alpha.4 by extracting every `[HttpVerb(...)]` from
 `Controllers/UpscalerController.cs` and searching for its real call form
 (`Upscaler/<path>` and `api/Upscaler/<path>`) across three consumer groups:
 

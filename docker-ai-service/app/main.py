@@ -14,6 +14,7 @@ import logging
 import asyncio
 import collections
 import platform
+import sys
 import shutil
 import subprocess
 import tempfile
@@ -34,13 +35,14 @@ import httpx
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Request, Body
 from fastapi.responses import Response, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from .runtime_paths import service_path
 from app.hdr_contract import require_pq, require_rgb16_png, reject_realtime_hdr
 
 # Try to import ONNX Runtime (optional)
 try:
     import onnxruntime as ort
     ONNX_AVAILABLE = True
-except ImportError:
+except (ImportError, OSError):
     ONNX_AVAILABLE = False
     ort = None
 
@@ -53,7 +55,7 @@ except ImportError:
 try:
     import ncnn
     NCNN_AVAILABLE = True
-except ImportError:
+except (ImportError, OSError):
     NCNN_AVAILABLE = False
     ncnn = None
 
@@ -113,12 +115,12 @@ def _attach_buffer_to_uvicorn():
             _lg.setLevel(logging.INFO)
 
 # Paths — env-var overrides allow running outside Docker (e.g. CI unit tests)
-MODELS_DIR = Path(os.getenv("MODELS_DIR", "/app/models"))
-CACHE_DIR = Path(os.getenv("CACHE_DIR", "/app/cache"))
-STATIC_DIR = Path(os.getenv("STATIC_DIR", "/app/static"))
+MODELS_DIR = service_path("models")
+CACHE_DIR = service_path("cache")
+STATIC_DIR = service_path("static")
 # CONFIG_DIR — PERSISTENT auth/config state (managed API tokens). Deliberately
 # separate from the wipe-able CACHE_DIR and from MODELS_DIR; mount as its own volume.
-CONFIG_DIR = Path(os.getenv("CONFIG_DIR", "/app/config"))
+CONFIG_DIR = service_path("config")
 
 from . import token_store  # hashed, persistent multi-token store (lazy expiry)
 
@@ -1632,6 +1634,7 @@ def _parse_clinfo_intel_name(clinfo_output: str) -> Optional[str]:
 
 def detect_hardware():
     """Detect GPU and CPU hardware information."""
+    state.gpu_list = []
     # Detect CPU
     state.cpu_name = platform.processor() or "Unknown CPU"
     state.cpu_cores = os.cpu_count() or 0
@@ -1904,11 +1907,18 @@ def detect_hardware():
                     except Exception as e:
                         logger.debug(f"Failed to detect Apple Silicon memory size: {e}")
                         state.gpu_memory = "Unified Memory"
+                    state.gpu_list.append({"index": 0, "name": state.gpu_name, "memory": state.gpu_memory,
+                                           "type": "apple", "driver": "CoreML"})
                     gpu_detected = True
                     logger.info(f"Detected Apple Silicon: {state.gpu_name}")
         except Exception as e:
             logger.debug(f"Apple Silicon not detected: {e}")
     
+    if not gpu_detected and platform.system() == "Windows" and ONNX_AVAILABLE and "DmlExecutionProvider" in ort.get_available_providers():
+        state.gpu_name = f"DirectML adapter {state.gpu_device_id} (unverified)"
+        state.gpu_memory = "Unknown"
+        return
+
     # No GPU detected
     if not gpu_detected:
         state.gpu_name = "No GPU detected (CPU-only mode)"
@@ -1996,17 +2006,6 @@ async def lifespan(app: FastAPI):
     global _LOG_LOOP
     _LOG_LOOP = loop
     _attach_buffer_to_uvicorn()
-    await loop.run_in_executor(None, detect_hardware)
-    logger.info(f"CPU: {state.cpu_name} ({state.cpu_cores} cores)")
-    logger.info(f"GPU: {state.gpu_name} ({state.gpu_memory})")
-    
-    # Capabilities do not identify the active model backend.
-    state.providers = []
-    if ONNX_AVAILABLE:
-        logger.info(f"ONNX Runtime Providers: {ort.get_available_providers()}")
-    else:
-        logger.warning("ONNX Runtime not available. Install with: pip install onnxruntime-gpu")
-    
     state.use_gpu = os.getenv("USE_GPU", "true").lower() == "true"
     try:
         state.max_concurrent = max(1, int(os.getenv("MAX_CONCURRENT_REQUESTS", "4")))
@@ -2015,9 +2014,22 @@ async def lifespan(app: FastAPI):
         state.max_concurrent = 4
     try:
         state.gpu_device_id = int(os.getenv("GPU_DEVICE_ID", "0"))
+        if not 0 <= state.gpu_device_id <= 99:
+            raise ValueError
     except ValueError:
         logger.warning("Invalid GPU_DEVICE_ID env var, using default 0")
         state.gpu_device_id = 0
+
+    await loop.run_in_executor(None, detect_hardware)
+    logger.info(f"CPU: {state.cpu_name} ({state.cpu_cores} cores)")
+    logger.info(f"GPU: {state.gpu_name} ({state.gpu_memory})")
+
+    # Capabilities do not identify the active model backend.
+    state.providers = []
+    if ONNX_AVAILABLE:
+        logger.info(f"ONNX Runtime Providers: {ort.get_available_providers()}")
+    else:
+        logger.warning("ONNX Runtime not available. Install with: pip install onnxruntime-gpu")
 
     # Re-create semaphore with actual env var value (inside event loop)
     global _upscale_semaphore, _benchmark_lock
@@ -2135,7 +2147,7 @@ def get_model_path(model_name: str) -> Path:
     ext = model_info.get("type", "pb")
     safe_name = Path(model_name).name  # strip directory components
     path = (MODELS_DIR / f"{safe_name}.{ext}").resolve()
-    if not str(path).startswith(str(MODELS_DIR.resolve())):
+    if not path.is_relative_to(MODELS_DIR.resolve()):
         raise ValueError(f"Invalid model path for: {model_name}")
     return path
 
@@ -2172,11 +2184,16 @@ async def load_opencv_model(model_name: str, model_info: dict, model_path: Path)
         
         with _model_lock:
             state.cv_model = sr
+            state.openvino_on_cpu = False
+            state.gpu_unavailable_reason = (
+                "OpenCV .pb models require a CUDA-enabled OpenCV build for GPU inference. Select an ONNX model for other providers."
+                if state.use_gpu and cuda_device_count == 0 else None)
             state.providers = ["CUDAExecutionProvider" if state.use_gpu and cuda_device_count > 0 else "CPUExecutionProvider"]
             state.cv_model_name = model_name
             state.cv_model_scale = scale
             state.current_model = model_name
             state.current_model_type = "opencv"
+            state.current_model_input_frames = 1
             # Clear competing backends to prevent stale references
             state.onnx_session = None
             state.ncnn_upscaler = None
@@ -2301,6 +2318,7 @@ async def load_ncnn_model(model_name: str, model_info: dict, model_path: Path) -
         logger.info("Loaded %s on %s", model_name, f"Vulkan device {gpu_id}" if use_vulkan else "CPU")
 
         with _model_lock:
+            state.openvino_on_cpu = False
             state.ncnn_upscaler = upscaler
             state.ncnn_model_name = model_name
             state.ncnn_model_scale = scale
@@ -2407,7 +2425,7 @@ def upscale_with_ncnn(img: np.ndarray) -> np.ndarray:
 def _probe_tensorrt_subprocess(model_path_str: str, device_id: int) -> bool:
     """Test TensorRT in an isolated subprocess to avoid poisoning the CUDA context.
     Returns True if TensorRT works, False otherwise."""
-    if not model_path_str.startswith(str(MODELS_DIR.resolve())):
+    if not Path(model_path_str).resolve().is_relative_to(MODELS_DIR.resolve()):
         raise ValueError("Model path outside allowed directory")
     if not isinstance(device_id, int) or device_id < 0 or device_id > 99:
         logger.warning(f"Invalid device_id {device_id}, using 0")
@@ -2440,7 +2458,7 @@ except Exception as e:
     sys.exit(1)
 """
         result = subprocess.run(
-            ["python3", "-c", probe_code, model_path_str, str(device_id)],
+            [sys.executable or "python3", "-c", probe_code, model_path_str, str(device_id)],
             capture_output=True, text=True, timeout=60
         )
         if result.returncode == 0 and 'OK' in result.stdout:
@@ -2472,6 +2490,8 @@ def _render_node_accessible(st_mode: int, st_uid: int, st_gid: int, uid: int, gr
 
 def _process_identity() -> tuple:
     """(uid, sorted group ids) of this process, primary group included."""
+    if not hasattr(os, "getuid"):
+        return None, []
     groups = set(os.getgroups())
     groups.add(os.getgid())
     return os.getuid(), sorted(groups)
@@ -2674,6 +2694,84 @@ def _openvino_cpu_session(model_path: Path, sess_options):
     return session
 
 
+class _DirectMLSession:
+    """DirectML permits only one Run call at a time on the same session."""
+
+    def __init__(self, session):
+        self._session = session
+        self._run_lock = threading.Lock()
+
+    def __getattr__(self, name):
+        return getattr(self._session, name)
+
+    def run(self, *args, **kwargs):
+        with self._run_lock:
+            return self._session.run(*args, **kwargs)
+
+
+def _requested_providers():
+    return [p.strip() for p in os.getenv("ONNX_PROVIDERS", "").split(",") if p.strip()]
+
+
+def _provider_requested(ep):
+    order = _requested_providers()
+    return not order or ep in order[:order.index("CPUExecutionProvider") if "CPUExecutionProvider" in order else None]
+
+
+def _native_providers(available):
+    if platform.system() == "Windows" and "DmlExecutionProvider" in available:
+        yield "DmlExecutionProvider", "DirectML"
+    if platform.system() == "Darwin" and "CoreMLExecutionProvider" in available:
+        yield "CoreMLExecutionProvider", "CoreML"
+
+
+def _provider_options(ep, device_id):
+    if ep in ("DmlExecutionProvider", "CUDAExecutionProvider", "ROCMExecutionProvider", "TensorrtExecutionProvider"):
+        return {"device_id": int(device_id)}
+    if ep == "OpenVINOExecutionProvider":
+        return {"device_type": f"GPU.{device_id}" if device_id else "GPU", "precision": "FP32"}
+    # CoreML selects the available compute units itself.
+    return {}
+
+
+def _session_options(providers):
+    options = ort.SessionOptions()
+    options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    if "DmlExecutionProvider" in providers:
+        options.enable_mem_pattern = False
+        options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    return options
+
+
+def _create_session(path, providers, provider_options, options):
+    session = ort.InferenceSession(str(path), options, providers=providers, provider_options=provider_options)
+    return _DirectMLSession(session) if "DmlExecutionProvider" in session.get_providers() else session
+
+
+def _auxiliary_session(path):
+    """Use the same device, native session constraints and probe for auxiliary models."""
+    available = ort.get_available_providers()
+    candidates = []
+    if state.use_gpu:
+        candidates = [ep for ep in ("CUDAExecutionProvider", "OpenVINOExecutionProvider") if ep in available]
+        candidates.extend(ep for ep, _ in _native_providers(available))
+        if _provider_requested("ROCMExecutionProvider") and _rocm_usable_for(path):
+            candidates.append("ROCMExecutionProvider")
+        requested = _requested_providers()
+        if requested:
+            candidates = [ep for ep in requested if ep in candidates and _provider_requested(ep)]
+    for ep in candidates:
+        providers = [ep, "CPUExecutionProvider"]
+        try:
+            session = _create_session(path, providers, [_provider_options(ep, state.gpu_device_id), {}],
+                                      _session_options(providers))
+            if ep in session.get_providers():
+                return session
+        except Exception as exc:
+            logger.warning("Cannot initialize %s for %s: %s", ep, Path(path).name, exc)
+    return ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+
+
 async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -> bool:
     """Load an ONNX model (Real-ESRGAN) into memory with robust GPU fallback.
 
@@ -2681,7 +2779,8 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
     1. CUDA + CPU (reliable, fast to test)
     2. ROCm + CPU (AMD GPUs)
     3. OpenVINO GPU + CPU (Intel GPUs)
-    4. CPU only (always works)
+    4. Native Windows DirectML or macOS CoreML
+    5. CPU only
 
     After CUDA succeeds, optionally probe TensorRT in a subprocess.
     If TensorRT works, reload with TensorRT for better performance.
@@ -2694,29 +2793,6 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
         scale = model_info.get("scale", 4)
         skip_tensorrt = _skip_tensorrt()
         device_id = state.gpu_device_id
-
-        # Check for provider override via environment variable
-        override_providers = os.getenv("ONNX_PROVIDERS")
-        if override_providers:
-            providers = [p.strip() for p in override_providers.split(",")]
-            logger.info(f"Using override providers: {providers}")
-            try:
-                session = ort.InferenceSession(str(model_path), providers=providers)
-                with _model_lock:
-                    state.onnx_session = session
-                    state.current_model = model_name
-                    state.current_model_type = "onnx"
-                    state.onnx_model_scale = model_info.get("scale", 4)
-                    state.current_model_input_frames = model_info.get("input_frames", 1)
-                    state.onnx_model_name = model_name
-                    state.cv_model = None
-                    state.providers = session.get_providers()
-                    state.openvino_on_cpu = False
-                    state.gpu_unavailable_reason = None
-                logger.info(f"ONNX model {model_name} loaded with override providers: {state.providers}")
-                return True
-            except Exception as e:
-                logger.warning(f"Override providers failed: {e}, falling back to auto-detection")
 
         # Detect available providers
         available_providers = ort.get_available_providers()
@@ -2742,7 +2818,7 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
             # unsupported card) onnxruntime-rocm does not raise, it ABORTS the process
             # ("HIP failure 100: no ROCm-capable device is detected"). In-process that would take
             # the whole service down instead of falling back to the CPU.
-            if 'ROCMExecutionProvider' in available_providers:
+            if 'ROCMExecutionProvider' in available_providers and _provider_requested('ROCMExecutionProvider'):
                 rocm_error = await asyncio.get_running_loop().run_in_executor(
                     None, _probe_rocm_subprocess, str(model_path), int(device_id))
                 if rocm_error is None:
@@ -2764,42 +2840,29 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
                     'name': 'OpenVINO GPU'
                 })
 
-        # Chain: CoreML + CPU (macOS with Apple Silicon — M1/M2/M3/M4/M5)
-        if platform.system() == "Darwin" and platform.machine() == "arm64":
-            try:
-                if "CoreMLExecutionProvider" in available_providers:
-                    logger.info("Attempting CoreML (Apple Neural Engine) provider chain...")
-                    coreml_options = {
-                        "coreml_flags": 0  # 0 = default, uses Neural Engine when available
-                    }
-                    providers_to_try = [
-                        ("CoreMLExecutionProvider", coreml_options),
-                        "CPUExecutionProvider"
-                    ]
-                    try:
-                        session = ort.InferenceSession(str(model_path), providers=providers_to_try)
-                        active = session.get_providers()
-                        if "CoreMLExecutionProvider" in active:
-                            logger.info("CoreML provider active — using Apple Neural Engine")
-                            with _model_lock:
-                                state.onnx_session = session
-                                state.current_model = model_name
-                                state.current_model_type = "onnx"
-                                state.onnx_model_scale = model_info.get("scale", 4)
-                                state.current_model_input_frames = model_info.get("input_frames", 1)
-                                state.onnx_model_name = model_name
-                                state.use_gpu = True
-                                state.gpu_name = f"Apple Neural Engine ({platform.processor() or 'Apple Silicon'})"
-                                state.cv_model = None
-                                state.providers = active
-                            logger.info(f"ONNX model {model_name} loaded with CoreML: {active}")
-                            return True
-                    except Exception as e:
-                        logger.warning(f"CoreML provider failed: {e}, falling back...")
-            except Exception as e:
-                logger.debug(f"CoreML detection error: {e}")
+            for ep, name in _native_providers(available_providers):
+                provider_chains.append({"providers": [ep, "CPUExecutionProvider"],
+                                        "options": [_provider_options(ep, device_id), {}], "name": name})
 
-        # Chain 3: CPU only (always works)
+        # An explicit order still goes through device selection, ROCm isolation,
+        # DirectML session options, test inference and the normal state swap.
+        requested = _requested_providers()
+        if requested and state.use_gpu:
+            by_provider = {chain["providers"][0]: chain for chain in provider_chains}
+            provider_chains = []
+            for ep in requested:
+                if ep == "CPUExecutionProvider":
+                    break
+                if ep in by_provider:
+                    provider_chains.append(by_provider[ep])
+                elif ep in available_providers and ep not in ("ROCMExecutionProvider", "DmlExecutionProvider", "CoreMLExecutionProvider"):
+                    provider_chains.append({"providers": [ep, "CPUExecutionProvider"],
+                                            "options": [_provider_options(ep, device_id), {}], "name": ep})
+                else:
+                    gpu_reason = gpu_reason or f"{ep} is unavailable on {platform.system()}. Check your ONNX Runtime package."
+            skip_tensorrt = True
+
+        # Always keep a final CPU fallback.
         provider_chains.append({
             'providers': ['CPUExecutionProvider'],
             'options': [{}],
@@ -2820,13 +2883,8 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
             try:
                 logger.info(f"Trying chain {chain_idx + 1}/{len(provider_chains)}: {chain_name} ({providers})")
 
-                chain_sess_options = ort.SessionOptions()
-                chain_sess_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-
-                session = ort.InferenceSession(
-                    str(model_path), chain_sess_options,
-                    providers=providers, provider_options=provider_options
-                )
+                chain_sess_options = _session_options(providers)
+                session = _create_session(model_path, providers, provider_options, chain_sess_options)
 
                 actual_providers = session.get_providers()
                 logger.info(f"Session created with providers: {actual_providers}")
@@ -2855,7 +2913,7 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
                     continue
 
                 # Verify GPU is actually active
-                gpu_providers = [p for p in actual_providers if p != 'CPUExecutionProvider']
+                gpu_providers = [p for p in actual_providers if p in _NON_CPU_PROVIDERS]
 
                 if state.use_gpu and gpu_providers:
                     # GPU is active — verify with a real inference test
@@ -2867,8 +2925,10 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
                         input_shape = model_input.shape  # e.g. [1, 3, 'height', 'width'] or [1, 5, 3, 'h', 'w']
                         # Replace dynamic dims (strings/None) with small test size 16
                         test_shape = [d if isinstance(d, int) and d > 0 else 16 for d in input_shape]
-                        test_input = np.random.rand(*test_shape).astype(np.float32)
+                        test_input = np.zeros(test_shape, dtype=np.float16 if _session_input_is_fp16(session) else np.float32)
                         session.run(None, {input_name: test_input})
+                        if providers[0] not in session.get_providers():
+                            raise RuntimeError("runtime switched to CPU during test inference")
                         logger.info(f"GPU inference verification passed ({gpu_providers[0]}) input_shape={input_shape}")
                     except Exception as verify_err:
                         logger.warning(f"GPU inference verification failed: {verify_err}")
@@ -2881,7 +2941,8 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
                     break
 
                 elif state.use_gpu and chain_idx < len(provider_chains) - 1:
-                    logger.warning(f"Session created but only CPU active, trying next chain...")
+                    gpu_reason = gpu_reason or f"{chain_name} did not start on device {device_id}. Check the driver and device ID."
+                    logger.warning("Session created but only CPU active, trying next chain...")
                     session = None
                     continue
                 else:
@@ -2890,6 +2951,8 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
 
             except Exception as e:
                 last_error = e
+                if chain_name != "CPU":
+                    gpu_reason = gpu_reason or f"{chain_name} failed on device {device_id}: {e}"
                 logger.warning(f"Chain {chain_idx + 1} ({chain_name}) failed: {e}")
 
                 # OpenVINO GPU failed — try CPU device before giving up
@@ -2969,8 +3032,9 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
             gpu_live = (not openvino_cpu_fallback
                         and any(p in _NON_CPU_PROVIDERS for p in state.providers))
             state.gpu_unavailable_reason = gpu_reason if (gpu_wanted and not gpu_live) else None
-            if openvino_cpu_fallback:
-                state.use_gpu = False
+            if "DmlExecutionProvider" in state.providers:
+                state.gpu_name = f"DirectML adapter {device_id}"
+                state.gpu_memory = "Unknown"
         # Explicitly free old session outside lock to avoid holding it during GC
         if old_session is not None and old_session is not session:
             del old_session
@@ -3353,8 +3417,8 @@ def _onnx_infer_tile(img_rgb_float: np.ndarray, session, input_name: str, output
     """Run ONNX inference on a single tile (HWC float32 [0,1] RGB). Returns HWC float32 RGB."""
     img_nchw = np.transpose(img_rgb_float, (2, 0, 1))  # HWC to CHW
     img_batch = np.expand_dims(img_nchw, axis=0)  # Add batch dimension
-    # FP16 only when both globally enabled AND the loaded model expects float16 (issue #67)
-    use_fp16 = state.use_fp16 and _session_input_is_fp16(session)
+    # A model exported with float16 inputs requires that dtype on every provider.
+    use_fp16 = _session_input_is_fp16(session)
     if use_fp16:
         img_batch = img_batch.astype(np.float16)
     result = session.run([output_name], {input_name: img_batch})[0]
@@ -3370,8 +3434,8 @@ def _onnx_infer_multiframe_tile(tiles: list, session, input_name: str, output_na
     stacked = np.stack(tiles, axis=0)                    # (T, H, W, 3)
     stacked = np.transpose(stacked, (0, 3, 1, 2))       # (T, 3, H, W)
     batch = np.expand_dims(stacked, axis=0).astype(np.float32)  # (1, T, 3, H, W)
-    # FP16 only when both globally enabled AND the loaded model expects float16 (issue #67)
-    use_fp16 = state.use_fp16 and _session_input_is_fp16(session)
+    # A model exported with float16 inputs requires that dtype on every provider.
+    use_fp16 = _session_input_is_fp16(session)
     if use_fp16:
         batch = batch.astype(np.float16)
 
@@ -3668,18 +3732,7 @@ def load_rife_model(model_name: str = "rife-v4.9") -> bool:
         return False
 
     try:
-        # Build provider list — prefer GPU, fall back to CPU
-        available_providers = ort.get_available_providers()
-        providers = []
-        if 'CUDAExecutionProvider' in available_providers and state.use_gpu:
-            providers.append('CUDAExecutionProvider')
-        if 'OpenVINOExecutionProvider' in available_providers and state.use_gpu:
-            providers.append('OpenVINOExecutionProvider')
-        if not providers and _rocm_usable_for(model_path):   # issue #98
-            providers.append('ROCMExecutionProvider')
-        providers.append('CPUExecutionProvider')
-
-        session = ort.InferenceSession(str(model_path), providers=providers)
+        session = _auxiliary_session(model_path)
         active_providers = session.get_providers()
 
         with _model_lock:
@@ -3835,15 +3888,7 @@ def load_face_restore_model(model_name: str) -> dict:
             f"Run POST /download-model?model_name={model_name} first."
         )
 
-    available_providers = ort.get_available_providers()
-    providers = []
-    if 'CUDAExecutionProvider' in available_providers and state.use_gpu:
-        providers.append('CUDAExecutionProvider')
-    elif _rocm_usable_for(model_path):   # issue #98
-        providers.append('ROCMExecutionProvider')
-    providers.append('CPUExecutionProvider')
-
-    sess = ort.InferenceSession(str(model_path), providers=providers)
+    sess = _auxiliary_session(model_path)
     with _model_lock:
         state.face_restore_session = sess
         state.face_restore_model_name = model_name
@@ -4292,7 +4337,12 @@ async def status():
         "version": VERSION,
         "current_model": state.current_model,
         "model_type": state.current_model_type,
-        "available_providers": state.providers,
+        "available_providers": state.providers,  # legacy active-provider field
+        "active_providers": state.providers,
+        "installed_onnx_providers": list(ort.get_available_providers()) if ONNX_AVAILABLE else [],
+        "gpu_device_id": state.gpu_device_id,
+        "gpu_requested": state.use_gpu,
+        "platform": platform.system(),
         "using_gpu": gpu_is_active(),
         "gpu_unavailable_reason": state.gpu_unavailable_reason,
         "loaded_models": [state.current_model] if state.current_model else [],
@@ -4351,8 +4401,7 @@ def recommend_model():
     has_cuda = any(("CUDA" in p) or ("Tensorrt" in p) for p in providers)
     has_rocm = any(("ROCM" in p) or ("MIGraphX" in p) for p in providers)
     has_ov = any("OpenVINO" in p for p in providers)
-    gpu_present = bool(state.gpu_list)
-    gpu_active = gpu_present and (has_cuda or has_rocm or has_ov)
+    gpu_active = gpu_is_active()
 
     vram = 0
     try:
@@ -4361,7 +4410,19 @@ def recommend_model():
         vram = 0
     cores = state.cpu_cores or 0
 
-    if gpu_active and (has_cuda or has_rocm) and vram >= 6000:
+    if "Unified" in str(state.gpu_memory):
+        vram = 0  # Unified system memory is not dedicated VRAM.
+
+    if gpu_active and "VulkanComputeProvider" in providers:
+        model_id, scale, tier = "ncnn-realesrgan-x4", 4, "mid-gpu"
+        reason = "Vulkan is active. Use an ncnn model to keep this backend."
+        alts = ["ncnn-realesrgan-anime-x4", "fsrcnn-x2"]
+    elif gpu_active and ("DmlExecutionProvider" in providers or "CoreMLExecutionProvider" in providers):
+        model_id, scale, tier = "realesrgan-x4-256", 4, "igpu"
+        backend = "CoreML" if "CoreMLExecutionProvider" in providers else "DirectML"
+        reason = f"{backend} is active. Start with a tiled ONNX model to limit memory use."
+        alts = ["anime-compact-x4", "fsrcnn-x2"]
+    elif gpu_active and (has_cuda or has_rocm) and vram >= 6000:
         model_id, scale, tier = "realesrgan-x4", 4, "strong-gpu"
         reason = "Dedicated GPU with %d MB VRAM — best quality (Real-ESRGAN x4)." % vram
         alts = ["realesrgan-x4-256", "fsrcnn-x2"]
@@ -4452,6 +4513,15 @@ def _amd_gpus_from_sysfs(drm_path: Path, start_index: int = 0) -> list:
 async def list_gpus():
     """Enumerate available GPUs for multi-GPU selection."""
     gpus = []
+    if platform.system() == "Darwin":
+        gpus = [dict(gpu, memory_total_mb=0, memory_free_mb=0)
+                for gpu in state.gpu_list if gpu.get("type") == "apple"]
+        return {"gpus": gpus, "total": len(gpus), "current_device_id": 0}
+    if platform.system() == "Windows" and "DmlExecutionProvider" in state.providers:
+        # A CUDA or WMI index need not match DXGI. Only publish the verified adapter.
+        gpu = {"index": state.gpu_device_id, "name": state.gpu_name, "memory_total_mb": 0,
+               "memory_free_mb": 0, "driver": "DirectML", "type": "directml"}
+        return {"gpus": [gpu], "total": 1, "current_device_id": state.gpu_device_id}
 
     # Try NVIDIA GPUs via nvidia-smi
     try:
@@ -4526,6 +4596,23 @@ async def gpu_verify():
         "gpu_unavailable_reason": state.gpu_unavailable_reason,
     }
 
+    diagnostics["platform"] = platform.system()
+    diagnostics["backend"] = _detect_backend()
+    if platform.system() in ("Windows", "Darwin"):
+        # Native providers use DXGI or CoreML. Linux device node and Docker
+        # passthrough advice would incorrectly report a broken installation.
+        diagnostics["troubleshooting_tips"] = ([state.gpu_unavailable_reason] if state.gpu_unavailable_reason else [])
+        diagnostics["render_nodes"] = []
+        if state.onnx_session is not None:
+            try:
+                smoke = await asyncio.wait_for(asyncio.to_thread(_model_smoke_sync), timeout=8)
+                diagnostics["inference_test"] = {"status": "ok", "time_ms": smoke["ms"], "input_shape": smoke["shape"]}
+            except Exception as exc:
+                diagnostics["inference_test"] = {"status": "failed", "error": str(exc) or "Timed out"}
+        else:
+            diagnostics["inference_test"] = {"status": "no_model_loaded"}
+        return diagnostics
+
     # clinfo for OpenCL/Intel
     try:
         result = subprocess.run(["clinfo", "--list"], capture_output=True, text=True, timeout=10)
@@ -4575,15 +4662,16 @@ async def gpu_verify():
     diagnostics["skip_tensorrt"] = _skip_tensorrt()
 
     # ONNX inference test — build test tensor from actual model input shape
-    if ONNX_AVAILABLE and state.onnx_session is not None:
+    session = state.onnx_session
+    if ONNX_AVAILABLE and session is not None:
         try:
-            model_input = state.onnx_session.get_inputs()[0]
+            model_input = session.get_inputs()[0]
             input_name = model_input.name
             input_shape = model_input.shape
             test_shape = [d if isinstance(d, int) and d > 0 else 16 for d in input_shape]
-            test_input = np.random.rand(*test_shape).astype(np.float32)
+            test_input = np.zeros(test_shape, dtype=np.float16 if _session_input_is_fp16(session) else np.float32)
             start = time.time()
-            state.onnx_session.run(None, {input_name: test_input})
+            session.run(None, {input_name: test_input})
             elapsed = time.time() - start
             diagnostics["inference_test"] = {"status": "ok", "time_ms": round(elapsed * 1000, 2), "input_shape": str(input_shape)}
         except Exception as e:
@@ -4598,11 +4686,13 @@ async def gpu_verify():
         tips.append(access_hint)
     if not state.use_gpu:
         tips.append("GPU disabled. Set USE_GPU=true environment variable to enable.")
-    if diagnostics.get("clinfo", "").startswith("error") or "not available" in diagnostics.get("clinfo", ""):
+    if state.gpu_unavailable_reason:
+        tips.append(state.gpu_unavailable_reason)
+    if diagnostics["backend"] in ("intel", "intel-wsl2") and (diagnostics.get("clinfo", "").startswith("error") or "not available" in diagnostics.get("clinfo", "")):
         tips.append("OpenCL not working. For Intel GPUs: ensure intel-compute-runtime is installed and /dev/dri is mapped.")
-    if "nvidia_smi" in diagnostics and "not available" in diagnostics["nvidia_smi"]:
+    if diagnostics["backend"] == "nvidia" and "not available" in diagnostics.get("nvidia_smi", ""):
         tips.append("NVIDIA GPU not detected. Ensure Docker has --gpus all or --runtime=nvidia.")
-    if diagnostics.get("skip_tensorrt"):
+    if diagnostics["backend"] == "nvidia" and diagnostics.get("skip_tensorrt"):
         tips.append("TensorRT is skipped. Set SKIP_TENSORRT=false only when the image includes the compatible TensorRT runtime libraries.")
     diagnostics["troubleshooting_tips"] = tips
 
@@ -4633,6 +4723,16 @@ def _detect_backend() -> str:
         return "apple"
     if any("Dml" in p for p in providers):
         return "directml"
+    if not state.use_gpu:
+        return "cpu"
+    if state.current_model_type == "ncnn":
+        return "vulkan"
+    # Without a model, report native intent separately from the active provider.
+    available = ort.get_available_providers() if ONNX_AVAILABLE else []
+    for system, ep, backend in (("Windows", "DmlExecutionProvider", "directml"),
+                                ("Darwin", "CoreMLExecutionProvider", "apple")):
+        if platform.system() == system and (ep in available or ep in _requested_providers()) and _provider_requested(ep):
+            return backend
     # No GPU provider active yet → derive from device hints / requested intent.
     if Path("/dev/dxg").exists():
         return "intel-wsl2"
@@ -4651,14 +4751,15 @@ def _model_smoke_sync() -> dict:
     real run() built from their declared input shape (same probe as /gpu-verify);
     non-ONNX (ncnn/opencv) models report 'loaded' (no cheap isolated inference
     path). Runs in a worker thread under a timeout in the route."""
-    if ONNX_AVAILABLE and state.onnx_session is not None:
-        model_input = state.onnx_session.get_inputs()[0]
+    session = state.onnx_session
+    if ONNX_AVAILABLE and session is not None:
+        model_input = session.get_inputs()[0]
         input_name = model_input.name
         input_shape = model_input.shape
         test_shape = [d if isinstance(d, int) and d > 0 else 16 for d in input_shape]
-        test_input = np.random.rand(*test_shape).astype(np.float32)
+        test_input = np.zeros(test_shape, dtype=np.float16 if _session_input_is_fp16(session) else np.float32)
         t = time.time()
-        state.onnx_session.run(None, {input_name: test_input})
+        session.run(None, {input_name: test_input})
         return {"ok": True, "ms": round((time.time() - t) * 1000, 2),
                 "shape": str(input_shape), "kind": "onnx"}
     return {"ok": True, "ms": None, "shape": None,
@@ -4693,6 +4794,10 @@ async def doctor():
         pt_detail += f", /dev/kfd={has_kfd}"
     avail = set(ort.get_available_providers()) if ONNX_AVAILABLE else set()
     gpu_eps = avail & set(_NON_CPU_PROVIDERS)
+    native = platform.system() in ("Windows", "Darwin")
+    if native:
+        passthrough_ok = gpu_active
+        pt_detail = f"Native {platform.system()} runtime. Container device mapping does not apply."
 
     # Per-backend device-passthrough fix line (reused by checks 2 & 3).
     device_fix = {
@@ -4710,7 +4815,7 @@ async def doctor():
                       "`environment: [LD_LIBRARY_PATH=/usr/lib/wsl/lib]`.",
         "apple": "Apple Silicon runs natively (install-native-macos.sh); "
                  "Docker cannot pass the Apple GPU.",
-        "directml": "DirectML needs a Windows host with a DX12-capable GPU.",
+        "directml": "Use onnxruntime-directml on Windows with a DX12 driver and a valid DXGI adapter index.",
     }
 
     # 1) backend — info only.
@@ -4726,10 +4831,17 @@ async def doctor():
     if gpu_active:
         checks.append({"check": "gpu_provider_active", "status": "ok",
                        "detail": f"active providers: {providers}", "fix": None})
+    elif not state.use_gpu:
+        checks.append({"check": "gpu_provider_active", "status": "ok",
+                       "detail": "CPU explicitly selected.", "fix": None})
     elif not providers:
         checks.append({"check": "gpu_provider_active", "status": "warn",
                        "detail": "No active provider reported yet.",
                        "fix": "Load a compatible upscaler and rerun diagnostics."})
+    elif native or backend == "vulkan" or (state.current_model_type == "opencv" and state.current_model):
+        checks.append({"check": "gpu_provider_active", "status": "warn",
+                       "detail": f"Current model uses CPU ({platform.system()}).",
+                       "fix": state.gpu_unavailable_reason or device_fix.get(backend) or "Load an ONNX model with a compatible accelerator."})
     elif gpu_eps and passthrough_ok:
         # WS2: the onnxruntime build HAS GPU EPs and a GPU device is passed, but none
         # is active -> the GPU runtime failed to initialise (the image is correct).
@@ -4757,7 +4869,9 @@ async def doctor():
                               f"(see device_passthrough)."})
 
     # 3) device_passthrough — the GPU device reaches the container.
-    if backend == "cpu":
+    if native:
+        checks.append({"check": "device_passthrough", "status": "ok", "detail": pt_detail, "fix": None})
+    elif backend == "cpu":
         checks.append({"check": "device_passthrough", "status": "ok",
                        "detail": "CPU image — no GPU device required. " + pt_detail,
                        "fix": None})
@@ -4789,7 +4903,14 @@ async def doctor():
     # 4) onnx_provider_pkg — the right onnxruntime build (no vendor shadowing).
     avail = set(ort.get_available_providers()) if ONNX_AVAILABLE else set()
     gpu_eps = avail & set(_NON_CPU_PROVIDERS)
-    if not ONNX_AVAILABLE:
+    if backend == "vulkan":
+        checks.append({"check": "onnx_provider_pkg", "status": "ok",
+                       "detail": "ncnn uses Vulkan independently of ONNX Runtime.", "fix": None})
+    elif native and backend in ("apple", "directml"):
+        ep = "DmlExecutionProvider" if backend == "directml" else "CoreMLExecutionProvider"
+        checks.append({"check": "onnx_provider_pkg", "status": "ok" if ep in avail else "fail",
+                       "detail": f"{ep} installed: {ep in avail}", "fix": None if ep in avail else device_fix[backend]})
+    elif not ONNX_AVAILABLE:
         checks.append({"check": "onnx_provider_pkg", "status": "warn",
                        "detail": "onnxruntime not importable in this image",
                        "fix": "Use an image that ships onnxruntime (docker7 variants do)."})
@@ -6398,22 +6519,8 @@ async def load_detector_endpoint(request: Request, model_name: str = Form(...), 
     if not 64 <= input_size <= 1920:
         raise HTTPException(status_code=400, detail="input_size must be between 64 and 1920")
 
-    # Same provider selection the face-restore loader uses. There is no shared helper
-    # for this in the service, and inventing a call to one that does not exist is how
-    # this endpoint shipped dead in the first place.
-    available = ort.get_available_providers()
-    providers = []
     loop = asyncio.get_running_loop()
-    if 'CUDAExecutionProvider' in available and state.use_gpu:
-        providers.append('CUDAExecutionProvider')
-    elif await loop.run_in_executor(None, _rocm_usable_for, path):   # issue #98 (AMD detectors)
-        providers.append('ROCMExecutionProvider')
-    providers.append('CPUExecutionProvider')
-
-    def _load():
-        return ort.InferenceSession(str(path), providers=providers)
-
-    sess = await loop.run_in_executor(_cpu_executor, _load)
+    sess = await loop.run_in_executor(_cpu_executor, _auxiliary_session, path)
 
     # Ask the model how it wants to be driven instead of assuming one shape. A
     # mismatch here is not an exception - it is boxes painted over the wrong part of
@@ -6972,12 +7079,7 @@ async def upload_face_enhance_model(request: Request, file: UploadFile = File(..
     # Load into session
     with _face_enhance_lock:
         try:
-            providers = ["CPUExecutionProvider"]
-            if ONNX_AVAILABLE:
-                avail = ort.get_available_providers()
-                if "CUDAExecutionProvider" in avail and state.use_gpu:
-                    providers.insert(0, "CUDAExecutionProvider")
-            _face_enhance_session = ort.InferenceSession(str(model_path), providers=providers)
+            _face_enhance_session = _auxiliary_session(model_path)
             logger.info(f"Face enhance model loaded: {model_path}")
         except Exception as e:
             _face_enhance_session = None
@@ -7419,7 +7521,7 @@ async def upload_custom_model(
     """Upload a custom ONNX super-resolution model.
 
     The model is validated (input/output shape check), saved to MODELS_DIR
-    (default /app/models, overridable via MODELS_DIR env var),
+    (/app/models in containers or per-user data on native hosts, overridable via MODELS_DIR),
     and registered in AVAILABLE_MODELS so it appears in the model list.
 
     Args:
