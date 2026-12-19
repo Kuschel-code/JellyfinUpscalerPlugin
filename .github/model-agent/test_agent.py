@@ -4,7 +4,7 @@ from unittest.mock import patch
 from policy import CONTROL, BASELINE, next_tag, passes, validate
 from readme import update, START, END
 from scan import verify_source
-from prepare import apply
+from prepare import apply, stamp_site
 from publish import branch_for
 
 MODEL = dict(id='2x-Example', scale=2, author='renarchi', architecture='span', license='CC-BY-4.0',
@@ -52,6 +52,10 @@ class PolicyTests(unittest.TestCase):
             row['tags'] = ['license:other']
             with self.assertRaises(ValueError):
                 verify_source(model, {})
+
+    def test_release_links_keep_their_historical_version(self):
+        html = '<span class="brand-version">v1.8.3.41</span><a href="/v1.8.3.41-alpha.4">rc-v1.8.3.41</a>'
+        self.assertEqual(stamp_site(html, '1.8.3.41', '1.8.3.42'), html.replace('41', '42', 1))
 
     def test_control_cannot_publish(self):
         self.assertIn(CONTROL, BASELINE)

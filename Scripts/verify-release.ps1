@@ -47,6 +47,15 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# Prereleases have a SHA-256 sidecar and must stay out of every stable feed.
+if ($Tag -cmatch '^v[0-9]+(\.[0-9]+){3}-alpha\.[0-9]+$') {
+    if ($Repo -ne 'Kuschel-code/JellyfinUpscalerPlugin') { throw 'Unsupported repository for alpha validation' }
+    $python = if (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { 'python' }
+    & $python (Join-Path $PSScriptRoot 'project_assistants.py') $Tag
+    if ($LASTEXITCODE -ne 0) { throw 'Alpha release verification failed' }
+    return
+}
+
 . (Join-Path $PSScriptRoot "release-validation.ps1")
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $localMeta = Get-Content -LiteralPath (Join-Path $repoRoot "meta.json") -Raw | ConvertFrom-Json

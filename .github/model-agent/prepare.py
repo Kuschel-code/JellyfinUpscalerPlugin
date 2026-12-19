@@ -1,5 +1,6 @@
 """Reproduce the candidate from a published alpha plus validated, data-only inputs."""
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -34,6 +35,12 @@ def replace(path, changes):
     path.write_bytes(text.encode())
 
 
+def stamp_site(text, old, new):
+    # The archive includes earlier release notes and links to versioned service images.
+    pattern = r'(<span class="brand-version">|<strong>Jellyfin AI Upscaler Plugin</strong>[^<]*?)v' + re.escape(old) + r'(?![.0-9-])'
+    return re.sub(pattern, lambda match: match[1] + 'v' + new, text)
+
+
 def apply(base, choice, rehearsal=False):
     m, metrics = choice['model'], choice['metrics']
     validate(m)
@@ -60,7 +67,12 @@ def apply(base, choice, rehearsal=False):
 '''
     mark = 'internal static readonly ImportableModel[] Featured =\n        {\n'
     replace(source, [(mark, mark+entry)])
-    for path in ['PluginConfiguration.cs', 'JellyfinUpscalerPlugin.csproj', *Path('site').glob('*.html'),
+    for page in Path('site').glob('*.html'):
+        text = page.read_bytes().decode()
+        updated = stamp_site(text, old, new)
+        if updated != text:
+            page.write_bytes(updated.encode())
+    for path in ['PluginConfiguration.cs', 'JellyfinUpscalerPlugin.csproj',
                  'Configuration/player-integration.js', 'Configuration/sidebar-upscaler.js',
                  'Configuration/quick-menu.js', 'Configuration/configurationpage.html',
                  'README.md', 'docs/ENDPOINT-AUDIT.md']:

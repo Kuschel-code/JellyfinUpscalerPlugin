@@ -1,4 +1,5 @@
 name: Project assistants
+run-name: ${{ inputs.role }} · read-only report
 on:
   workflow_dispatch:
     inputs:
@@ -34,4 +35,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ROLE: ${{ inputs.role }}
           ISSUE: ${{ inputs.issue }}
-        run: python3 Scripts/project_assistants.py
+        run: |
+          set -euo pipefail
+          if [[ "$ROLE" == 'Release Manager' ]]; then
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.prerelease and (.draft | not)) | .tag_name' | grep -E '^v[0-9]+(\.[0-9]+){3}-alpha\.[0-9]+$' | sort -Vr | sed -n '1p')
+            test -n "$tag"
+            pwsh -NoProfile -File Scripts/verify-release.ps1 -Tag "$tag"
+          else
+            python3 Scripts/project_assistants.py
+          fi

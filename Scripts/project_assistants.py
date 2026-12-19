@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import zipfile
 
@@ -42,6 +43,26 @@ def triage(issue, support):
     return "\n\n".join(lines)
 
 
+def source(path, ref):
+    return subprocess.check_output(["gh", "api", f"repos/{REPO}/contents/{path}?ref={ref}",
+                                    "-H", "Accept: application/vnd.github.raw+json"]).decode()
+
+
+def check_sources(tag, version, meta):
+    if json.loads(source("meta.json", tag)) != meta:
+        raise ValueError("Bundle metadata differs from release tag")
+    project = source("JellyfinUpscalerPlugin.csproj", tag)
+    for field in ("Version", "AssemblyVersion", "FileVersion"):
+        if f"<{field}>{version}</{field}>" not in project:
+            raise ValueError(f"{field} differs from release tag")
+    for file in ("player-integration", "sidebar-upscaler", "quick-menu"):
+        if f"PLUGIN_VERSION = '{version}'" not in source(f"Configuration/{file}.js", tag):
+            raise ValueError(f"Incorrect version in {file}")
+    page = source("Configuration/configurationpage.html", tag)
+    if f'upscaler-header-meta">{tag} ' not in page or f"config.PluginVersion = '{version}'" not in page:
+        raise ValueError("Incorrect dashboard version")
+
+
 def verify_alpha(row):
     tag = row["tag_name"]
     match = ALPHA.fullmatch(tag)
@@ -65,6 +86,7 @@ def verify_alpha(row):
             meta = json.loads(z.read("meta.json"))
             if meta["version"] != match[1] or tag not in meta["changelog"] or tag not in (Path(work) / "CHANGELOG-alpha.md").read_text():
                 raise ValueError("Alpha version mismatch")
+    check_sources(tag, match[1], meta)
     stable = api("releases/latest")["tag_name"]
     if not re.fullmatch(r"v\d+(?:\.\d+){3}", stable):
         raise ValueError("Unexpected stable tag")
@@ -107,6 +129,16 @@ def report(role, issue=""):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 2:
+        tag = sys.argv[1]
+        if not ALPHA.fullmatch(tag):
+            raise ValueError("Expected an alpha tag")
+        result = verify_alpha(api("releases/tags/" + tag))
+        print(result)
+        if os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+                handle.write("## Release Manager\n\n" + result + "\n")
+        sys.exit(0)
     role = os.environ["ROLE"]
     summary = report(role, os.environ.get("ISSUE", "").strip())
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
