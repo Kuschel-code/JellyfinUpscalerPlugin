@@ -6,7 +6,7 @@
 
     // Plugin configuration
     const PLUGIN_ID = 'f87f700e-679d-43e6-9c7c-b3a410dc3f22';
-    const PLUGIN_VERSION = '1.8.3.38';
+    const PLUGIN_VERSION = '1.8.3.39';
 
     // Quick menu actions
     const QuickMenuActions = {
@@ -42,14 +42,14 @@
 
             // First try to get server-side recommendations
             if (window.ApiClient) {
-                ApiClient.getJSON(ApiClient.getUrl('api/Upscaler/hardware-benchmark')).then(function(data) {
-                    if (data && data.success && data.recommendations) {
+                ApiClient.getJSON(ApiClient.getUrl('Upscaler/hardware-benchmark')).then(function(data) {
+                    if (data && data.success && data.recommendations && (data.recommendations.RecommendedModel || data.recommendations.recommendedModel)) {
                         var rec = data.recommendations;
                         var settings = {
-                            Model: rec.recommendedModel || 'fsrcnn-x2',
-                            QualityLevel: rec.recommendedQuality || 'medium',
-                            MaxConcurrentStreams: rec.maxConcurrentStreams || 2,
-                            HardwareAcceleration: rec.hardwareAcceleration || false
+                            Model: rec.RecommendedModel ?? rec.recommendedModel ?? 'fsrcnn-x2',
+                            QualityLevel: rec.RecommendedQuality ?? rec.recommendedQuality ?? 'medium',
+                            MaxConcurrentStreams: rec.MaxConcurrentStreams ?? rec.maxConcurrentStreams ?? 2,
+                            HardwareAcceleration: rec.HardwareAcceleration ?? rec.hardwareAcceleration ?? false
                         };
                         self.updateFormFields(settings);
                         self.showNotification('Settings optimized based on server hardware!', 'success');

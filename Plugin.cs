@@ -17,6 +17,7 @@ namespace JellyfinUpscalerPlugin
     /// </summary>
     public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     {
+        internal static string BuildVersion { get; } = typeof(Plugin).Assembly.GetName().Version?.ToString(4) ?? "unknown";
         private readonly IApplicationPaths _applicationPaths;
         private readonly ILogger<Plugin> _logger;
 

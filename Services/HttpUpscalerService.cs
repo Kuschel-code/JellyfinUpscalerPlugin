@@ -84,7 +84,7 @@ namespace JellyfinUpscalerPlugin.Services
                 Timeout = TimeSpan.FromMinutes(5)
             };
 
-            _logger.LogInformation("HttpUpscalerService v1.5.5.7 initialized");
+            _logger.LogInformation("HttpUpscalerService v{Version} initialized", Plugin.BuildVersion);
         }
 
         private HttpClient GetClient()

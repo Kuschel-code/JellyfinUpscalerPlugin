@@ -20,6 +20,14 @@ namespace JellyfinUpscalerPlugin.Services
         private readonly ILogger _logger;
         private string _ffprobePath;
 
+        internal static double AverageFrameRate(string? ratio, double fallback)
+        {
+            var parts = ratio?.Split('/');
+            if (parts?.Length != 2 || !long.TryParse(parts[0], out var n) ||
+                !long.TryParse(parts[1], out var d) || n <= 0 || d <= 0) return fallback;
+            return (double)n / d;
+        }
+
         public VideoAnalyzer(ILogger logger, string ffprobePath)
         {
             _logger = logger;
@@ -154,6 +162,11 @@ namespace JellyfinUpscalerPlugin.Services
 
                 var stream = streams[0];
                 HdrFrameContract.ReadMetadata(stream, info);
+                // r_frame_rate can be the timestamp grid (e.g. 10 for 5 fps H.264).
+                if (stream.TryGetProperty("avg_frame_rate", out var rate))
+                    info.FrameRate = AverageFrameRate(rate.GetString(), info.FrameRate);
+                if (stream.TryGetProperty("color_space", out var matrix))
+                    info.ColorSpace = matrix.GetString() ?? "unknown";
 
                 if (stream.TryGetProperty("color_transfer", out var ct))
                 {
@@ -184,6 +197,21 @@ namespace JellyfinUpscalerPlugin.Services
                         info.BitDepth = 12;
                     else if (pf.Contains("p016") || pf.Contains("16le") || pf.Contains("16be") || pf.StartsWith("rgb48"))
                         info.BitDepth = 16;
+                }
+
+                // Jellyfin FFprobe can expose PQ/BT.2020 only on decoded frames.
+                if (info.BitDepth >= 10 && HdrFrameContract.NeedsColorProbe(info))
+                {
+                    var sample = new StringBuilder();
+                    await Cli.Wrap(_ffprobePath)
+                        .WithArguments(args => args.Add("-v").Add("error").Add("-select_streams").Add("v:0")
+                            .Add("-read_intervals").Add("%+#32").Add("-show_frames")
+                            .Add("-show_entries").Add("frame=color_transfer,color_primaries")
+                            .Add("-of").Add("json").Add(inputPath))
+                        .WithStandardOutputPipe(PipeTarget.ToStringBuilder(sample)).ExecuteAsync();
+                    using var decoded = JsonDocument.Parse(sample.ToString());
+                    HdrFrameContract.FillMissingColor(decoded.RootElement.GetProperty("frames"), info);
+                    HdrFrameContract.ReadMetadata(decoded.RootElement, info);
                 }
 
                 if (HdrFrameContract.IsHdr(info))

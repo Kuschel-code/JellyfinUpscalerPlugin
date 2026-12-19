@@ -619,6 +619,16 @@ namespace JellyfinUpscalerPlugin.Controllers
             });
         }
 
+        [HttpGet("models/featured")]
+        [Authorize(Policy = "RequiresElevation")]
+        public ActionResult GetFeaturedModels() => Ok(ImportCatalogService.Featured.Select(m => new
+        {
+            id = m.Id, name = m.Name, scale = m.ScaleInt, architecture = m.Architecture,
+            license = m.License, non_commercial = ImportCatalogService.IsNonCommercial(m.License),
+            size_bytes = m.SizeBytes, kind = "featured", eligible = true,
+            model_name = ImportCatalogService.ToModelName(m.Id)
+        }));
+
         /// <summary>Request body for <see cref="ImportModel"/>.</summary>
         public class ImportModelRequest
         {
@@ -639,6 +649,9 @@ namespace JellyfinUpscalerPlugin.Controllers
         {
             if (string.IsNullOrWhiteSpace(body?.Id))
                 return BadRequest(new { error = "id is required" });
+
+            var featured = ImportCatalogService.Featured.FirstOrDefault(m => m.Id == body.Id);
+            if (featured != null) return await ImportPinnedModel(featured);
 
             // v1.8.3.8: prefer the service-side importer (zip support, download runs
             // in the container instead of the Jellyfin process). 404 = older image
@@ -665,6 +678,11 @@ namespace JellyfinUpscalerPlugin.Controllers
             var entry = await _importCatalog.ResolveAsync(body.Id, HttpContext.RequestAborted);
             if (entry == null)
                 return NotFound(new { error = $"'{body.Id}' is not in the import catalog" });
+            return await ImportPinnedModel(entry);
+        }
+
+        private async Task<ActionResult> ImportPinnedModel(ImportableModel entry)
+        {
             if (!Services.ImportCatalogService.IsDirectlyImportable(entry.DownloadUrl))
                 return BadRequest(new { error = "This entry has no direct .onnx download the plugin can fetch (zip bundle or interactive host) - download it manually from its OpenModelDB page" });
             if (string.IsNullOrEmpty(entry.Sha256))
@@ -690,7 +708,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                 {
                     _logger.LogWarning("AI Upscaler: import of {Id} rejected - sha256 mismatch (expected {Expected}, got {Actual})",
                         entry.Id, entry.Sha256, sha);
-                    return StatusCode(502, new { error = "sha256 mismatch - the upstream file changed since the catalog was generated. Import refused; the weekly catalog refresh will re-pin it if the change is legitimate." });
+                    return StatusCode(502, new { error = "sha256 mismatch - the upstream file changed since the catalog was generated. Import refused. Check the source and plugin version." });
                 }
 
                 // 3) hand off to the service's validating upload (registers the model live)
@@ -700,7 +718,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                 form.Add(fileContent, "file", modelName + ".onnx");
                 form.Add(new StringContent(modelName), "model_name");
                 form.Add(new StringContent(entry.ScaleInt.ToString(System.Globalization.CultureInfo.InvariantCulture)), "scale");
-                form.Add(new StringContent($"{entry.Name} (OpenModelDB import, license: {entry.License ?? "unclear"})"), "description");
+                form.Add(new StringContent($"{entry.Name} (ONNX import, license: {entry.License ?? "unclear"})"), "description");
 
                 using var response = await GetDownloadClient().PostAsync($"{serviceUrl}/models/upload", form, HttpContext.RequestAborted);
                 var serviceBody = await response.Content.ReadAsStringAsync();
@@ -725,7 +743,7 @@ namespace JellyfinUpscalerPlugin.Controllers
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "AI Upscaler: model import of {Id} failed", body.Id);
+                _logger.LogError(ex, "AI Upscaler: model import of {Id} failed", entry.Id);
                 return StatusCode(502, new { error = "Import failed: " + ex.Message });
             }
         }
@@ -1000,8 +1018,7 @@ namespace JellyfinUpscalerPlugin.Controllers
         [Produces(MediaTypeNames.Application.Json)]
         public ActionResult<object> GetPluginInfo()
         {
-            var assembly = typeof(Plugin).Assembly;
-            var version = assembly.GetName().Version?.ToString(3) ?? "1.5.2";
+            var version = Plugin.BuildVersion;
 
             return Ok(new
             {
@@ -1040,6 +1057,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                     {
                         duration = results.TotalDuration.TotalSeconds,
                         serviceAvailable = serviceAvailable,
+                        hardware = results.Hardware,
                         systemInfo = results.SystemInfo,
                         optimalSettings = results.OptimalSettings,
                         modelPerformance = results.ModelPerformance,
@@ -1091,7 +1109,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                             ? string.Join(", ", status.AvailableProviders)
                             : "unavailable"),
                     Platform = Environment.OSVersion.Platform.ToString(),
-                    PluginVersion = typeof(Plugin).Assembly.GetName().Version?.ToString(4) ?? "1.5.2.9"
+                    PluginVersion = Plugin.BuildVersion
                 });
             }
             catch (Exception ex)
@@ -2076,7 +2094,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                 return Ok(new
                 {
                     success = true,
-                    pluginVersion = config.PluginVersion,
+                    pluginVersion = Plugin.BuildVersion,
                     exportDate = DateTime.UtcNow.ToString("o"),
                     settings = new
                     {

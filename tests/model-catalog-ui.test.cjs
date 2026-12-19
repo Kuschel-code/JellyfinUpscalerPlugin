@@ -124,3 +124,11 @@ test('a supported choice is retained for models with more than one native scale'
     h.api.updateScaleOptions(h.page, 4);
     assert.equal(h.nodes['#ScaleFactor'].value, '4');
 });
+
+test('the model reference lists every registered service model, including detectors', () => {
+    const {models} = JSON.parse(fs.readFileSync(path.join(__dirname, '../Resources/models-fallback.json'), 'utf8'));
+    const page = fs.readFileSync(path.join(__dirname, '../site/models.html'), 'utf8');
+    for (const {id} of models) {
+        assert.ok(page.includes('<code>' + id + '</code>'), 'Missing model in site/models.html: ' + id);
+    }
+});

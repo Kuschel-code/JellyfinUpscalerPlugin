@@ -77,7 +77,19 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             src.Should().Contain("scale_cuda={options.ScaleFactor}*iw:{options.ScaleFactor}*ih:interp_algo=lanczos");
             src.Should().Contain("unsharp_cuda=luma_amount=1.5:chroma_amount=0.5");
             src.Should().Contain("upscaler=ewa_lanczos:downscaler=ewa_lanczos");
-            Regex.Matches(src, @"scale_vaapi").Count.Should().BeGreaterThanOrEqualTo(2);
+        }
+
+        [Theory]
+        [InlineData("medium", "scale_vaapi=w=2*iw:h=2*ih")]
+        [InlineData("high", "scale_vaapi=w=2*iw:h=2*ih,sharpness_vaapi")]
+        public void Vaapi_keeps_frames_on_the_device_and_sharpens_once(string quality, string graph)
+        {
+            var executor = new JellyfinUpscalerPlugin.Services.ProcessingMethodExecutor(
+                Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, "ffmpeg", null!, null!, null!, new());
+            var args = executor.BuildFFmpegCommand("source.mkv", "out.mkv",
+                new() { HardwareAcceleration = "vaapi", QualityLevel = quality, ScaleFactor = 2 },
+                new() { AvailableHwAccels = new() { "vaapi" } });
+            args[args.IndexOf("-vf") + 1].Should().Be(graph);
         }
 
         [Fact]

@@ -3,7 +3,7 @@
 (function() {
     'use strict';
 
-    const PLUGIN_VERSION = '1.8.3.38';
+    const PLUGIN_VERSION = '1.8.3.39';
     var _observer = null;
     var _observerAttached = false;
 
@@ -246,7 +246,7 @@
             case 'status':
                 appendConsoleLine(consoleEl, 'Fetching status...');
                 if (!window.ApiClient) { appendConsoleLine(consoleEl, 'Error: ApiClient not available', '#ff0000'); break; }
-                ApiClient.getJSON(ApiClient.getUrl('api/Upscaler/status')).then(function(data) {
+                ApiClient.getJSON(ApiClient.getUrl('Upscaler/status')).then(function(data) {
                     appendConsoleLine(consoleEl, 'Plugin Status: ' + (data.status || 'Active'));
                     appendConsoleLine(consoleEl, 'Version: ' + PLUGIN_VERSION);
                     appendConsoleLine(consoleEl, 'Processing: ' + (data.isProcessing ? 'Yes' : 'No'));
@@ -278,6 +278,12 @@
 
     // Load system information from real API endpoints
     // Note: API calls rely on browser/fetch default timeouts; no explicit timeout is set.
+    function gpuStatus(hw) {
+        if ((hw.ServiceAvailable ?? hw.serviceAvailable) === false) return 'Service unavailable';
+        var active = hw.UsingGpu ?? hw.usingGpu;
+        return active == null ? 'Unknown' : active ? 'GPU active' : 'CPU mode';
+    }
+
     function loadSystemInfo() {
         if (!window.ApiClient) {
             console.warn('AI Upscaler: ApiClient not available yet');
@@ -285,7 +291,7 @@
         }
 
         // Fetch hardware info
-        ApiClient.getJSON(ApiClient.getUrl('api/Upscaler/hardware-benchmark')).then(function(data) {
+        ApiClient.getJSON(ApiClient.getUrl('Upscaler/hardware-benchmark')).then(function(data) {
             if (data && data.success) {
                 var statusEl = document.getElementById('pluginStatus');
                 if (statusEl) { statusEl.textContent = 'Active'; statusEl.style.color = '#00c853'; }
@@ -293,25 +299,25 @@
                 var hw = data.hardware;
                 if (hw) {
                     var cpuEl = document.getElementById('cpuInfo');
-                    if (cpuEl) cpuEl.textContent = hw.cpuCores + ' Cores';
+                    if (cpuEl) cpuEl.textContent = (hw.CpuCores ?? hw.cpuCores ?? '?') + ' Cores';
                     var gpuEl = document.getElementById('gpuInfo');
-                    if (gpuEl) gpuEl.textContent = hw.cudaAvailable ? 'NVIDIA (CUDA)' :
-                        hw.directMlAvailable ? 'AMD/Intel (DirectML)' : 'CPU Only';
+                    var summary = document.getElementById('hardwareInfo');
+                    if (gpuEl) gpuEl.textContent = gpuStatus(hw);
+                    if (summary) summary.textContent = gpuStatus(hw);
                     var platEl = document.getElementById('platformInfo');
-                    if (platEl) platEl.textContent = data.system ? String(data.system.platform) : 'Unknown';
+                    var system = data.system || {};
+                    if (platEl) platEl.textContent = system.Platform || system.platform || 'Unknown';
                     var provEl = document.getElementById('providersInfo');
-                    if (provEl) provEl.textContent =
-                        (hw.availableProviders && hw.availableProviders.length > 0) ?
-                        hw.availableProviders.join(', ') : 'CPU';
+                    if (provEl) provEl.textContent = (hw.AvailableProviders || hw.availableProviders || []).join(', ') || '-';
                 }
 
                 var rec = data.recommendations;
                 if (rec) {
                     var recEl = document.getElementById('recommendedModel');
-                    if (recEl) recEl.textContent = rec.recommendedModel || 'fsrcnn-x2';
+                    if (recEl) recEl.textContent = rec.RecommendedModel || rec.recommendedModel || '-';
                     // v1.8.3.13 - say WHY, not just what
                     var reasonEl = document.getElementById('recommendedModelReason');
-                    if (reasonEl) reasonEl.textContent = rec.reason || rec.recommendationReason || '';
+                    if (reasonEl) reasonEl.textContent = rec.Reason || rec.reason || rec.recommendationReason || '';
                 }
                 loadFilterSuggestion();
             }
@@ -328,7 +334,7 @@
             var row = document.getElementById('suggestedFilterRow');
             if (!row) return;
             Promise.all([
-                ApiClient.getJSON(ApiClient.getUrl('api/Upscaler/recommend-model') + '?isBatch=true'),
+                ApiClient.getJSON(ApiClient.getUrl('Upscaler/recommend-model') + '?isBatch=true'),
                 ApiClient.getPluginConfiguration('f87f700e-679d-43e6-9c7c-b3a410dc3f22')
             ]).then(function(res) {
                 var pick = res[0] || {}, cfg = res[1] || {};
@@ -370,10 +376,10 @@
         }
 
         // Check AI service health via backend proxy
-        ApiClient.getJSON(ApiClient.getUrl('api/Upscaler/service-health')).then(function(data) {
+        ApiClient.getJSON(ApiClient.getUrl('Upscaler/service-health')).then(function(data) {
             var svcEl = document.getElementById('serviceInfo');
             if (svcEl) {
-                if (data && data.success) {
+                if (data && data.success && data.available) {
                     svcEl.textContent = 'Connected';
                     svcEl.style.color = '#00c853';
                 } else {
@@ -406,7 +412,7 @@
         if (!window.ApiClient) return;
 
         // Jobs
-        ApiClient.getJSON(ApiClient.getUrl('api/Upscaler/jobs')).then(function(data) {
+        ApiClient.getJSON(ApiClient.getUrl('Upscaler/jobs')).then(function(data) {
             if (data && data.jobs) {
                 var active = data.jobs.filter(function(j) { return j.status === 'Processing'; }).length;
                 var el = document.getElementById('activeJobs');
@@ -415,18 +421,18 @@
         }).catch(function() {});
 
         // Cache stats
-        ApiClient.getJSON(ApiClient.getUrl('api/Upscaler/cache/stats')).then(function(data) {
+        ApiClient.getJSON(ApiClient.getUrl('Upscaler/cache/stats')).then(function(data) {
             if (data) {
                 var el = document.getElementById('cacheSize');
                 if (el) {
-                    var mb = ((data.totalSize || 0) / 1024 / 1024).toFixed(1);
+                    var mb = ((data.TotalSize ?? data.totalSize ?? 0) / 1024 / 1024).toFixed(1);
                     el.textContent = mb + ' MB';
                 }
             }
         }).catch(function() {});
 
         // Fallback status (service + GPU)
-        ApiClient.getJSON(ApiClient.getUrl('api/Upscaler/fallback')).then(function(data) {
+        ApiClient.getJSON(ApiClient.getUrl('Upscaler/fallback')).then(function(data) {
             if (data) {
                 var svcEl = document.getElementById('serviceStatus');
                 if (svcEl) {
@@ -435,7 +441,7 @@
                 }
                 var gpuEl = document.getElementById('gpuActive');
                 if (gpuEl) {
-                    gpuEl.textContent = data.usingGpu ? 'Yes' : 'No';
+                    gpuEl.textContent = data.serviceAvailable ? gpuStatus(data) : 'Offline';
                     gpuEl.style.color = data.usingGpu ? '#00c853' : '#ffab00';
                 }
             }
@@ -451,21 +457,26 @@
 
         ApiClient.ajax({
             type: 'POST',
-            url: ApiClient.getUrl('api/Upscaler/benchmark'),
+            url: ApiClient.getUrl('Upscaler/benchmark'),
             contentType: 'application/json'
         }).then(function(data) {
             if (data && data.success) {
-                var hw = data.hardware || {};
-                var rec = data.recommendations || {};
-                var sys = data.system || {};
+                if (data.serviceAvailable === false) {
+                    if (consoleEl) appendConsoleLine(consoleEl, data.message || 'Service unavailable', '#ffab00');
+                    return;
+                }
+                var result = data.results || {};
+                var hw = result.hardware || {};
+                var rec = result.optimalSettings || {};
+                var sys = result.systemInfo || {};
                 if (consoleEl) {
                     appendConsoleLine(consoleEl, '');
                     appendConsoleLine(consoleEl, 'Benchmark Results:', '#00ff00');
-                    appendConsoleLine(consoleEl, '- Platform: ' + String(sys.platform || 'Unknown'), '#00ff00');
-                    appendConsoleLine(consoleEl, '- CPU Cores: ' + String(hw.cpuCores || '?'), '#00ff00');
-                    appendConsoleLine(consoleEl, '- GPU: ' + (hw.cudaAvailable ? 'NVIDIA CUDA' : hw.directMlAvailable ? 'DirectML' : 'CPU'), '#00ff00');
-                    appendConsoleLine(consoleEl, '- Recommended Model: ' + String(rec.recommendedModel || 'fsrcnn-x2'), '#00ff00');
-                    appendConsoleLine(consoleEl, '- Recommended Quality: ' + String(rec.recommendedQuality || 'medium'), '#00ff00');
+                    appendConsoleLine(consoleEl, '- Platform: ' + String(sys.Platform || sys.platform || 'Unknown'), '#00ff00');
+                    appendConsoleLine(consoleEl, '- CPU Cores: ' + String(hw.CpuCores || hw.cpuCores || sys.ProcessorCount || '?'), '#00ff00');
+                    appendConsoleLine(consoleEl, '- GPU: ' + gpuStatus(hw), '#00ff00');
+                    appendConsoleLine(consoleEl, '- Recommended Model: ' + String(rec.RecommendedModel || rec.recommendedModel || '-'), '#00ff00');
+                    appendConsoleLine(consoleEl, '- Recommended Quality: ' + String(rec.RecommendedQuality || rec.recommendedQuality || '-'), '#00ff00');
                 }
             } else {
                 if (consoleEl) appendConsoleLine(consoleEl, 'Benchmark returned no data', '#ff0000');
@@ -480,17 +491,17 @@
     function autoOptimize() {
         if (!window.ApiClient) { showToast('ApiClient not available'); return; }
         // Call recommendations endpoint, then apply optimal settings
-        ApiClient.getJSON(ApiClient.getUrl('api/Upscaler/hardware-benchmark')).then(function(data) {
-            if (data && data.success && data.recommendations) {
+        ApiClient.getJSON(ApiClient.getUrl('Upscaler/hardware-benchmark')).then(function(data) {
+            if (data && data.success && data.recommendations && (data.recommendations.RecommendedModel || data.recommendations.recommendedModel)) {
                 var rec = data.recommendations;
                 // Update plugin config with recommended settings
-                ApiClient.getPluginConfiguration('f87f700e-679d-43e6-9c7c-b3a410dc3f22').then(function(config) {
-                    config.Model = rec.recommendedModel || config.Model;
-                    config.QualityLevel = rec.recommendedQuality || config.QualityLevel;
-                    config.MaxConcurrentStreams = rec.maxConcurrentStreams || config.MaxConcurrentStreams;
-                    config.HardwareAcceleration = rec.hardwareAcceleration !== undefined ? rec.hardwareAcceleration : config.HardwareAcceleration;
-                    ApiClient.updatePluginConfiguration('f87f700e-679d-43e6-9c7c-b3a410dc3f22', config).then(function() {
-                        showToast('Settings auto-optimized: ' + String(rec.recommendedModel || 'default') + ' / ' + String(rec.recommendedQuality || 'medium'));
+                return ApiClient.getPluginConfiguration('f87f700e-679d-43e6-9c7c-b3a410dc3f22').then(function(config) {
+                    config.Model = rec.RecommendedModel || rec.recommendedModel || config.Model;
+                    config.QualityLevel = rec.RecommendedQuality || rec.recommendedQuality || config.QualityLevel;
+                    config.MaxConcurrentStreams = rec.MaxConcurrentStreams || rec.maxConcurrentStreams || config.MaxConcurrentStreams;
+                    config.HardwareAcceleration = rec.HardwareAcceleration ?? rec.hardwareAcceleration ?? config.HardwareAcceleration;
+                    return ApiClient.updatePluginConfiguration('f87f700e-679d-43e6-9c7c-b3a410dc3f22', config).then(function() {
+                        showToast('Settings auto-optimized: ' + String(rec.RecommendedModel || rec.recommendedModel || 'default') + ' / ' + String(rec.RecommendedQuality || rec.recommendedQuality || '-'));
                     });
                 });
             } else {
@@ -505,7 +516,7 @@
         if (!window.ApiClient) { showToast('ApiClient not available'); return; }
         ApiClient.ajax({
             type: 'POST',
-            url: ApiClient.getUrl('api/Upscaler/cache/clear'),
+            url: ApiClient.getUrl('Upscaler/cache/clear'),
             contentType: 'application/json'
         }).then(function() {
             showToast('Cache cleared successfully');

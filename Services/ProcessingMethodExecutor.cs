@@ -90,10 +90,7 @@ namespace JellyfinUpscalerPlugin.Services
                 var args = BuildFFmpegCommand(inputPath, outputPath, job.OptimizedOptions, job.HardwareProfile);
 
                 var result = await Cli.Wrap(_ffmpegPath)
-                    .WithArguments(a => {
-                        foreach (var part in args.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-                            a.Add(part);
-                    })
+                    .WithArguments(args)
                     .WithValidation(CommandResultValidation.None)
                     .ExecuteAsync(cancellationToken);
 
@@ -634,27 +631,8 @@ namespace JellyfinUpscalerPlugin.Services
 
             Process? decoderProcess = null;
             Process? encoderProcess = null;
-            var tempAudioPath = Path.Combine(Path.GetTempPath(), $"rtai_audio_{Guid.NewGuid()}.mka");
-
             try
             {
-                var hasAudio = false;
-                try
-                {
-                    var audioResult = await Cli.Wrap(_ffmpegPath)
-                        .WithArguments(args => args
-                            .Add("-i").Add(inputPath)
-                            .Add("-vn").Add("-acodec").Add("copy")
-                            .Add("-y").Add(tempAudioPath))
-                        .WithValidation(CommandResultValidation.None)
-                        .ExecuteAsync(cancellationToken);
-                    hasAudio = audioResult.ExitCode == 0 && File.Exists(tempAudioPath) && new FileInfo(tempAudioPath).Length > 0;
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    _logger.LogWarning(ex, "Failed to extract audio for RealTimeAI, continuing without");
-                }
-
                 decoderProcess = new Process
                 {
                     StartInfo = new ProcessStartInfo
@@ -710,13 +688,10 @@ namespace JellyfinUpscalerPlugin.Services
                 encoderProcess.StartInfo.ArgumentList.Add(fpsStr);
                 encoderProcess.StartInfo.ArgumentList.Add("-i");
                 encoderProcess.StartInfo.ArgumentList.Add("-");
-                if (hasAudio && File.Exists(tempAudioPath))
-                {
-                    encoderProcess.StartInfo.ArgumentList.Add("-i");
-                    encoderProcess.StartInfo.ArgumentList.Add(tempAudioPath);
-                    encoderProcess.StartInfo.ArgumentList.Add("-c:a");
-                    encoderProcess.StartInfo.ArgumentList.Add("copy");
-                }
+                encoderProcess.StartInfo.ArgumentList.Add("-i");
+                encoderProcess.StartInfo.ArgumentList.Add(inputPath);
+                foreach (var part in VideoFrameProcessor.StreamMapping(outputPath, 1))
+                    encoderProcess.StartInfo.ArgumentList.Add(part);
                 encoderProcess.StartInfo.ArgumentList.Add("-c:v");
                 encoderProcess.StartInfo.ArgumentList.Add(outputCodec);
                 encoderProcess.StartInfo.ArgumentList.Add("-pix_fmt");
@@ -877,9 +852,6 @@ namespace JellyfinUpscalerPlugin.Services
                 var totalElapsed = DateTime.UtcNow - processingStartTime;
                 var avgFps = totalElapsed.TotalSeconds > 0 ? framesProcessed / totalElapsed.TotalSeconds : 0;
 
-                try { if (File.Exists(tempAudioPath)) File.Delete(tempAudioPath); }
-                catch (Exception ex) { _logger.LogDebug(ex, "Failed to cleanup temp audio"); }
-
                 var success = decoderProcess.ExitCode == 0 && encoderProcess.ExitCode == 0 && framesProcessed > 0;
 
                 _logger.LogInformation(
@@ -913,15 +885,13 @@ namespace JellyfinUpscalerPlugin.Services
                 try { encoderProcess?.Kill(true); } catch (Exception ex) { _logger.LogDebug(ex, "Failed to kill encoder process"); }
                 decoderProcess?.Dispose();
                 encoderProcess?.Dispose();
-                // Clean up temp audio file to prevent leaks on cancellation/failure
-                try { if (File.Exists(tempAudioPath)) File.Delete(tempAudioPath); } catch (Exception ex) { _logger.LogDebug(ex, "Failed to delete temp audio file"); }
             }
         }
 
         /// <summary>
         /// Build FFmpeg command for processing
         /// </summary>
-        public string BuildFFmpegCommand(
+        internal List<string> BuildFFmpegCommand(
             string inputPath,
             string outputPath,
             VideoProcessingOptions options,
@@ -933,23 +903,23 @@ namespace JellyfinUpscalerPlugin.Services
             // Hardware acceleration
             if (options.HardwareAcceleration == "cuda" && hardwareProfile.SupportsCUDA)
             {
-                args.Add("-hwaccel cuda");
-                args.Add("-hwaccel_output_format cuda");
+                args.AddRange(new[] { "-hwaccel", "cuda" });
+                args.AddRange(new[] { "-hwaccel_output_format", "cuda" });
             }
             else if (options.HardwareAcceleration == "vaapi" && hardwareProfile.AvailableHwAccels.Contains("vaapi"))
             {
-                args.Add("-hwaccel vaapi");
-                args.Add("-hwaccel_output_format vaapi");
-                args.Add("-vaapi_device /dev/dri/renderD128");
+                args.AddRange(new[] { "-hwaccel", "vaapi" });
+                args.AddRange(new[] { "-hwaccel_output_format", "vaapi" });
+                args.AddRange(new[] { "-vaapi_device", "/dev/dri/renderD128" });
             }
             else if (options.HardwareAcceleration == "qsv" && hardwareProfile.AvailableHwAccels.Contains("qsv"))
             {
-                args.Add("-hwaccel qsv");
-                args.Add("-hwaccel_output_format qsv");
+                args.AddRange(new[] { "-hwaccel", "qsv" });
+                args.AddRange(new[] { "-hwaccel_output_format", "qsv" });
             }
 
-            // Input
-            args.Add($"-i \"{inputPath}\"");
+            args.Add("-i");
+            args.Add(inputPath);
 
             // Video filters
             var filters = new List<string>();
@@ -976,19 +946,8 @@ namespace JellyfinUpscalerPlugin.Services
                 }
                 else if (options.HardwareAcceleration == "vaapi")
                 {
-                    if (useAdvancedUpscaling)
-                    {
-                        _logger.LogInformation("Using VAAPI scaling and sharpening");
-                        filters.Add($"hwupload");
-                        filters.Add($"scale_vaapi=w={options.ScaleFactor}*iw:h={options.ScaleFactor}*ih");
-                        filters.Add($"sharpen_vaapi");
-                        filters.Add($"hwdownload");
-                        filters.Add($"format=nv12");
-                    }
-                    else
-                    {
-                        filters.Add($"scale_vaapi={options.ScaleFactor}*iw:{options.ScaleFactor}*ih");
-                    }
+                    // Decode and encode both use VAAPI surfaces. Keep them on the device.
+                    filters.Add($"scale_vaapi=w={options.ScaleFactor}*iw:h={options.ScaleFactor}*ih");
                 }
                 else if (options.HardwareAcceleration == "qsv")
                 {
@@ -1018,7 +977,9 @@ namespace JellyfinUpscalerPlugin.Services
             {
                 if (options.HardwareAcceleration == "vaapi")
                 {
-                    filters.Add("sharpen_vaapi");
+                    _logger.LogInformation(options.ScaleFactor > 1
+                        ? "Using VAAPI scaling and sharpening" : "Using VAAPI sharpening");
+                    filters.Add("sharpness_vaapi");
                 }
                 else if (options.HardwareAcceleration != "cuda")
                 {
@@ -1053,21 +1014,22 @@ namespace JellyfinUpscalerPlugin.Services
 
             if (filters.Count > 0)
             {
-                args.Add($"-vf \"{string.Join(",", filters)}\"");
+                args.Add("-vf");
+                args.Add(string.Join(",", filters));
             }
 
             // Output encoding
             if (options.HardwareAcceleration == "cuda")
             {
-                args.Add("-c:v h264_nvenc -preset p4 -tune hq -b:v 5M");
+                args.AddRange(new[] { "-c:v", "h264_nvenc", "-preset", "p4", "-tune", "hq", "-b:v", "5M" });
             }
             else if (options.HardwareAcceleration == "vaapi")
             {
-                args.Add("-c:v h264_vaapi -qp 20");
+                args.AddRange(new[] { "-c:v", "h264_vaapi", "-qp", "20" });
             }
             else if (options.HardwareAcceleration == "qsv")
             {
-                args.Add("-c:v h264_qsv -preset slow -b:v 5M");
+                args.AddRange(new[] { "-c:v", "h264_qsv", "-preset", "slow", "-b:v", "5M" });
             }
             else
             {
@@ -1079,19 +1041,13 @@ namespace JellyfinUpscalerPlugin.Services
                     _logger.LogWarning("Invalid output codec '{Codec}', falling back to libx264", outputCodec);
                     outputCodec = "libx264";
                 }
-                args.Add(BuildEncoderArgs(outputCodec));
+                args.AddRange(BuildEncoderArgs(outputCodec).Split(' '));
             }
 
-            // Audio
-            args.Add("-c:a copy");
-
-            // Output
-            args.Add($"-y \"{outputPath}\"");
-
-            var fullCommand = string.Join(" ", args);
-            _logger.LogDebug("Generated FFmpeg Command: ffmpeg {Command}", fullCommand);
-
-            return fullCommand;
+            args.AddRange(VideoFrameProcessor.StreamMapping(outputPath, 0));
+            args.Add("-y");
+            args.Add(outputPath);
+            return args;
         }
 
         // Per-codec sane defaults. Picked to roughly match each encoder's

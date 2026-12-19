@@ -22,6 +22,21 @@ internal static class HdrFrameContract
         transfer.Equals("unknown", StringComparison.OrdinalIgnoreCase) ||
         transfer.Equals("unspecified", StringComparison.OrdinalIgnoreCase);
 
+    internal static bool NeedsColorProbe(VideoInfo info) =>
+        IsUntagged(info.ColorTransfer) || IsUntagged(info.ColorPrimaries);
+
+    internal static void FillMissingColor(JsonElement frames, VideoInfo info)
+    {
+        foreach (var frame in frames.EnumerateArray())
+        {
+            if (IsUntagged(info.ColorTransfer) && frame.TryGetProperty("color_transfer", out var transfer))
+                info.ColorTransfer = transfer.GetString() ?? "";
+            if (IsUntagged(info.ColorPrimaries) && frame.TryGetProperty("color_primaries", out var primaries))
+                info.ColorPrimaries = primaries.GetString() ?? "";
+            if (!NeedsColorProbe(info)) break;
+        }
+    }
+
     private static bool IsSdrTransfer(string transfer) =>
         Array.Exists(SdrTransfers, t => t.Equals(transfer, StringComparison.OrdinalIgnoreCase));
 
@@ -33,6 +48,7 @@ internal static class HdrFrameContract
     /// encodes (common for anime) with "HDR requires PQ/ST.2084".
     /// </summary>
     public static bool IsHdr(VideoInfo info) => info.IsHDR || info.HasDynamicHDR ||
+        (IsUntagged(info.ColorTransfer) && (info.MasteringDisplayMetadata != null || info.ContentLightMetadata != null)) ||
         (!IsUntagged(info.ColorTransfer) && !IsSdrTransfer(info.ColorTransfer)) ||
         (info.ColorPrimaries.Equals("bt2020", StringComparison.OrdinalIgnoreCase) && !IsSdrTransfer(info.ColorTransfer));
 
@@ -119,7 +135,7 @@ internal static class HdrFrameContract
         }
     }
 
-    public static string X265Parameters(VideoInfo info) => "hdr10=1:repeat-headers=1" +
+    public static string X265Parameters(VideoInfo info) => "hdr10=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc" +
         (info.MasteringDisplayMetadata == null ? "" : ":master-display=" + info.MasteringDisplayMetadata) +
         (info.ContentLightMetadata == null ? "" : ":max-cll=" + info.ContentLightMetadata);
 }

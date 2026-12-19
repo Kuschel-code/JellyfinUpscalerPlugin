@@ -51,3 +51,25 @@ test('older searches and failures cannot replace the newest library page', async
     assert.match(nodes['#preupscaled-tbody'].innerHTML, /Unknown resolution/);
     assert.doesNotMatch(nodes['#preupscaled-tbody'].innerHTML, /enqueue-video/);
 });
+
+test('sidebar reads the Jellyfin 12 benchmark payload and distinguishes service availability', async () => {
+    const source = fs.readFileSync(require.resolve('../Configuration/sidebar-upscaler.js'), 'utf8');
+    const nodes = {};
+    const document = { getElementById: id => id === 'suggestedFilterRow' ? null : nodes[id] ??= { style: {} } };
+    const responses = {
+        'Upscaler/hardware-benchmark': { success: true, hardware: { CpuCores: 4, UsingGpu: true,
+            AvailableProviders: ['ROCMExecutionProvider'] }, system: { Platform: 'Linux' },
+            recommendations: { RecommendedModel: 'actual-model', Reason: 'test' } },
+        'Upscaler/service-health': { success: true, available: false }
+    };
+    const ApiClient = { getUrl: url => url, getJSON: async url => responses[url] };
+    const context = vm.createContext({ window: { ApiClient }, ApiClient, document, console });
+    vm.runInContext(source.slice(source.indexOf('function gpuStatus('), source.indexOf('function startLiveMonitoring(')), context);
+    context.loadSystemInfo();
+    await tick();
+    assert.equal(nodes.gpuInfo.textContent, 'GPU active');
+    assert.equal(nodes.providersInfo.textContent, 'ROCMExecutionProvider');
+    assert.equal(nodes.cpuInfo.textContent, '4 Cores');
+    assert.equal(nodes.recommendedModel.textContent, 'actual-model');
+    assert.equal(nodes.serviceInfo.textContent, 'Unavailable');
+});

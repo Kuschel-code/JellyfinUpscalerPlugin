@@ -39,7 +39,7 @@ namespace JellyfinUpscalerPlugin.Services
 
         public Task StartAsync(CancellationToken cancellationToken)
         {
-            _logger.LogInformation("AI Upscaler Hardware Benchmark Service v1.5.5.4 (Docker) starting...");
+            _logger.LogInformation("AI Upscaler Hardware Benchmark Service v{Version} (Docker) starting...", Plugin.BuildVersion);
             
             if (Config.EnableAutoBenchmarking)
             {
@@ -117,9 +117,9 @@ namespace JellyfinUpscalerPlugin.Services
                         CpuCores = Environment.ProcessorCount,
                         AvailableProviders = new List<string>(status.AvailableProviders),
                         CudaAvailable = HasProvider(status.AvailableProviders, "CUDA", "Tensorrt"),
-                        DirectMlAvailable = HasProvider(status.AvailableProviders, "DirectML"),
+                        DirectMlAvailable = HasProvider(status.AvailableProviders, "DirectML", "DmlExecutionProvider"),
                         SupportsCUDA = HasProvider(status.AvailableProviders, "CUDA", "Tensorrt"),
-                        SupportsDirectML = HasProvider(status.AvailableProviders, "DirectML"),
+                        SupportsDirectML = HasProvider(status.AvailableProviders, "DirectML", "DmlExecutionProvider"),
                         DetectionTime = DateTime.UtcNow,
                         // v1.6.1.20 - route status.CurrentModel through EnsureModelAvailable.
                         // Was bypassed in v1.6.1.19 - if the Docker service reports a self-host
@@ -132,8 +132,8 @@ namespace JellyfinUpscalerPlugin.Services
                     
                     results.GPUInfo = new GPUInfo
                     {
-                        Vendor = results.Hardware.CudaAvailable ? "NVIDIA" : 
-                                 results.Hardware.DirectMlAvailable ? "AMD/Intel" : "CPU",
+                        Vendor = !status.UsingGpu ? "CPU" : results.Hardware.CudaAvailable ? "NVIDIA" :
+                                 HasProvider(status.AvailableProviders, "ROCM") ? "AMD" : "GPU",
                         Name = status.UsingGpu ? "GPU Enabled" : "CPU Mode"
                     };
                     
@@ -211,7 +211,8 @@ namespace JellyfinUpscalerPlugin.Services
                 Platform = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "Windows" :
                           RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ? "Linux" :
                           RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? "macOS" : "Unknown",
-                IsContainer = Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true",
+                IsContainer = Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") is "true" or "1"
+                    || System.IO.File.Exists("/.dockerenv") || System.IO.File.Exists("/run/.containerenv"),
                 IsARM = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ||
                        RuntimeInformation.ProcessArchitecture == Architecture.Arm
             };
@@ -254,19 +255,19 @@ namespace JellyfinUpscalerPlugin.Services
         {
             var settings = new OptimalSettings
             {
-                HardwareAcceleration = hw.CudaAvailable || hw.DirectMlAvailable,
+                HardwareAcceleration = hw.UsingGpu == true,
                 EnableAutoFallback = true
             };
 
-            if (hw.CudaAvailable)
+            if (settings.HardwareAcceleration && hw.CudaAvailable)
             {
                 settings.RecommendedModel = EnsureModelAvailable("realesrgan-x4");
                 settings.RecommendedQuality = "high";
                 settings.Reason = $"NVIDIA CUDA detected ({hw.CpuCores} CPU cores) - Real-ESRGAN 4x at high quality is within budget.";
-                settings.MaxConcurrentStreams = Math.Min(4, hw.CpuCores / 2);
+                settings.MaxConcurrentStreams = Math.Clamp(hw.CpuCores / 2, 1, 4);
                 settings.FallbackModel = EnsureModelAvailable("fsrcnn-x2");
             }
-            else if (hw.DirectMlAvailable)
+            else if (settings.HardwareAcceleration && hw.DirectMlAvailable)
             {
                 settings.RecommendedModel = EnsureModelAvailable("realesrgan-x4");
                 settings.RecommendedQuality = "medium";
@@ -274,19 +275,27 @@ namespace JellyfinUpscalerPlugin.Services
                 settings.MaxConcurrentStreams = 2;
                 settings.FallbackModel = EnsureModelAvailable("fsrcnn-x2");
             }
+            else if (settings.HardwareAcceleration)
+            {
+                settings.RecommendedModel = ModelAvailability.PickAvailable(hw.RecommendedModel, "fsrcnn-x2");
+                settings.RecommendedQuality = "medium";
+                settings.Reason = "The AI service reports an active GPU. Keep the loaded model and start with one stream.";
+                settings.MaxConcurrentStreams = 1;
+                settings.FallbackModel = EnsureModelAvailable("fsrcnn-x2");
+            }
             else
             {
                 settings.RecommendedModel = EnsureModelAvailable("fsrcnn-x2");
                 settings.RecommendedQuality = "low";
-                settings.Reason = $"No GPU acceleration available ({hw.CpuCores} CPU cores) - FSRCNN 2x is the only model that stays usable on CPU.";
+                settings.Reason = $"GPU not active ({hw.CpuCores} CPU cores). Start with FSRCNN 2x for a light CPU workload.";
                 settings.MaxConcurrentStreams = 1;
                 settings.FallbackModel = EnsureModelAvailable("fsrcnn-x2");
             }
 
             // Resolution recommendation based on hardware
-            if (hw.CudaAvailable)
+            if (settings.HardwareAcceleration && hw.CudaAvailable)
                 settings.RecommendedMaxResolution = "4K (3840x2160)";
-            else if (hw.DirectMlAvailable)
+            else if (settings.HardwareAcceleration && hw.DirectMlAvailable)
                 settings.RecommendedMaxResolution = "1440p (2560x1440)";
             else
                 settings.RecommendedMaxResolution = "1080p (1920x1080)";

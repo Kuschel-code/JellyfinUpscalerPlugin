@@ -1,8 +1,8 @@
-# Jellyfin AI Upscaler Plugin v1.8.3.38-alpha.1 — Jellyfin 12
+# Jellyfin AI Upscaler Plugin v1.8.3.39-alpha.2 — Jellyfin 12
 
 [![Built with Claude Opus 5.5](https://img.shields.io/badge/Built%20with-Claude%20Opus%205.5-D97757?logo=anthropic&logoColor=white&style=for-the-badge)](https://www.anthropic.com/claude)
 
-> **Built with Claude Opus 5.5** — this plugin is developed with [Anthropic's Claude models](https://www.anthropic.com/claude): **Opus 5.5 since v1.8.3.33** (including the review of v1.8.3.31–v1.8.3.32 before it), Opus 5 for v1.8.3.13–v1.8.3.30, Fable 5 for v1.8.3.5–v1.8.3.12 and Opus 4.8 before that. v1.8.3.31 and v1.8.3.32 were prepared with OpenAI Codex. Code, Dockerfiles, CI workflows and documentation are written in a pair-programming style with the model; the maintainer ([Kuschel-code](https://github.com/Kuschel-code)) reviews, tests and publishes every change. Commits made with Claude carry a `Co-Authored-By: Claude` trailer as disclosure.
+> **Built with Claude Opus 5.5** — this plugin is developed with [Anthropic's Claude models](https://www.anthropic.com/claude): **Opus 5.5 for v1.8.3.33–v1.8.3.37** (including the review of v1.8.3.31–v1.8.3.32 before it), Opus 5 for v1.8.3.13–v1.8.3.30, Fable 5 for v1.8.3.5–v1.8.3.12 and Opus 4.8 before that. v1.8.3.31, v1.8.3.32 and the two v1.8.3.38/39 alpha builds were prepared with OpenAI Codex. Code, Dockerfiles, CI workflows and documentation are written in a pair-programming style with the model; the maintainer ([Kuschel-code](https://github.com/Kuschel-code)) reviews, tests and publishes every change. Commits made with Claude carry a `Co-Authored-By: Claude` trailer as disclosure.
 
 ---
 
@@ -14,13 +14,15 @@
 
 AI-powered video upscaling for Jellyfin. Upscale SD content to HD/4K using neural networks, with AI inference in a Docker service and video decoding/encoding on the Jellyfin host.
 
-## Alpha 1 · manual installation only
+## Alpha 2 · manual installation only
 
-[Download v1.8.3.38-alpha.1 and checksum](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.38-alpha.1) · [Installation, rollback and test checklist](CHANGELOG-alpha.md) · [Stable v1.8.3.37](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.37)
+[Download v1.8.3.39-alpha.2 and checksum](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.39-alpha.2) · [Installation, rollback and test checklist](CHANGELOG-alpha.md) · [Stable v1.8.3.37](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.37)
 
-Use a Jellyfin 12 test server with .NET 10. The System tab now shows the GPU mode reported by the AI service. The Pre-upscaled tab separates unknown resolutions from HD and keeps the newest search results when requests finish out of order. Refreshing after a library change returns a valid page.
+Use a **Jellyfin 12 test server with .NET 10**. Jellyfin shows **1.8.3.39**. Back up your settings and move any existing plugin folder outside the plugins directory before installing. To roll back, stop Jellyfin, remove the alpha folder, restore your backup and restart. The catalog below installs the stable version.
 
-Jellyfin displays the internal version as **1.8.3.38**. Back up your settings and move the stable plugin folder out of the plugins directory before installing. To roll back, stop Jellyfin, remove the alpha folder, restore your backup and restart. The catalog below installs the stable version. No new Docker image accompanies this alpha. GPU, playback and HDR testing on target hardware is still pending.
+Alpha 2 preserves multiple audio tracks and subtitles in MKV test clips, fixes incorrect frame rates, checks PQ metadata on decoded frames and corrects Intel VA-API sharpening. The sidebar and quick menu now use Jellyfin's plugin routes. Alpha 1's GPU status and library search fixes are included.
+
+For optional models, open **Models → Tested in Alpha 2 (ONNX)**, select a [model](#ai-models) and choose **Import**. The plugin checks the download against a pinned SHA-256. Keep your existing AI service with uploads enabled. The ZIP contains no weights or Docker image. The service-side OpenCV and GPU access changes are available in the alpha branch source only.
 
 **Fixed in v1.8.3.37:**
 - Real-time upscaling never started for users who are not administrators: the player read its settings through Jellyfin's admin-only plugin configuration (HTTP 403). It now reads `GET /Upscaler/config`, which carries only the player's settings and never the AI service URL, its token or the webhooks. Changing settings from the player menu still needs an administrator.
@@ -58,7 +60,7 @@ Download sizes range from **0.27 GB** (`docker7-cpu`) to about **7.5 GB** (`dock
 
 **Report bugs:** [GitHub Issues](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/issues)
 
-**Contents:** [Architecture](#architecture) · [How It Works](#how-it-works) · [Installation](#installation) · [Features](#features) · [AI Models](#ai-models-76-curated--660-importable) · [Configuration](#configuration) · [Docker Tags](#docker-image-tags) · [Changelog](#changelog) · [Troubleshooting](#troubleshooting) · [Support](#support)
+**Contents:** [Architecture](#architecture) · [How It Works](#how-it-works) · [Installation](#installation) · [Features](#features) · [AI Models](#ai-models) · [Configuration](#configuration) · [Docker Tags](#docker-image-tags) · [Changelog](#changelog) · [Troubleshooting](#troubleshooting) · [Support](#support)
 
 ---
 
@@ -72,7 +74,7 @@ Jellyfin's plugin system tries to load ALL `.dll` files as .NET assemblies. Nati
 ┌──────────────────────────────────────────┐
 │  Jellyfin Server                         │
 │  ┌────────────────────────────────────┐  │
-│  │  AI Upscaler Plugin v1.8.3.38   │  │
+│  │  AI Upscaler Plugin v1.8.3.39   │  │
 │  │  ~1.6 MB — No native DLLs         │  │
 │  │  Sends frames via HTTP             │  │
 │  └──────────────┬─────────────────────┘  │
@@ -181,7 +183,7 @@ curl -X POST "$BASE/detect-mask?classes=animals&mode=box&pad=12" \
 
 ### Player Integration
 The in-player button lets you:
-- Select from **76 curated models** (+ hundreds importable from OpenModelDB) across 12 categories (Real-ESRGAN, SPAN, SwinIR, DAT2, EDVR-M, RealBasicVSR, AnimeSR, APISR, EDSR, LapSRN, FSRCNN, ESPCN, ncnn-Vulkan)
+- Select from **76 enhancement models** (+ hundreds importable from OpenModelDB) across 12 categories (Real-ESRGAN, SPAN, SwinIR, DAT2, EDVR-M, RealBasicVSR, AnimeSR, APISR, EDSR, LapSRN, FSRCNN, ESPCN, ncnn-Vulkan)
 - Choose scale factor (2x, 3x, 4x, 8x)
 - Toggle real-time upscaling and switch modes
 - Quick access via keyboard shortcuts (Alt+U, Alt+M)
@@ -297,7 +299,7 @@ To batch-upscale your low-resolution content:
 ## Features
 
 - **76 Curated AI Models**: Real-ESRGAN, SPAN, SwinIR, DAT2, EDVR-M, RealBasicVSR, AnimeSR, APISR, EDSR, FSRCNN, ESPCN, LapSRN (2x–8x)
-- **OpenModelDB Importer (v1.8.3.8+)**: one-click import of 660+ community models from the config page or the `:5000` dashboard — sha256-pinned, ZIP-aware; the opt-in `docker7-converter` image converts `.pth` models to ONNX with output verification; installs land in the ★ Favorites card
+- **OpenModelDB Importer (v1.8.3.8+)**: browse 672 community listings from the config page or the `:5000` dashboard — sha256-pinned, ZIP-aware; the opt-in `docker7-converter` image converts `.pth` models to ONNX with output verification; installs land in the ★ Favorites card
 - **Multi-Frame VSR**: 5-frame sliding window for temporal consistency (EDVR-M, RealBasicVSR, AnimeSR v2)
 - **Auto-Model Selection**: Picks best model per video based on genre (anime/live-action), resolution, and mode
 - **Real-Time Upscaling**: Honest tiers — WebGL (sharpen) · Anime4K (anime shader) · WebGPU AI (client GPU) · Server AI · Batch (best) — with auto-fallback
@@ -323,7 +325,21 @@ To batch-upscale your low-resolution content:
 
 ---
 
-## AI Models (76 curated + 660+ importable)
+## AI Models
+
+The following optional ONNX imports ran on the CPU service in Alpha 2. The two StarSample FP32 variants are new choices. LiveAction is an existing community entry with a pinned download. None changes your default model.
+
+| Model and source | Use | License |
+|---|---|---|
+| [StarSample V2 Lite FP32](https://github.com/Derpiesaurus/models/releases/tag/v2.0_Lite) | 2× cartoons and animation | CC0-1.0 per author release |
+| [StarSample V2 Lite NS FP32](https://github.com/Derpiesaurus/models/releases/tag/v2.0_Lite_NS) | 1× restoration at original size | CC0-1.0 per author release |
+| [LiveAction V1 SPAN](https://openmodeldb.info/models/2x-LiveActionV1-SPAN) | 2× live-action footage | CC BY-NC-SA 4.0, noncommercial |
+
+Derpiesaurus lists CC0 on the linked releases. OpenModelDB has different license metadata for StarSample. Check the author's terms for the exact file before commercial use. Compare a short clip with your current model before processing a library.
+
+### Service catalog
+
+The service registers 76 enhancement models and one object detector. Examples follow.
 
 | Category | Models | Scale | Speed | Best For |
 |----------|--------|-------|-------|----------|
@@ -339,7 +355,7 @@ To batch-upscale your low-resolution content:
 | **OpenCV Classic** | edsr-x2/x3/x4, lapsrn-x2/x4/x8, fsrcnn-x2/x3/x4, espcn-x2/x3/x4 | 2-8x | Fast-Medium | CPU-only, lightweight |
 | **Vulkan/ncnn** | realesrgan-x4-vulkan, realesrgan-anime-x4-vulkan, span-x4-vulkan | 4x | Fast | AMD pre-RDNA2, Intel iGPU |
 
-Beyond the curated catalog, the [Importable models](https://kuschel-code.github.io/JellyfinUpscalerPlugin/models-import.html) page lists 660+ OpenModelDB community models — import them one-click from the plugin config page or the `:5000` dashboard (`.pth` models convert automatically with the `docker7-converter` image).
+The [community catalog](site/models-import.json) lists 62 ONNX entries and 610 conversion candidates. PyTorch files require the optional `docker7-converter` image. Conversion depends on the model architecture.
 
 ---
 
@@ -409,7 +425,7 @@ The full version history lives on the website and the release pages — this REA
 - **[Changelog (website)](https://kuschel-code.github.io/JellyfinUpscalerPlugin/changelog.html)** — every release in detail
 - **[GitHub Releases](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases)** — release notes and downloadable ZIPs
 
-**Current preview:** [v1.8.3.38-alpha.1](CHANGELOG-alpha.md). **Stable:** [v1.8.3.37](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.37).
+**Current preview:** [v1.8.3.39-alpha.2](CHANGELOG-alpha.md). **Stable:** [v1.8.3.37](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.37).
 
 ---
 

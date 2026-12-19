@@ -272,7 +272,7 @@
             <!-- Header -->
             <div class="upscaler-header">
                 <h1><span class="material-icons upscaler-logo" aria-hidden="true">auto_awesome</span>AI Upscaler Plugin <span id="service-badge" class="status-pill status-pill--checking">Checking...</span></h1>
-                <div class="upscaler-header-meta">v1.8.3.38-alpha.1 &middot; AI Upscaling + Filters + Face Restore</div>
+                <div class="upscaler-header-meta">v1.8.3.39-alpha.2 &middot; AI Upscaling + Filters + Face Restore</div>
             </div>
 
             <!-- Tab bar: plain buttons, so keyboards and TV remotes can reach every tab -->
@@ -2016,10 +2016,11 @@
                 if (!q) return true;
                 return (m.name + ' ' + m.id + ' ' + (m.architecture || '') + ' ' + (m.license || '') + ' ' + m.scale + 'x').toLowerCase().indexOf(q) !== -1;
             }
+            var featured = _importList.filter(function(m) { return m.kind === 'featured' && matches(m); });
             var ready = _importList.filter(function(m) { return m.kind === 'direct' && m.eligible && matches(m); });
             var convertible = _importList.filter(function(m) { return m.kind === 'convert' && m.eligible && matches(m); });
             var manual = _importList.filter(function(m) { return !m.eligible && matches(m); });
-            var total = ready.length + (_importConverterAvailable ? convertible.length : 0);
+            var total = featured.length + ready.length + (_importConverterAvailable ? convertible.length : 0);
             var opt0 = document.createElement('option');
             opt0.value = '';
             opt0.textContent = total + ' installable model' + (total === 1 ? '' : 's') + (q ? ' match' : '') + ' - pick one…';
@@ -2037,6 +2038,7 @@
                 });
                 select.appendChild(g);
             }
+            group('Tested in Alpha 2 (ONNX)', featured, false, _importOptionLabel);
             group('Ready to use (ONNX)', ready, false, _importOptionLabel);
             if (convertible.length) {
                 group(_importConverterAvailable ? 'Convertible (.pth → ONNX)' : 'Convertible - needs the docker7-converter image',
@@ -2048,19 +2050,28 @@
         }
         var _importConverterAvailable = false;
         function loadImportableModels(page) {
-            ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Upscaler/models/importable'), dataType: 'json' }).then(function(data) {
-                _importCatalogCache = {};
-                _importConverterAvailable = !!(data && data.converter_available);
-                var direct = (data && data.direct) || [];
-                var convertible = (data && data.convertible) || [];
-                _importList = direct.concat(convertible).sort(function(a, b) { return (a.name || '').localeCompare(b.name || ''); });
+            var featured = [], catalog = [];
+            function render() {
+                var ids = new Set(featured.map(function(m) { return m.id; }));
+                _importList = featured.concat(catalog.filter(function(m) { return !ids.has(m.id); }));
+                _importCatalogCache = Object.create(null);
                 _importList.forEach(function(m) { _importCatalogCache[m.id] = m; });
                 var search = page.querySelector('#ImportModelSearch');
-                renderImportOptions(page, search ? search.value : '');
-            }).catch(function() {
                 var select = page.querySelector('#ImportModelSelect');
-                if (select && select.firstChild) select.firstChild.textContent = 'Catalog unavailable - see the website';
-            });
+                var selected = select && select.value;
+                renderImportOptions(page, search ? search.value : '');
+                if (selected && _importCatalogCache[selected]) select.value = selected;
+            }
+            // The plugin pins its picks independently of the remote catalog.
+            ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Upscaler/models/featured'), dataType: 'json' }).then(function(data) {
+                featured = data;
+                render();
+            }).catch(function() { render(); });
+            ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Upscaler/models/importable'), dataType: 'json' }).then(function(data) {
+                _importConverterAvailable = !!data.converter_available;
+                catalog = (data.direct || []).concat(data.convertible || []).sort(function(a, b) { return (a.name || '').localeCompare(b.name || ''); });
+                render();
+            }).catch(function() { render(); });
         }
         function attachImportEvents(page) {
             var select = page.querySelector('#ImportModelSelect');
@@ -2182,6 +2193,7 @@
                         else finishErr((r.j && (r.j.error || r.j.detail || r.j.message)) || 'unknown error');
                     }).catch(function(err) { finishErr(err && err.message || err); });
                 }
+                if (m.kind === 'featured') return runSync();
                 // v1.8.3.11 - async-first: background job with honest phase reporting;
                 // falls back to the synchronous path when the service is older.
                 var PHASES = { queued: 'Queued\u2026', downloading: 'Downloading', extracting: 'Extracting the pinned .onnx from the zip\u2026', converting: 'Converting to ONNX (the slow part on CPU)\u2026', validating: 'Validating + registering\u2026' };
@@ -2656,7 +2668,7 @@
 
                 var libHidden = page.querySelector('#EnabledLibraryIds');
                 if (libHidden) config.EnabledLibraryIds = libHidden.value || '';
-                config.PluginVersion = '1.8.3.38';
+                config.PluginVersion = '1.8.3.39';
 
                 ApiClient.updatePluginConfiguration(pluginId, config).then(function() {
                     showToast('Settings saved!');
@@ -3334,7 +3346,7 @@
                     }
                     result.innerHTML = '<div style="color:var(--warning);">Running benchmark...</div>';
                     ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('Upscaler/benchmark'), dataType: 'json' }).then(function(data) {
-                        if (data.success && data.results) {
+                        if (data.success && data.results && data.serviceAvailable !== false) {
                             var r = data.results;
                             var html = '<div class="info-row"><span class="label">Duration</span><span class="value">' + (r.duration || 0).toFixed(1) + 's</span></div>';
                             if (r.optimalSettings) {

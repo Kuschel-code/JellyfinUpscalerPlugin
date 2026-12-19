@@ -323,7 +323,7 @@ namespace JellyfinUpscalerPlugin.Services
                     ["item"] = itemName,
                     ["success"] = success,
                     ["timestamp"] = DateTime.UtcNow.ToString("o"),
-                    ["plugin_version"] = Config.PluginVersion
+                    ["plugin_version"] = Plugin.BuildVersion
                 };
                 if (error != null) payload["error"] = error;
 
@@ -787,12 +787,14 @@ namespace JellyfinUpscalerPlugin.Services
 
                 if (status != null)
                 {
-                    profile.CudaAvailable = status.AvailableProviders.Any(p =>
+                    profile.UsingGpu = status.UsingGpu;
+                    profile.CudaAvailable = status.UsingGpu && status.AvailableProviders.Any(p =>
                         p.Contains("CUDA", StringComparison.OrdinalIgnoreCase) ||
                         p.Contains("TensorRT", StringComparison.OrdinalIgnoreCase));
 
-                    profile.DirectMlAvailable = status.AvailableProviders.Any(p =>
-                        p.Contains("DirectML", StringComparison.OrdinalIgnoreCase));
+                    profile.DirectMlAvailable = status.UsingGpu && status.AvailableProviders.Any(p =>
+                        p.Contains("DirectML", StringComparison.OrdinalIgnoreCase) ||
+                        p.Contains("DmlExecutionProvider", StringComparison.OrdinalIgnoreCase));
 
                     profile.SupportsCUDA = profile.CudaAvailable;
                     profile.SupportsDirectML = profile.DirectMlAvailable;

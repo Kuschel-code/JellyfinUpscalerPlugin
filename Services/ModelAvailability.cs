@@ -24,6 +24,9 @@ namespace JellyfinUpscalerPlugin.Services
                 model => model.GetProperty("id").GetString()!, model => model.Clone(), StringComparer.OrdinalIgnoreCase);
         }
 
+        public static bool UsesOpenCv(string? id) =>
+            id != null && Models.TryGetValue(id, out var model) && model.GetProperty("type").GetString() == "pb";
+
         public static bool IsKnownUnavailable(string? modelId) =>
             !string.IsNullOrWhiteSpace(modelId) && KnownUnavailable.Contains(modelId);
 

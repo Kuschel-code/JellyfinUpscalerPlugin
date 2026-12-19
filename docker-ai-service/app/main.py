@@ -2475,6 +2475,9 @@ def _render_node_access(dri_dir: Path = Path("/dev/dri"), uid: Optional[int] = N
         return []
     if not nodes:
         return []
+    # Kernel access checks include per-user ACLs. Mode bits alone gave a false
+    # warning on desktops where logind grants access without render membership.
+    current_process = uid is None and groups is None
     if uid is None or groups is None:
         uid, groups = _process_identity()
     result = []
@@ -2488,7 +2491,8 @@ def _render_node_access(dri_dir: Path = Path("/dev/dri"), uid: Optional[int] = N
             "path": str(node),
             "gid": st.st_gid,
             "mode": oct(st.st_mode & 0o777),
-            "accessible": _render_node_accessible(st.st_mode, st.st_uid, st.st_gid, uid, groups),
+            "accessible": (os.access(node, os.R_OK | os.W_OK) if current_process else
+                           _render_node_accessible(st.st_mode, st.st_uid, st.st_gid, uid, groups)),
         })
     return result
 
@@ -3108,6 +3112,16 @@ async def download_model(model_name: str, progress_cb=None) -> bool:
             return False
 
 
+# DnnSuperResImpl mutates its input and intermediate buffers during forward().
+# Snapshotting the model pointer does not isolate simultaneous frame requests.
+_opencv_inference_lock = threading.Lock()
+
+
+def _opencv_upsample(model, image):
+    with _opencv_inference_lock:
+        return model.upsample(image)
+
+
 def upscale_image(image_bytes: bytes) -> bytes:
     """Upscale an image using the loaded model (OpenCV or ONNX)."""
     # Snapshot model state under lock for thread-safe dispatch
@@ -3132,7 +3146,7 @@ def upscale_image(image_bytes: bytes) -> bytes:
 
     if model_type == "opencv" and cv_model is not None:
         # Upscale using OpenCV DNN Super Resolution
-        result = cv_model.upsample(img)
+        result = _opencv_upsample(cv_model, img)
     elif model_type == "onnx" and has_onnx:
         # Upscale using ONNX Runtime (Real-ESRGAN)
         result = upscale_with_onnx(img)
@@ -3965,7 +3979,7 @@ def upscale_image_array(img: np.ndarray) -> np.ndarray:
         has_ncnn = state.ncnn_upscaler is not None
 
     if model_type == "opencv" and cv_model is not None:
-        return cv_model.upsample(img)
+        return _opencv_upsample(cv_model, img)
     elif model_type == "onnx" and has_onnx:
         return upscale_with_onnx(img)
     elif model_type == "ncnn" and has_ncnn:
@@ -3987,7 +4001,7 @@ async def upscale_frame_realtime(frame: np.ndarray, session, local_state) -> np.
         if cv_model is None:
             raise ModelNotReadyError("No OpenCV model loaded")
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(_cpu_executor, cv_model.upsample, frame)
+        return await loop.run_in_executor(_cpu_executor, _opencv_upsample, cv_model, frame)
 
     # ncnn: delegate to existing function
     if model_type == "ncnn":

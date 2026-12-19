@@ -1,12 +1,12 @@
 {
     "guid": "f87f700e-679d-43e6-9c7c-b3a410dc3f22",
     "name": "AI Upscaler Plugin",
-    "overview": "Alpha 1 — Jellyfin 12 test build. Manual installation only.",
+    "overview": "Alpha 2 — Jellyfin 12 test build. Manual installation only.",
     "description": "Video upscaling through an external AI service, with client-side scaling and optional object masking. Backend and model availability depend on the installed image and hardware. HDR processing is limited to single PQ/BT.2020 RGB16 frames; target-hardware validation is required.",
-    "version": "1.8.3.38",
+    "version": "1.8.3.39",
     "targetAbi": "12.0.0",
     "framework": "net10.0",
     "owner": "Kuschel-code",
     "category": "Video Enhancement",
-    "changelog": "v1.8.3.38-alpha.1: Show service-reported GPU mode and providers. Separate unknown resolutions from native HD. Keep the newest library search and clamp pages after a rescan. No new Docker image. Back up configuration before testing."
+    "changelog": "v1.8.3.39-alpha.2: New optional StarSample V2 Lite FP32 models and a tested LiveAction import. Preserve Matroska audio and subtitles, detect PQ on decoded frames, correct frame rate and dashboard requests. Test on a separate server."
 }

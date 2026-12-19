@@ -7,17 +7,21 @@
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
-<header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.38</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
+<header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.39</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
 
 <main class="container">
   <h1>AI model catalog</h1>
-  <p class="lead" style="color: var(--text-dim);">76 models registered, 17 marked <em>[self-host required]</em>. Weights are pulled on demand - none of them are bundled in the Docker image.</p>
+  <p>Alpha 2 adds optional StarSample V2 Lite FP32 (2×) and Lite NS FP32 (1×) imports alongside a pinned LiveAction V1 SPAN (2×, noncommercial) download. See the <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.39-alpha.2/README.md#ai-models">model sources and licenses</a>.</p>
+  <p class="lead" style="color: var(--text-dim);">77 models registered (including one object detector), 17 marked <em>[self-host required]</em>. Weights are pulled on demand - none of them are bundled in the Docker image.</p>
   <p style="color: var(--text-dim); font-size: .95rem;">Looking for more? <a href="models-import.html">660+ importable community models</a> from OpenModelDB, with license and checksum info.</p>
 
   <!-- AUTO-GENERATED FROM docker-ai-service/app/main.py:AVAILABLE_MODELS -->
   <!-- Generator: Scripts/sync-fallback-models.ps1 -->
   <!-- DO NOT EDIT BY HAND. Regenerate the JSON, then re-render this section. -->
   <p style="color: var(--text-dim); font-size: 0.9em;">Last regenerated: <code>2026-07-03</code> from <code>docker-ai-service/app/main.py:AVAILABLE_MODELS</code></p>
+
+  <h2>Object detection</h2>
+  <p><code>tiny-yolov3</code> detects objects for playback masking. It does not upscale frames.</p>
 
   <h2>Real-ESRGAN <small>(2)</small></h2>
   <table>
@@ -196,7 +200,7 @@ POST /models/{id}/unload           # free VRAM
 GET  /Upscaler/recommend-model     # plugin → service: pick per-video</code></pre>
 </main>
 
-<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.38</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div></div></footer>
+<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.39</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div></div></footer>
 <script src="assets/nav.js"></script>
 </body>
 </html>

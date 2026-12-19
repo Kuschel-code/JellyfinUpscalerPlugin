@@ -1,6 +1,6 @@
 # Endpoint audit — which routes anything actually calls
 
-Regenerated for v1.8.3.24 by extracting every `[HttpVerb(...)]` from
+Updated for v1.8.3.39-alpha.2 by extracting every `[HttpVerb(...)]` from
 `Controllers/UpscalerController.cs` and searching for its real call form
 (`Upscaler/<path>` and `api/Upscaler/<path>`) across three consumer groups:
 
@@ -13,31 +13,21 @@ Regenerated for v1.8.3.24 by extracting every `[HttpVerb(...)]` from
 **This is a report. Nothing here has been deleted.** A route with no caller is
 not automatically dead: several are deliberate external API, and one is
 groundwork for a feature that has not shipped. The point is to know which is
-which, rather than carrying 67 routes and guessing.
+which. The Models tab loads the pinned ONNX choices from `GET Upscaler/models/featured` and uses `POST Upscaler/models/import` to install them.
 
 ## Summary
 
 | | Count |
 |---|---:|
-| Routes on the controller | **71** |
-| Called by the plugin's own UI | 50 |
-| Documented but not called by the UI | 1 |
-| **No reference anywhere in this repo** | **20** |
+| Routes on the controller | **72** |
 
-## The 20 with no reference
+Jellyfin 12 serves these routes under `/Upscaler/` relative to the configured base URL. The former `/api/Upscaler/` prefix in the sidebar and quick menu returned HTTP 404. Count controller actions separately from UI references. Dynamic paths and shared prefixes make substring counts unreliable.
 
-Grouped by what they are, because the right answer differs per group.
+## Selected routes and their consumers
 
-### Deliberate external API — keep, document
+### External API
 
-> v1.8.3.24 added two routes and both are called, so the unreferenced count is
-> unchanged at 20: `POST /detect-mask` is what the player's capture loop posts
-> frames to during playback, and `POST /object-mask/load-model` is behind the
-> button on the settings page.
-
-
-These exist for other clients (scripts, Home Assistant, the `:5000` dashboard,
-curl). Nothing in this repo calls them and nothing should.
+Scripts and monitoring clients can use these endpoints with the required permissions.
 
 | Route | Note |
 |---|---|
@@ -56,26 +46,9 @@ curl). Nothing in this repo calls them and nothing should.
 |---|---|
 | `POST /upscale-video-chunk` | Chunked/temporal upscaling plumbing from v1.8.2. No per-frame model needs it; a temporal-restoration sidecar would. Deleting it would mean rebuilding the same thing. |
 
-### A capability the UI configures but never exposes — the real gap
+### Queue and job management
 
-| Route | Note |
-|---|---|
-| `GET /queue` | |
-| `POST /queue/add` | |
-| `POST /queue/{jobId}/cancel` | |
-| `POST /queue/{jobId}/priority` | |
-| `POST /queue/pause` | |
-| `POST /queue/resume` | |
-
-The settings page offers **Enable Processing Queue**, **Max Queue Size** and
-**Pause Queue During Playback** — three controls over a queue the user can then
-never look at. All six endpoints exist and work; no UI surface calls a single
-one of them. (Verified: the string `queue` does appear in
-`configurationpage.html`, but only as those config field names.)
-
-This is the inverse of the problem v1.8.3.20 fixed elsewhere: not a promise
-without an implementation, but an implementation without a surface. It is a
-candidate for a future package, not for deletion.
+The dashboard uses `POST /queue/add` to submit a video. It reads `GET /jobs` and constructs `/jobs/{jobId}/{action}` for job actions. The separate queue API includes `GET /queue`, `POST /queue/{jobId}/cancel`, `POST /queue/{jobId}/priority`, `POST /queue/pause` and `POST /queue/resume`. The add button alone does not expose those controls.
 
 ### Admin/maintenance without a surface
 
