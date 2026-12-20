@@ -52,6 +52,21 @@ class NativeTests(unittest.TestCase):
                 for key in ("config", "cache", "models"):
                     self.assertEqual(Path(env[key.upper() + "_DIR"]), root / key)
 
+    def test_native_version_from_release_metadata_or_explicit_build(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {}, clear=True):
+            root = Path(temp)
+            with patch.object(native, "SERVICE", root / "docker-ai-service"):
+                def version():
+                    return native.environment(root, "cpu", "test").get("APP_VERSION")
+
+                for contents in ("", "[]", '{"version": "bad"}', '{"version": 42}'):
+                    (root / "meta.json").write_text(contents)
+                    self.assertEqual(version(), "0.0.0-dev")
+                (root / "meta.json").write_text('{"version":"1.8.3.41"}')
+                self.assertEqual(version(), "1.8.3.41")
+                os.environ["APP_VERSION"] = "build-5"
+                self.assertEqual(version(), "build-5")
+
     def test_bootstrap_is_private_and_never_resets_existing_credentials(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "test app"
@@ -97,6 +112,7 @@ class NativeTests(unittest.TestCase):
             root = base / "JellyfinUpscaler"
             env = dict(os.environ, JELLYFIN_UPSCALER_DATA_DIR=temp, PYTHON=sys.executable,
                        API_TOKEN="disable", DEFAULT_MODEL="", PIP_DISABLE_PIP_VERSION_CHECK="1")
+            env.pop("APP_VERSION", None)
             if os.name == "nt":
                 backend = "directml"
                 command = [shutil.which("pwsh") or "powershell.exe", "-NoProfile", "-NonInteractive",
@@ -147,6 +163,9 @@ class NativeTests(unittest.TestCase):
                         time.sleep(0.3)
                 else:
                     self.fail("Local service startup timed out")
+                with client.open(url + "/status", timeout=5) as response:
+                    expected = json.loads((SERVICE.parent / "meta.json").read_text(encoding="utf-8"))
+                    self.assertEqual(json.load(response)["version"], expected["version"])
                 with self.assertRaises(error.HTTPError) as denied:
                     client.open(url + "/auth/tokens", timeout=5)
                 self.assertIn(denied.exception.code, (401, 403))

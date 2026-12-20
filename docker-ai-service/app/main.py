@@ -148,6 +148,7 @@ class AppState:
         self.onnx_session = None
         self.onnx_model_name: Optional[str] = None
         self.onnx_model_scale: int = 4
+        self.onnx_even_input: bool = False
 
         # ncnn-Vulkan model (for Vulkan GPU acceleration)
         self.ncnn_upscaler: Any = None
@@ -356,6 +357,10 @@ def _invalidate_models_cache() -> None:
     """Expire the /models list cache immediately after any model mutation."""
     global _models_cache_expiry
     _models_cache_expiry = 0.0
+
+# Serialize imports and deletions as before, but keep the HTTP loop responsive
+# while ONNX Runtime initializes a session and runs the tile probes.
+_model_io_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="model-io")
 
 # Bounded thread pool for CPU-bound upscaling work.
 # Using None in run_in_executor relies on the default pool which Python sizes to
@@ -1976,6 +1981,7 @@ def _register_custom_models_from_disk(models_dir, available_models) -> int:
                 "scale": scale,
                 "category": category,
                 "input_channels": meta.get("input_channels"),
+                "even_input": meta.get("even_input"),
                 "available": True,
                 "custom": True,
                 "detector": meta.get("detector"),
@@ -2062,6 +2068,7 @@ async def lifespan(app: FastAPI):
 
     logger.info("Shutting down AI Upscaler Service...")
     _cpu_executor.shutdown(wait=False)
+    _model_io_executor.shutdown(wait=False)
 
 
 app = FastAPI(
@@ -3013,11 +3020,17 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
             else:
                 logger.info("TensorRT probe failed — keeping CUDA (no context poisoning)")
 
+        even_input = model_info.get("even_input", False)
+        if model_info.get("custom") and model_info.get("even_input") is None:
+            # Sidecars from before the import probe have no alignment information.
+            even_input = _probe_upscaler(session, scale)
+
         with _model_lock:
             # Release old ONNX session before replacing to free GPU memory
             old_session = state.onnx_session
             state.onnx_session = session
             state.onnx_model_name = model_name
+            state.onnx_even_input = even_input
             state.onnx_model_scale = scale
             state.current_model_input_frames = model_info.get("input_frames", 1)
             state.current_model = model_name
@@ -3029,8 +3042,7 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
             # Update providers list inside lock for thread safety
             state.providers = session.get_providers()
             state.openvino_on_cpu = openvino_cpu_fallback
-            gpu_live = (not openvino_cpu_fallback
-                        and any(p in _NON_CPU_PROVIDERS for p in state.providers))
+            gpu_live = gpu_is_active()
             state.gpu_unavailable_reason = gpu_reason if (gpu_wanted and not gpu_live) else None
             if "DmlExecutionProvider" in state.providers:
                 state.gpu_name = f"DirectML adapter {device_id}"
@@ -3459,13 +3471,24 @@ def _is_cuda_oom(exc: Exception) -> bool:
 
 
 def _run_onnx_tiled(img_rgb: np.ndarray, tile_size: int, overlap: int,
-                     session, input_name: str, output_name: str, scale: int) -> np.ndarray:
+                     session, input_name: str, output_name: str, scale: int,
+                     *, even_input: bool = False) -> np.ndarray:
     """Run tile-based ONNX upscaling with the given tile size. Returns float32 RGB output."""
     h, w = img_rgb.shape[:2]
 
+    def infer(tile):
+        th, tw = tile.shape[:2]
+        if even_input and (th % 2 or tw % 2):
+            # Pixel-unshuffle requires both axes to be even. Discard the extra
+            # output before blending so the neighbouring tile stays aligned.
+            padded = np.pad(tile, ((0, th % 2), (0, tw % 2), (0, 0)), mode="reflect")
+            result = _onnx_infer_tile(padded, session, input_name, output_name)
+            return result[:th * scale, :tw * scale]
+        return _onnx_infer_tile(tile, session, input_name, output_name)
+
     # Small image: skip tiling, process directly
     if w <= tile_size and h <= tile_size:
-        return _onnx_infer_tile(img_rgb, session, input_name, output_name)
+        return infer(img_rgb)
 
     # Tile-based processing for large images
     step = tile_size - overlap
@@ -3503,7 +3526,7 @@ def _run_onnx_tiled(img_rgb: np.ndarray, tile_size: int, overlap: int,
             tile = img_rgb[y_start:y_end, x_start:x_end]
 
             # Inference using captured session (no lock needed — snapshot is consistent)
-            out_tile = _onnx_infer_tile(tile, session, input_name, output_name)
+            out_tile = infer(tile)
 
             # Compute output coordinates
             oy_start = y_start * scale
@@ -3557,11 +3580,12 @@ def upscale_with_onnx(img: np.ndarray) -> np.ndarray:
         input_name = session.get_inputs()[0].name
         output_name = session.get_outputs()[0].name
         scale = state.onnx_model_scale or 4
+        even_input = state.onnx_even_input
 
     for attempt in range(max_retries + 1):
         try:
             result = _run_onnx_tiled(img_rgb, tile_size, overlap, session,
-                                     input_name, output_name, scale)
+                                     input_name, output_name, scale, even_input=even_input)
             # Success — persist working tile size for future requests
             if tile_size != ONNX_TILE_SIZE:
                 with _model_lock:
@@ -6092,37 +6116,18 @@ def _check_circuit_breaker(request: Request):
 @app.get("/health/detailed")
 async def health_detailed():
     """Detailed health status including circuit breaker, GPU, and model state."""
-    gpu_healthy = None  # None = not applicable (GPU disabled)
-    gpu_error = None
-
-    # Quick GPU check — covers ONNX, ncnn, and OpenVINO backends
-    if not state.use_gpu:
-        gpu_healthy = None
-        gpu_error = "GPU disabled (CPU mode)"
-    elif state.use_gpu:
-        if state.current_model_type == "ncnn":
-            gpu_healthy = state.ncnn_upscaler is not None
-            if not gpu_healthy:
-                gpu_error = "ncnn-Vulkan upscaler not loaded"
-        elif state.onnx_session:
-            try:
-                providers = state.onnx_session.get_providers()
-                gpu_healthy = any(
-                    "CUDA" in p or "Tensorrt" in p or "CoreML" in p
-                    or "DirectML" in p or "OpenVINO" in p
-                    for p in providers
-                )
-                if not gpu_healthy:
-                    gpu_error = f"Only CPU providers active: {providers}"
-            except Exception as e:
-                gpu_healthy = False
-                gpu_error = str(e)
-        elif state.cv_model is not None:
-            # OpenCV DNN — GPU status is best-effort (no provider list)
-            gpu_healthy = True
-        else:
-            gpu_healthy = False
+    # Use the same selected backend as /health and /status. A loaded model
+    # (including OpenVINO, ncnn or OpenCV) can still be running on the CPU.
+    with _model_lock:
+        gpu_healthy = gpu_is_active() if state.use_gpu else None
+        if not state.use_gpu:
+            gpu_error = "GPU disabled (CPU mode)"
+        elif state.current_model is None:
             gpu_error = "No model loaded"
+        elif not gpu_healthy:
+            gpu_error = state.gpu_unavailable_reason or "Model is running on the CPU"
+        else:
+            gpu_error = None
 
     return {
         "status": "healthy" if not state.circuit_open else "degraded",
@@ -7148,6 +7153,45 @@ def _classify_onnx_model(session) -> dict:
     }
 
 
+def _probe_upscaler(session, scale: int) -> bool:
+    """Exercise the RGB tile path before registration. Return whether odd edges need padding."""
+    inputs, outputs = session.get_inputs(), session.get_outputs()
+    if len(inputs) != 1 or len(outputs) != 1:
+        raise ValueError("An upscaler must take one image and produce one image.")
+    inp, out = inputs[0], outputs[0]
+    for node in (inp, out):
+        shape = node.shape
+        if (len(shape) != 4 or node.type not in ("tensor(float)", "tensor(float16)")
+                or any(isinstance(d, int) and d != required for d, required in zip(shape, (1, 3)))):
+            raise ValueError("Expected a float RGB upscaler with NCHW layout and batch size 1.")
+        if any(isinstance(d, int) for d in shape[2:]):
+            raise ValueError("The upscaler must support variable tile widths and heights.")
+
+    def check(h, w):
+        image = np.linspace(0, 1, h * w * 3, dtype=np.float32).reshape(h, w, 3)
+        try:
+            result = _onnx_infer_tile(image, session, inp.name, out.name)
+        except Exception as exc:
+            raise ValueError(f"Upscaler inference failed on a {w}x{h} RGB tile.") from exc
+        if result.shape != (h * scale, w * scale, 3) or not np.isfinite(result).all():
+            raise ValueError(f"Expected finite RGB upscaler output at {scale}x scale.")
+
+    check(24, 32)
+    try:
+        check(25, 33)
+    except ValueError:
+        # Some 2x networks start with pixel-unshuffle. Verify a second even
+        # size before enabling the one-pixel pad/crop path for this model.
+        check(26, 34)
+        return True
+    return False
+
+
+async def _import_onnx(data: bytes, model_name: str, scale: int, description: str) -> dict:
+    return await asyncio.get_running_loop().run_in_executor(
+        _model_io_executor, _ingest_onnx_bytes, data, model_name, scale, description)
+
+
 def _ingest_onnx_bytes(data: bytes, model_name: str, scale: int, description: str) -> dict:
     """Validate, persist and register ONNX model bytes.
 
@@ -7171,6 +7215,7 @@ def _ingest_onnx_bytes(data: bytes, model_name: str, scale: int, description: st
     try:
         test_session = ort.InferenceSession(tmp_path, providers=["CPUExecutionProvider"])
         kind = _classify_onnx_model(test_session)
+        even_input = _probe_upscaler(test_session, scale) if kind["category"] == "super-resolution" else False
         input_channels = kind["input_channels"]
         output_channels = kind["output_channels"]
 
@@ -7212,6 +7257,7 @@ def _ingest_onnx_bytes(data: bytes, model_name: str, scale: int, description: st
                 "description": description or f"Custom uploaded model ({scale}x)",
                 "input_channels": input_channels,
                 "output_channels": output_channels,
+                "even_input": even_input,
                 # v1.8.3.25 - without these a detector comes back as a
                 # super-resolution model after a restart and the model list offers it
                 # for upscaling.
@@ -7234,6 +7280,7 @@ def _ingest_onnx_bytes(data: bytes, model_name: str, scale: int, description: st
             "scale": scale if kind["category"] == "super-resolution" else 0,
             "category": kind["category"],
             "input_channels": input_channels,
+            "even_input": even_input,
             "available": True,
             "custom": True,
             "detector": kind["detector"],
@@ -7339,7 +7386,7 @@ async def import_model_from_catalog(request: Request, body: dict = Body(...)):
 
     model_name = _to_import_model_name(entry.get("id") or "")
     desc = f"{entry.get('name')} (OpenModelDB import, license: {entry.get('license') or 'unclear'})"
-    result = _ingest_onnx_bytes(data, model_name, _catalog_scale(entry), desc)
+    result = await _import_onnx(data, model_name, _catalog_scale(entry), desc)
     return {**result, "imported_as": model_name,
             "license": entry.get("license"),
             "non_commercial": "NC" in (entry.get("license") or "").upper()}
@@ -7373,7 +7420,7 @@ async def convert_model_from_catalog(request: Request, body: dict = Body(...)):
 
     model_name = _to_import_model_name(entry.get("id") or "")
     desc = f"{entry.get('name')} (OpenModelDB, converted pth->onnx, license: {entry.get('license') or 'unclear'})"
-    result = _ingest_onnx_bytes(onnx_bytes, model_name, scale or _catalog_scale(entry), desc)
+    result = await _import_onnx(onnx_bytes, model_name, scale or _catalog_scale(entry), desc)
     return {**result, "imported_as": model_name, "converted": True,
             "license": entry.get("license"),
             "non_commercial": "NC" in (entry.get("license") or "").upper()}
@@ -7411,7 +7458,7 @@ async def _run_import_job(job_id: str, kind: str, entry: dict):
             onnx_bytes, scale, _in_ch = await loop.run_in_executor(None, _convert_pth_bytes_to_onnx, data, entry['download_url'])
             desc = f"{entry.get('name')} (OpenModelDB, converted pth->onnx, license: {entry.get('license') or 'unclear'})"
             _import_job_set(job_id, status="validating")
-            result = _ingest_onnx_bytes(onnx_bytes, model_name, scale or _catalog_scale(entry), desc)
+            result = await _import_onnx(onnx_bytes, model_name, scale or _catalog_scale(entry), desc)
         else:
             if is_zip:
                 _import_job_set(job_id, status="extracting")
@@ -7422,7 +7469,7 @@ async def _run_import_job(job_id: str, kind: str, entry: dict):
                     raise HTTPException(status_code=502, detail="sha256 mismatch - the upstream file changed since the catalog was generated. Import refused.")
             desc = f"{entry.get('name')} (OpenModelDB import, license: {entry.get('license') or 'unclear'})"
             _import_job_set(job_id, status="validating")
-            result = _ingest_onnx_bytes(data, model_name, _catalog_scale(entry), desc)
+            result = await _import_onnx(data, model_name, _catalog_scale(entry), desc)
         _import_job_set(job_id, status="completed", imported_as=model_name,
                         converted=(kind == "convert"),
                         license=entry.get("license"),
@@ -7506,7 +7553,7 @@ async def convert_uploaded_model(
         raise HTTPException(status_code=413, detail=f"Model too large (max {MAX_MODEL_UPLOAD_BYTES // (1024*1024)} MB)")
     loop = asyncio.get_running_loop()
     onnx_bytes, scale, _in_ch = await loop.run_in_executor(None, _convert_pth_bytes_to_onnx, pth_data, file.filename or '')
-    result = _ingest_onnx_bytes(onnx_bytes, model_name, scale, description or f"Converted upload ({scale}x)")
+    result = await _import_onnx(onnx_bytes, model_name, scale, description or f"Converted upload ({scale}x)")
     return {**result, "converted": True}
 
 
@@ -7539,7 +7586,7 @@ async def upload_custom_model(
     # v1.8.3.8: gates + persistence live in _ingest_onnx_bytes (shared with the
     # catalog importer and the pth converter)
     data = await file.read()
-    return _ingest_onnx_bytes(data, model_name, scale, description)
+    return await _import_onnx(data, model_name, scale, description)
 
 
 @app.delete("/models/upload/{model_name}", tags=["Models"])
@@ -7551,6 +7598,11 @@ async def delete_custom_model(request: Request, model_name: str):
     if not ENABLE_MODEL_UPLOAD:
         raise HTTPException(status_code=403, detail="Model upload disabled")
 
+    return await asyncio.get_running_loop().run_in_executor(
+        _model_io_executor, _delete_custom_model, model_name)
+
+
+def _delete_custom_model(model_name: str):
     # All checks and mutations under lock to prevent TOCTOU races
     with _model_lock:
         if model_name not in AVAILABLE_MODELS:
@@ -7583,6 +7635,11 @@ async def delete_custom_model(request: Request, model_name: str):
         if state.current_model == model_name:
             state.current_model = None
             state.onnx_session = None
+            state.onnx_model_name = None
+            state.onnx_even_input = False
+            state.providers = []
+            state.openvino_on_cpu = False
+            state.gpu_unavailable_reason = None
             logger.info(f"Unloaded active model: {model_name}")
 
     _invalidate_models_cache()

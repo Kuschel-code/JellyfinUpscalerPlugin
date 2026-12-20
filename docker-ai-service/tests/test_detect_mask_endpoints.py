@@ -12,6 +12,7 @@ onnxruntime, real OpenCV, real JPEG in and out. The graphs emit constant detecti
 because what is under test is this service's plumbing and decoding, not a detector's
 accuracy.
 """
+import asyncio
 import os
 import sys
 import tempfile
@@ -318,15 +319,66 @@ def test_a_single_head_detector_imports_too(service):
                         data={"model_name": "importedv8"}).json()["style"] == "single"
 
 
-def test_an_upscaler_still_imports_as_a_super_resolution_model(service):
-    # The fix must not turn the gate into a rubber stamp.
-    up = _const_graph("up", [("input", [1, 3, 64, 64])],
-                      [("output", np.zeros((1, 3, 256, 256), dtype=np.float32))])
+def _resize_graph(channels=3, scale=2, even_only=False):
+    # A pixel-unshuffle pair reproduces the even-size constraint in 2x Real-ESRGAN.
+    nodes = []
+    source = "input"
+    if even_only:
+        nodes.extend([
+            helper.make_node("SpaceToDepth", ["input"], ["packed"], blocksize=2),
+            helper.make_node("DepthToSpace", ["packed"], ["unpacked"], blocksize=2),
+        ])
+        source = "unpacked"
+    nodes.append(helper.make_node("Resize", [source, "", "scales"], ["output"],
+                                  mode="nearest", coordinate_transformation_mode="asymmetric",
+                                  nearest_mode="floor"))
+    graph = helper.make_graph(nodes, "resize",
+        [helper.make_tensor_value_info("input", TensorProto.FLOAT, [1, channels, "h", "w"])],
+        [helper.make_tensor_value_info("output", TensorProto.FLOAT, [1, channels, "oh", "ow"])],
+        [helper.make_tensor("scales", TensorProto.FLOAT, [4], [1, 1, scale, scale])])
+    return helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)], ir_version=8)
 
-    assert _upload(service, "importedupscaler", up).status_code == 200
+
+def test_an_upscaler_still_imports_as_a_super_resolution_model(service):
+    assert _upload(service, "importedupscaler", _resize_graph()).status_code == 200
     entry = next(m for m in service.get("/models").json()["models"] if m["name"] == "importedupscaler")
     assert entry["category"] == "super-resolution"
     assert entry["scale"] == 2
+
+
+@pytest.mark.parametrize("model", [
+    _resize_graph(channels=1),
+    _resize_graph(scale=4),
+    _const_graph("fixed", [("input", [1, 3, 64, 64])],
+                 [("output", np.zeros((1, 3, 256, 256), dtype=np.float32))]),
+])
+def test_incompatible_upscaler_cannot_replace_an_installed_model(service, model):
+    from app import main
+    assert _upload(service, "existing", _resize_graph()).status_code == 200
+    files = [main.MODELS_DIR / ("existing" + ext) for ext in (".onnx", ".custom.json")]
+    before = [f.read_bytes() for f in files]
+    response = _upload(service, "existing", model)
+    assert response.status_code == 400
+    assert "upscaler" in response.json()["detail"].lower()
+    assert [f.read_bytes() for f in files] == before
+
+
+@pytest.mark.parametrize("even_only", [False, True])
+def test_imported_model_handles_odd_edges_after_restart(service, even_only, monkeypatch):
+    from app import main
+    main.state.use_gpu = False
+    r = _upload(service, "edge", _resize_graph(even_only=even_only))
+    assert r.status_code == 200, r.text
+    registry = {}
+    main._register_custom_models_from_disk(main.MODELS_DIR, registry)
+    assert registry["edge"]["even_input"] is even_only
+    assert asyncio.run(main.load_onnx_model("edge", registry["edge"], main.MODELS_DIR / "edge.onnx"))
+    monkeypatch.setattr(main, "ONNX_TILE_SIZE", 97)
+    for h, w in [(24, 32), (25, 32), (24, 33), (93, 121)]:
+        image = np.random.default_rng(42).integers(0, 256, (h, w, 3), dtype=np.uint8)
+        out = main.upscale_with_onnx(image)
+        expected = image.repeat(2, axis=0).repeat(2, axis=1)
+        np.testing.assert_allclose(out, expected, atol=1)
 
 
 def test_a_model_that_is_neither_is_refused_naming_both_expectations(service):
@@ -340,3 +392,42 @@ def test_a_model_that_is_neither_is_refused_naming_both_expectations(service):
     detail = r.json()["detail"]
     assert "upscaler" in detail.lower()
     assert "detector" in detail.lower(), "it must say why BOTH readings failed"
+
+
+def test_slow_model_probe_does_not_block_status_requests(service, monkeypatch):
+    from app import main
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    started, release = Event(), Event()
+    probe = main._probe_upscaler
+
+    def slow_probe(*args):
+        started.set()
+        release.wait(10)
+        return probe(*args)
+
+    monkeypatch.setattr(main, "_probe_upscaler", slow_probe)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        upload = pool.submit(_upload, service, "slow", _resize_graph())
+        try:
+            assert started.wait(5)
+            assert pool.submit(service.get, "/health").result(timeout=3).status_code == 200
+        finally:
+            release.set()
+        assert upload.result().status_code == 200
+
+
+def test_delete_active_custom_model_clears_the_reported_gpu(service):
+    from app import main
+    assert _upload(service, "removed", _resize_graph()).status_code == 200
+    state = main.state
+    state.current_model = "removed"
+    state.current_model_type = "onnx"
+    state.providers = ["DmlExecutionProvider"]
+    state.use_gpu = True
+    assert service.get("/health").json()["using_gpu"]
+    assert service.delete("/models/upload/removed").status_code == 200
+    assert service.get("/status").json()["active_providers"] == []
+    assert service.get("/health").json()["using_gpu"] is False
+    assert service.get("/health/detailed").json()["gpu"]["healthy"] is False

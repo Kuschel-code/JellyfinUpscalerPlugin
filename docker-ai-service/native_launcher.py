@@ -1,6 +1,7 @@
 """Install and run the local Jellyfin AI service without system-wide changes."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import platform
@@ -100,8 +101,22 @@ def prepare(root, create):
     return token
 
 
+def native_version():
+    override = os.environ.get("APP_VERSION", "").strip()
+    if override:
+        return override
+    try:
+        meta = json.loads((SERVICE.parent / "meta.json").read_text(encoding="utf-8-sig"))
+        version = meta.get("version") if isinstance(meta, dict) else None
+        if isinstance(version, str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", version):
+            return version
+    except (OSError, ValueError):
+        pass
+    return "0.0.0-dev"
+
+
 def environment(root, backend, token):
-    return dict(os.environ, API_TOKEN=token, USE_GPU="false" if backend == "cpu" else "true",
+    return dict(os.environ, APP_VERSION=native_version(), API_TOKEN=token, USE_GPU="false" if backend == "cpu" else "true",
                 ONNX_PROVIDERS=PROVIDERS[backend], STATIC_DIR=str(SERVICE / "static"),
                 CONFIG_DIR=str(root / "config"), MODELS_DIR=str(root / "models"),
                 CACHE_DIR=str(root / "cache"))
