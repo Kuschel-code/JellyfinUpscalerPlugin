@@ -197,8 +197,6 @@ namespace JellyfinUpscalerPlugin.Services
             return null;
         }
 
-        // Track which model is currently loaded on the AI service to avoid redundant load calls
-        private volatile string? _currentlyLoadedModel;
         private readonly SemaphoreSlim _modelLoadSemaphore = new(1, 1);
 
         /// <summary>
@@ -207,40 +205,16 @@ namespace JellyfinUpscalerPlugin.Services
         /// </summary>
         public async Task<bool> EnsureModelLoadedAsync(string modelName, CancellationToken cancellationToken = default)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            // Quick volatile read: skip if already loaded (no lock needed)
-            if (string.Equals(_currentlyLoadedModel, modelName, StringComparison.Ordinal))
-            {
-                return true;
-            }
-
-            // Serialize model loading to prevent concurrent load races
             await _modelLoadSemaphore.WaitAsync(cancellationToken);
             try
             {
-                // Double-check after acquiring semaphore
-                if (string.Equals(_currentlyLoadedModel, modelName, StringComparison.Ordinal))
+                // A restart or another client can change the active model between calls.
+                // Recheck inside the lock so queued callers see any preceding load.
+                var status = await GetServiceStatusAsync(cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (status?.CurrentModel == modelName)
                 {
                     return true;
-                }
-
-                // Check service status to see what's actually loaded
-                try
-                {
-                    var status = await GetServiceStatusAsync(cancellationToken);
-                    if (status?.CurrentModel == modelName)
-                    {
-                        _currentlyLoadedModel = modelName;
-                        return true;
-                    }
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    // v1.7.1 - elevated from LogDebug to LogWarning. Pre-load status check
-                    // failures often indicate the AI service is offline, which is the root
-                    // cause of cascading downstream failures. Surface it at Warning level
-                    // so it appears in the operator console without enabling debug logs.
-                    _logger.LogWarning(ex, "Could not check service status before model load, proceeding anyway");
                 }
 
                 _logger.LogInformation("Switching AI model to: {Model}", modelName);
@@ -262,7 +236,6 @@ namespace JellyfinUpscalerPlugin.Services
                 cancellationToken.ThrowIfCancellationRequested();
                 if (loaded)
                 {
-                    _currentlyLoadedModel = modelName;
                     _logger.LogInformation("Model {Model} loaded successfully", modelName);
                 }
                 else

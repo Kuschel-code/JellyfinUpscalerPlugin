@@ -343,6 +343,30 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             mockHttp.GetMatchCount(matcher).Should().Be(1);
         }
 
+        [Fact]
+        public async Task EnsureModelLoadedAsync_ReloadsAfterServiceRestart_OnlyWhenNeeded()
+        {
+            using var mockHttp = new MockHttpMessageHandler();
+            const string url = "http://localhost:5000";
+            const string model = "realesrgan-x4";
+            const string active = """{"current_model":"realesrgan-x4"}""";
+            mockHttp.Expect(HttpMethod.Get, url + "/status").Respond("application/json", active);
+            mockHttp.Expect(HttpMethod.Get, url + "/status")
+                .Respond("application/json", """{"current_model":"fsrcnn-x2"}""");
+            mockHttp.Expect(HttpMethod.Post, url + "/models/download").Respond(HttpStatusCode.OK);
+            var load = mockHttp.Expect(HttpMethod.Post, url + "/models/load").Respond(HttpStatusCode.OK);
+            mockHttp.Expect(HttpMethod.Get, url + "/status").Respond("application/json", active);
+            using var client = mockHttp.ToHttpClient();
+            using var service = CreateService(client);
+
+            (await service.EnsureModelLoadedAsync(model)).Should().BeTrue();
+            (await service.EnsureModelLoadedAsync(model)).Should().BeTrue();
+            (await service.EnsureModelLoadedAsync(model)).Should().BeTrue();
+
+            mockHttp.GetMatchCount(load).Should().Be(1);
+            mockHttp.VerifyNoOutstandingExpectation();
+        }
+
         // ── LoadModelAsync ─────────────────────────────────────────────────────────
 
         [Fact]
