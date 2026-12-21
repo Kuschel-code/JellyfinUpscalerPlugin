@@ -272,7 +272,7 @@
             <!-- Header -->
             <div class="upscaler-header">
                 <h1><span class="material-icons upscaler-logo" aria-hidden="true">auto_awesome</span>AI Upscaler Plugin <span id="service-badge" class="status-pill status-pill--checking">Checking...</span></h1>
-                <div class="upscaler-header-meta">v1.8.3.41-alpha.4 &middot; AI Upscaling + Filters + Face Restore</div>
+                <div class="upscaler-header-meta">v1.8.3.42-alpha.5 &middot; AI Upscaling + Filters + Face Restore</div>
             </div>
 
             <!-- Tab bar: plain buttons, so keyboards and TV remotes can reach every tab -->
@@ -363,7 +363,7 @@
                             <button type="button" class="raised" id="wiz-check">Check connection &amp; GPU</button>
                             <a href="https://kuschel-code.github.io/JellyfinUpscalerPlugin/hardware.html#configurator" target="_blank" rel="noopener noreferrer">Hardware setup guide ↗</a>
                             <a href="https://kuschel-code.github.io/JellyfinUpscalerPlugin/advisor.html" target="_blank" rel="noopener noreferrer">Setup advisor ↗</a>
-                            <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.41-alpha.4/docker-ai-service/NATIVE.md" target="_blank" rel="noopener noreferrer">Native installers ↗</a>
+                            <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.42-alpha.5/docker-ai-service/NATIVE.md" target="_blank" rel="noopener noreferrer">Native installers ↗</a>
                         </div>
                         <p role="status" id="wiz-health"></p>
                         <div id="wiz-findings" hidden>
@@ -2522,9 +2522,9 @@
                 }
                 if (gpu.gpu_requested === false) note('GPU disabled. For acceleration, set USE_GPU=true on the AI service and restart it.');
                 if (target === 'coreml' && (!coreml || !verified)) {
-                    note('Apple CoreML: run the AI service natively on Apple Silicon with arm64 Python and the Alpha 4 native installer. Docker on macOS uses the CPU. Load an ONNX model and check for CoreMLExecutionProvider.');
+                    note('Apple CoreML: run the AI service natively on Apple Silicon with arm64 Python and the Alpha 5 native installer. Docker on macOS uses the CPU. Load an ONNX model and check for CoreMLExecutionProvider.');
                 } else if (target === 'directml' && (!directml || !verified)) {
-                    note('Windows DirectML: use native Windows with a DirectX 12 GPU and current driver. Use the Alpha 4 native installer, load an ONNX model and check for DmlExecutionProvider. The service selects DirectML automatically when enabled and available.');
+                    note('Windows DirectML: use native Windows with a DirectX 12 GPU and current driver. Use the Alpha 5 native installer, load an ONNX model and check for DmlExecutionProvider. The service selects DirectML automatically when enabled and available.');
                 }
                 if (['rocm', 'vulkan', 'intel'].includes(target)) {
                     if (!nodes.length) note('No render node reported. On Linux, pass /dev/dri to the container and verify the host driver.');
@@ -3184,7 +3184,7 @@
                     config.NightStartHour = Number(page.querySelector('#NightStartHour').value);
                     config.NightEndHour = Number(page.querySelector('#NightEndHour').value);
                 }
-                config.PluginVersion = '1.8.3.41';
+                config.PluginVersion = '1.8.3.42';
 
                 ApiClient.updatePluginConfiguration(pluginId, config).then(function() {
                     showToast('Settings saved!');

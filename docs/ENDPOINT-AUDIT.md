@@ -1,6 +1,6 @@
 # Endpoint audit — which routes anything actually calls
 
-Updated for v1.8.3.41-alpha.4 by extracting every `[HttpVerb(...)]` from
+Updated for v1.8.3.42-alpha.5 by extracting every `[HttpVerb(...)]` from
 `Controllers/UpscalerController.cs` and searching for its real call form
 (`Upscaler/<path>` and `api/Upscaler/<path>`) across three consumer groups:
 
@@ -22,6 +22,14 @@ which. The Models tab loads the pinned ONNX choices from `GET Upscaler/models/fe
 | Routes on the controller | **73** |
 
 Jellyfin 12 serves these routes under `/Upscaler/` relative to the configured base URL. The former `/api/Upscaler/` prefix in the sidebar and quick menu returned HTTP 404. Count controller actions separately from UI references. Dynamic paths and shared prefixes make substring counts unreliable.
+
+## Administrator-only since v1.8.3.42
+
+These 14 routes start work, read job paths, load models or return frames from any library item. They
+accepted every signed-in user before: `POST /compare/{itemId}`, `POST /upscale-images/{itemId}`,
+`POST /process`, `POST /process/item/{itemId}`, `GET /jobs`, `POST /jobs/{jobId}/pause`, `/resume` and
+`/cancel`, `POST /preprocess`, the face-restore frame, load and unload routes, and both
+`filter-preview` routes. `AdminOnlyEndpointTests` locks the list.
 
 ## Selected routes and their consumers
 

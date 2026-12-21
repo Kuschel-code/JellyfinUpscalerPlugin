@@ -8,18 +8,18 @@
 <link rel="stylesheet" href="assets/tools.css">
 </head>
 <body>
-<header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.41</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
+<header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.42</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
 
 <main class="container-narrow">
   <h1>Hardware guide</h1>
   <p class="lead">Choose a backend, connect Jellyfin and verify which device actually runs your model.</p>
-  <p>For Windows DirectML, Apple Silicon Core ML or native Linux CPU, follow the Alpha 4 <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.41-alpha.4/docker-ai-service/NATIVE.md">native setup guide</a>. The <a href="advisor.html">setup advisor</a> also covers mixed installations.</p>
+  <p>For Windows DirectML, Apple Silicon Core ML or native Linux CPU, follow the Alpha 5 <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.42-alpha.5/docker-ai-service/NATIVE.md">native setup guide</a>. The <a href="advisor.html">setup advisor</a> also covers mixed installations.</p>
   <section id="configurator" class="tool-section">
     <h2>Docker configurator</h2>
     <p>For a new installation, create a private <code id="env-file">upscaler.env</code> file with one line, <code>API_TOKEN=</code> followed by a long random secret. Keep it on your host and restrict access to your account. Run the command from that directory in a POSIX shell.</p>
     <div class="tool-grid">
       <label>Image channel
-        <select id="image-channel"><option value="stable">Stable · docker7</option><option value="alpha4">Alpha 4 · test only</option></select>
+        <select id="image-channel"><option value="stable">Stable · docker7</option><option value="alpha5">Alpha 5 · test only</option></select>
       </label>
       <label>AI service backend
         <select id="backend">
@@ -37,7 +37,7 @@
       <label hidden>Linux render node<input id="render-device" value="renderD128" spellcheck="false"></label>
     </div>
     <p id="backend-help" role="status"></p>
-    <p>Alpha 4 uses a separate container, environment file and model volume. Use a fresh token and a free port on your test server. Keep stable settings unchanged.</p>
+    <p>Alpha 5 uses a separate container, environment file and model volume. Use a fresh token and a free port on your test server. Keep stable settings unchanged.</p>
     <pre><code id="docker-command"></code></pre>
     <div class="tool-row"><button type="button" id="copy-docker" disabled>Copy command</button><span id="copy-result" role="status"></span></div>
     <p>Use <code id="service-url">—</code> and the same token in <a href="installation.html">Jellyfin settings</a>. A shared network must already include Jellyfin. If upgrading, keep your current volume names and settings.</p>
@@ -144,7 +144,7 @@
   </ul>
 </main>
 
-<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.41</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
+<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.42</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
 <script src="assets/nav.js"></script>
 <script src="assets/configurator.js"></script>
 </body>

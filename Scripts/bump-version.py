@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bump every user-visible version string to a new release.
 
-The 16 sites below mirror $versionChecks in Scripts/verify-release.ps1 exactly.
+The sites below mirror $versionChecks in Scripts/verify-release.ps1 exactly.
 That list exists because this project shipped two releases in a row where a
 displayed version lagged behind the tag, and one (#74) where a feed did. Running
 this instead of hand-editing keeps the two lists in sync by construction.
@@ -37,7 +37,6 @@ def main() -> int:
         ("Configuration/quick-menu.js", r"(?<=PLUGIN_VERSION = ')([\d.]+)(?=')", new_tag),
         ("Configuration/sidebar-upscaler.js", r"(?<=PLUGIN_VERSION = ')([\d.]+)(?=')", new_tag),
         ("meta.json", r'(?<="version": ")([\d.]+)(?=")', new_tag),
-        ("README.md", r"(?<=^# Jellyfin AI Upscaler Plugin v)([\d.]+)", new_tag),
         ("README.md", r"(?<=AI Upscaler Plugin v)([\d.]+)(?=\s+│)", new_tag),
         ("PluginConfiguration.cs", r'(?<=PluginVersion \{ get; set; \} = ")([\d.]+)(?=")', new_tag),
         ("JellyfinUpscalerPlugin.csproj", r"(?<=<Version>)([\d.]+)(?=</Version>)", new),

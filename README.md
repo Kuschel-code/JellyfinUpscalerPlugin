@@ -28,15 +28,15 @@ Enhance video while you watch in Jellyfin Web, or save a higher-resolution copy 
 > [!TIP]
 > **Have a question?** [Ask the support assistant](https://kuschel-code.github.io/JellyfinUpscalerPlugin/). Try “Why isn’t my GPU being used?” Open the site menu to browse all guides.
 
-## Alpha 4 · manual installation only
+## Alpha 5 · manual installation only
 
-[Download v1.8.3.41-alpha.4 and checksum](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.41-alpha.4) · [Installation, rollback and test checklist](CHANGELOG-alpha.md) · [Stable v1.8.3.37](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.37)
+[Download v1.8.3.42-alpha.5 and checksum](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.42-alpha.5) · [Installation, rollback and test checklist](CHANGELOG-alpha.md) · [Stable v1.8.3.37](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.37)
 
-Use a **Jellyfin 12 test server with .NET 10**. Jellyfin shows **1.8.3.41**. Back up your settings and move any existing plugin folder outside the plugins directory before installing. To roll back, stop Jellyfin, remove the alpha folder, restore your backup and restart. The catalog below installs the stable version.
+Use a **Jellyfin 12 test server with .NET 10**. Jellyfin shows **1.8.3.42**. Back up your settings and move any existing plugin folder outside the plugins directory before installing. To roll back, stop Jellyfin, remove the alpha folder, restore your backup and restart. The catalog below installs the stable version.
 
 ### Native service or container
 
-Choose [native setup](docker-ai-service/NATIVE.md) for Windows (DirectML or CPU), macOS (Core ML on Apple Silicon or CPU) or Linux CPU. For Linux GPUs use the [Docker configurator](https://kuschel-code.github.io/JellyfinUpscalerPlugin/hardware.html#configurator) and select the Alpha 4 candidate. The plugin ZIP and the service are separate downloads. Existing containers stay on their current version until you change the image.
+Choose [native setup](docker-ai-service/NATIVE.md) for Windows (DirectML or CPU), macOS (Core ML on Apple Silicon or CPU) or Linux CPU. For Linux GPUs use the [Docker configurator](https://kuschel-code.github.io/JellyfinUpscalerPlugin/hardware.html#configurator) and select the Alpha 5 candidate. The plugin ZIP and the service are separate downloads. Existing containers stay on their current version until you change the image.
 
 [Setup advisor](https://kuschel-code.github.io/JellyfinUpscalerPlugin/advisor.html) · [Known issues](https://kuschel-code.github.io/JellyfinUpscalerPlugin/status.html#known-issues) · [Platform tests](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/actions/workflows/compatibility.yml)
 
@@ -100,7 +100,7 @@ Jellyfin's plugin system tries to load ALL `.dll` files as .NET assemblies. Nati
 ┌──────────────────────────────────────────┐
 │  Jellyfin Server                         │
 │  ┌────────────────────────────────────┐  │
-│  │  AI Upscaler Plugin v1.8.3.41   │  │
+│  │  AI Upscaler Plugin v1.8.3.42   │  │
 │  │  ~1.6 MB — No native DLLs         │  │
 │  │  Sends frames via HTTP             │  │
 │  └──────────────┬─────────────────────┘  │
@@ -451,7 +451,7 @@ The full version history lives on the website and the release pages — this REA
 - **[Changelog (website)](https://kuschel-code.github.io/JellyfinUpscalerPlugin/changelog.html)** — every release in detail
 - **[GitHub Releases](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases)** — release notes and downloadable ZIPs
 
-**Current preview:** [v1.8.3.41-alpha.4](CHANGELOG-alpha.md). **Stable:** [v1.8.3.37](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.37).
+**Current preview:** [v1.8.3.42-alpha.5](CHANGELOG-alpha.md). **Stable:** [v1.8.3.37](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.37).
 
 ---
 

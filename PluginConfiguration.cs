@@ -612,7 +612,7 @@ namespace JellyfinUpscalerPlugin
         // ── Version Tracking ─────────────────────────────────────────────
 
         /// <summary>Current plugin version string for webhook payloads and diagnostics.</summary>
-        public string PluginVersion { get; set; } = "1.8.3.41";
+        public string PluginVersion { get; set; } = "1.8.3.42";
     }
 
     /// <summary>Empty fields inherit the corresponding global setting. "auto" requests content selection.</summary>

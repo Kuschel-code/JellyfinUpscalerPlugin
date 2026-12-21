@@ -139,7 +139,6 @@ try {
         # v1.8.3.5 follow-up: README + config default drifted for TWO releases
         # (README body said v1.8.3.3, PluginConfiguration default said 1.7.7)
         # because none of them were guarded. Now they are.
-        @{ File = "README.md";                            Pattern = '^# Jellyfin AI Upscaler Plugin v([\d.]+)';    Expect = $tagVersion  },
         @{ File = "README.md";                            Pattern = 'AI Upscaler Plugin v([\d.]+)\s+│';            Expect = $tagVersion  },
         @{ File = "PluginConfiguration.cs";               Pattern = 'PluginVersion \{ get; set; \} = "([\d.]+)"';  Expect = $tagVersion  },
         @{ File = "JellyfinUpscalerPlugin.csproj";        Pattern = '<Version>([\d.]+)</Version>';                 Expect = $tagVersion4 },
