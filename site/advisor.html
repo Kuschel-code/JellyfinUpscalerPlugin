@@ -9,20 +9,20 @@
 <link rel="stylesheet" href="assets/chat-tools.css">
 </head>
 <body>
-<header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.37</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
+<header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.43</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
 
 <main class="container-narrow">
   <h1>Setup advisor</h1>
   <p class="lead">Choose a starting model for your server. These suggestions run in your browser and use only the options you select.</p>
   <div class="tool-grid advisor-options" id="advisor-options">
     <label id="channel-label">Docker image channel
-      <select id="advisor-channel"><option value="stable">Stable · docker7</option><option value="alpha4">Alpha 4 · test only</option></select>
+      <select id="advisor-channel"><option value="stable">Stable · docker7</option><option value="alpha5">Alpha 5 · test only</option></select>
     </label>
     <label>AI service host
       <select id="advisor-os"><option value="linux">Linux / NAS</option><option value="windows">Windows</option><option value="mac">macOS · Apple Silicon</option></select>
     </label>
     <label>AI service installation
-      <select id="advisor-service"><option value="docker">Docker container</option><option value="native">Native · Alpha 4</option></select>
+      <select id="advisor-service"><option value="docker">Docker container</option><option value="native">Native · Alpha 5</option></select>
     </label>
     <label>Jellyfin installation
       <select id="advisor-install"><option value="native">Directly on the host</option><option value="docker">Docker container</option></select>
@@ -49,7 +49,7 @@
   <div class="tool-row">
     <button id="advisor-save" disabled>Download suggestions</button>
     <a id="advisor-docker" href="hardware.html#configurator">Build a Docker command →</a>
-    <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.41-alpha.4/docker-ai-service/NATIVE.md">Native setup guide ↗</a>
+    <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.42-alpha.5/docker-ai-service/NATIVE.md">Native setup guide ↗</a>
     <a href="lab.html#ranking">Compare CPU measurements →</a>
   </div>
   <p class="tool-note">The JSON file is a reference for manual setup. It contains no token, media path or server address. The plugin does not import it automatically.</p>
@@ -59,7 +59,7 @@
   <section id="known-issues"></section>
 </main>
 
-<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.37</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
+<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.43</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
 <script src="assets/nav.js"></script>
 <script src="assets/advisor.js"></script>
 <script src="assets/known-issues.js"></script>

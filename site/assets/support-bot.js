@@ -36,7 +36,7 @@
     out += "- Stable release: " + (LATEST ? "v" + LATEST.version : "unknown") + "\n";
     out += "- Alpha prerelease for testing: " + (ALPHA ? "v" + ALPHA.version : "unknown") + "\n";
     out += "- Never infer missing versions. Refer to GitHub Releases for updates.\n";
-    out += "- Alpha 4 native AI service: Windows x64 DirectML or CPU, Apple Silicon CoreML with arm64 Python, Linux CPU. Native launchers bind only to loopback. See advisor.html.\n";
+    out += "- Alpha 5 native AI service: Windows x64 DirectML or CPU, Apple Silicon CoreML with arm64 Python, Linux CPU. Native launchers bind only to loopback. See advisor.html.\n";
     out += "- Docker images: docker.io/kuscheltier/jellyfin-ai-upscaler - rolling tags docker7 (NVIDIA), docker7-cpu, docker7-intel, docker7-amd, docker7-vulkan, docker7-apple; ':latest' = NVIDIA variant. AI service port 5000; the plugin updates via the Jellyfin catalog, the Docker image via docker pull.\n";
     out += "- Importable community models: the 'Importable models' page (models-import.html) lists OpenModelDB models usable with the plugin (ready ONNX + convertible; refreshed weekly). Import directly on the plugin config page (card 'Import Community Model', v1.8.3.6+; whole catalog incl. .pth conversion with the docker7-converter image since v1.8.3.8) - or via the :5000 dashboard, or manually via POST /models/upload (validated, then listed in the plugin).\n";
     return out + "\n";

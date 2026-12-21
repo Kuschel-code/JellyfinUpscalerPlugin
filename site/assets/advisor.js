@@ -40,7 +40,7 @@
     const lighter = cpu ? 'fsrcnn-x2' : 'nomosuni-compact-x2';
     const primary = vulkan || !constrained ? quality : lighter;
     const alternative = vulkan ? 'fsrcnn-x2' : (primary === quality ? lighter : quality);
-    const prefix = channel === 'alpha4' ? 'rc-v1.8.3.41' : 'docker7';
+    const prefix = channel === 'alpha5' ? 'rc-v1.8.3.42' : 'docker7';
     const tag = native ? null : prefix + (backend === 'nvidia' ? '' : '-' + backend);
     const skip = height >= 2160 || (vulkan && height * scale > 2160);
     if (constrained) notes.push('Use a short batch job first. Larger frames and limited memory can make playback fall behind.');

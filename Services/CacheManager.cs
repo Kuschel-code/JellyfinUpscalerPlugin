@@ -347,13 +347,14 @@ namespace JellyfinUpscalerPlugin.Services
                     Metadata = metadata ?? new Dictionary<string, object>()
                 };
                 
+                var replacedSize = _cacheIndex.TryGetValue(cacheKey, out var replaced) ? replaced.FileSize : 0;
                 _cacheIndex[cacheKey] = entry;
 
                 // Update total cache size under cleanup lock to prevent race with cleanup recalculation
                 await _cleanupLock.WaitAsync();
                 try
                 {
-                    Interlocked.Add(ref _totalCacheSize, entry.FileSize);
+                    Interlocked.Add(ref _totalCacheSize, entry.FileSize - replacedSize);
                 }
                 finally
                 {
@@ -395,6 +396,7 @@ namespace JellyfinUpscalerPlugin.Services
             VideoProcessor videoProcessor,
             CancellationToken cancellationToken = default)
         {
+            string? tempPath = null;
             try
             {
                 // Check if already cached
@@ -408,7 +410,7 @@ namespace JellyfinUpscalerPlugin.Services
                 _logger.LogInformation("Pre-processing: {FileName}", Path.GetFileName(inputPath));
                 
                 // Generate temp output path
-                var tempPath = Path.Combine(_cacheDirectory, "temp", $"{Guid.NewGuid()}.mp4");
+                tempPath = Path.Combine(_cacheDirectory, "temp", $"{Guid.NewGuid()}.mp4");
                 
                 // Process video
                 var options = new VideoProcessingOptions
@@ -432,12 +434,6 @@ namespace JellyfinUpscalerPlugin.Services
                         result.ProcessingTime,
                         result.Metrics);
                     
-                    // Clean up temp file
-                    if (File.Exists(tempPath))
-                    {
-                        File.Delete(tempPath);
-                    }
-                    
                     return true;
                 }
                 else
@@ -451,6 +447,10 @@ namespace JellyfinUpscalerPlugin.Services
                 _logger.LogError(ex, "Pre-processing failed: {InputPath}", inputPath);
                 return false;
             }
+            finally
+            {
+                if (tempPath != null) PartialOutput.Discard(tempPath);
+            }
         }
 
         /// <summary>
@@ -463,6 +463,11 @@ namespace JellyfinUpscalerPlugin.Services
             await _cleanupLock.WaitAsync(ct);
             try
             {
+                // Age limit first: it holds below the size limit and with an unlimited cache too.
+                var before = _cacheIndex.Count;
+                ValidateCacheEntries();
+                if (_cacheIndex.Count != before) await SaveCacheIndexAsync();
+
                 var maxCacheSize = (long)Config.CacheSizeMB * 1024 * 1024;
 
                 // CacheSizeMB==0 means unlimited — skip cleanup entirely

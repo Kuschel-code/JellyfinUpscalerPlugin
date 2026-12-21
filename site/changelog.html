@@ -7,11 +7,31 @@
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
-<header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.37</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
+<header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.43</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
 
 <main class="container-narrow">
   <h1>Changelog</h1>
   <p class="lead" style="color: var(--text-dim);">Highlights of recent releases. Every release carries its full notes on the <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases">GitHub Releases</a> page.</p>
+
+  <h2>v1.8.3.43 - Correct colours and sync, safer output files, admin-only processing</h2>
+  <p class="date">2026-12-22 · plugin released, the Docker images follow separately · GPU, HDR and TV app playback remain unverified</p>
+  <ul>
+    <li>Upscaled videos were converted with the BT.601 matrix and carried no colour tag, so players showed shifted colours in HD. Output is now tagged BT.709.</li>
+    <li>Audio stays in sync for variable-rate sources. Anamorphic video such as PAL DVDs, rotated phone videos, odd dimensions, all audio tracks and subtitles are kept. MP4 output skips picture subtitles, which it cannot hold.</li>
+    <li>A failed or cancelled job no longer deletes an earlier upscaled file. Jobs write to a hidden partial file and replace the target only on success.</li>
+    <li><strong>Persist queue across restarts</strong> did nothing on a normal installation because its folder was missing. With the option turned on (it is off by default), queued and running jobs now continue after a server restart.</li>
+    <li>Security: fourteen routes that start, list or cancel jobs or return frames from library items accepted every signed-in user. They require an administrator now. Update scripts that use a viewer account.</li>
+    <li>Saving the settings while the AI service is offline keeps the selected model. Export and import cover every setting. <strong>Skip duplicate and copy files</strong> now works.</li>
+    <li>The <strong>copy</strong> output codec is gone because it stored PNG frames in the video file. Saved settings with this codec use libx264.</li>
+    <li>AI service: streams always release their slot, model cleanup keeps imported and fresh models, damaged images do not trip the circuit breaker, and logos stay transparent. These fixes come with the 1.8.3.43 Docker images.</li>
+  </ul>
+  <p>Alpha testers: this version is newer than v1.8.3.42-alpha.5, so the catalog offers it as an update. It has the fixes but not the alpha's setup wizard, video comparison, library profiles or night mode.</p>
+
+  <h2 id="alpha-5"><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.42-alpha.5">v1.8.3.42-alpha.5</a> · Test release</h2>
+  <p class="date">21 December 2026 · Manual installation on Jellyfin 12</p>
+  <ul>
+    <li>The same fixes on top of the alpha features. See the <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.42-alpha.5/CHANGELOG-alpha.md">full list and setup steps</a>.</li>
+  </ul>
 
   <h2 id="alpha-4"><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.41-alpha.4">v1.8.3.41-alpha.4</a> · Test release</h2>
   <p class="date">19 December 2026 · Manual installation on Jellyfin 12</p>
@@ -668,7 +688,7 @@
   </table>
 </main>
 
-<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.37</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
+<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.43</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
 <script src="assets/nav.js"></script>
 </body>
 </html>

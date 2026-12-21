@@ -15,6 +15,14 @@ not automatically dead: several are deliberate external API, and one is
 groundwork for a feature that has not shipped. The point is to know which is
 which, rather than carrying 67 routes and guessing.
 
+## Administrator-only since v1.8.3.43
+
+These 14 routes start work, read job paths, load models or return frames from any library item. They
+accepted every signed-in user before: `POST /compare/{itemId}`, `POST /upscale-images/{itemId}`,
+`POST /process`, `POST /process/item/{itemId}`, `GET /jobs`, `POST /jobs/{jobId}/pause`, `/resume` and
+`/cancel`, `POST /preprocess`, the face-restore frame, load and unload routes, and both
+`filter-preview` routes. `AdminOnlyEndpointTests` locks the list.
+
 ## Summary
 
 | | Count |

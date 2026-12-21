@@ -6,8 +6,8 @@ namespace JellyfinUpscalerPlugin.Services
     /// <summary>
     /// Single source of truth for FFmpeg output-codec allowlists.
     ///
-    /// The settings UI (Configuration/configurationpage.html, #OutputCodec) offers 12 codec
-    /// options across 4 optgroups (Software / NVIDIA / Intel / Stream-Copy). Before v1.6.1.23
+    /// The settings UI (Configuration/configurationpage.html, #OutputCodec) offers 11 codec
+    /// options across 3 optgroups (Software / NVIDIA / Intel). Before v1.6.1.23
     /// four code paths each carried their own inline allowlist:
     ///
     ///   - UpscalerController save endpoint: 3 entries  (silently rejected 9 of 12 UI options!)
@@ -38,14 +38,14 @@ namespace JellyfinUpscalerPlugin.Services
             // NVIDIA NVENC (GPU)
             "h264_nvenc", "hevc_nvenc", "av1_nvenc",
             // Intel Quick Sync (GPU)
-            "h264_qsv", "hevc_qsv", "av1_qsv",
-            // Stream copy (no re-encode)
-            "copy"
+            "h264_qsv", "hevc_qsv", "av1_qsv"
+            // No "copy": every output is made of new frames, so there is no video stream to copy.
+            // ffmpeg took it anyway and wrote the PNG frames into the file (no player opens that),
+            // or failed as soon as a filter was active. A saved "copy" now falls back to libx264.
         };
 
         /// <summary>
         /// Realtime-streaming subset (frame-by-frame pipe encoding). Excludes:
-        ///   - "copy" -- meaningless when re-encoding upscaled frames into a stream
         ///   - libsvtav1, libaom-av1, libvpx-vp9 -- software AV1/VP9 cannot keep up with
         ///     realtime frame rates even on fast CPUs
         ///   - av1_nvenc, av1_qsv -- excluded conservatively pending validation on RTX 40+

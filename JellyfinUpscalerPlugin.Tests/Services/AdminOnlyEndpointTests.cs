@@ -24,6 +24,22 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         [InlineData(nameof(UpscalerController.PauseQueue))]
         [InlineData(nameof(UpscalerController.ResumeQueue))]
         [InlineData(nameof(UpscalerController.GetPreUpscaledVideos))]
+        // These start hours of GPU work, write next to the media, control other people's jobs or
+        // return a full frame of any item, whether or not the caller may see its library.
+        [InlineData(nameof(UpscalerController.ProcessVideo))]
+        [InlineData(nameof(UpscalerController.ProcessItem))]
+        [InlineData(nameof(UpscalerController.PreProcessVideo))]
+        [InlineData(nameof(UpscalerController.UpscaleItemImages))]
+        [InlineData(nameof(UpscalerController.GetComparisonData))]
+        [InlineData(nameof(UpscalerController.GetActiveJobs))]
+        [InlineData(nameof(UpscalerController.PauseJob))]
+        [InlineData(nameof(UpscalerController.ResumeJob))]
+        [InlineData(nameof(UpscalerController.CancelJob))]
+        [InlineData(nameof(UpscalerController.FaceRestoreFrame))]
+        [InlineData(nameof(UpscalerController.FaceRestoreLoad))]
+        [InlineData(nameof(UpscalerController.FaceRestoreUnload))]
+        [InlineData(nameof(UpscalerController.FilterPreview))]
+        [InlineData(nameof(UpscalerController.GetFilterPreviewFrame))]
         public void Requires_an_administrator(string action)
         {
             var method = typeof(UpscalerController).GetMethods().Single(m => m.Name == action);

@@ -86,20 +86,20 @@ test('known issues use only real issue numbers and project links, never supplied
   assert.throws(() => select({}));
 });
 
-test('Alpha 4 isolates each test image, token file, Docker service and model volume', () => {
-  const settings = { shared: true, network: 'testnet', node: 'renderD128', channel: 'alpha4' };
+test('Alpha 5 isolates each test image, token file, Docker service and model volume', () => {
+  const settings = { shared: true, network: 'testnet', node: 'renderD128', channel: 'alpha5' };
   for (const backend of ['nvidia', 'amd', 'vulkan', 'intel', 'apple', 'cpu', 'converter']) {
     const result = configure({ ...settings, backend });
-    assert.ok(result.command.endsWith(':rc-v1.8.3.41' + (backend === 'nvidia' ? '' : '-' + backend)));
-    assert.ok(result.command.includes('--env-file ./upscaler-alpha4.env -v ai-models-alpha4:/app/models'));
-    assert.equal(result.url, 'http://jellyfin-ai-upscaler-alpha4:5000');
+    assert.ok(result.command.endsWith(':rc-v1.8.3.42' + (backend === 'nvidia' ? '' : '-' + backend)));
+    assert.ok(result.command.includes('--env-file ./upscaler-alpha5.env -v ai-models-alpha5:/app/models'));
+    assert.equal(result.url, 'http://jellyfin-ai-upscaler-alpha5:5000');
   }
   assert.throws(() => configure({ ...settings, backend: 'cpu', channel: 'unknown' }), /channel/);
 });
 
 test('advisor keeps the selected test channel for Vulkan and the comparison image', () => {
   const { suggest } = require('../site/assets/advisor.js');
-  const advice = suggest({ os: 'linux', gpu: 'vulkan', channel: 'alpha4', resolution: 480, vram: 6 });
-  assert.equal(advice.settings.dockerTag, 'rc-v1.8.3.41-vulkan');
-  assert.equal(advice.comparison.dockerTag, 'rc-v1.8.3.41-cpu');
+  const advice = suggest({ os: 'linux', gpu: 'vulkan', channel: 'alpha5', resolution: 480, vram: 6 });
+  assert.equal(advice.settings.dockerTag, 'rc-v1.8.3.42-vulkan');
+  assert.equal(advice.comparison.dockerTag, 'rc-v1.8.3.42-cpu');
 });

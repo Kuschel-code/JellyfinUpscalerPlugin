@@ -7,11 +7,11 @@
 <link rel="stylesheet" href="assets/style.css?v=5">
 </head>
 <body>
-<header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.37</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
+<header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.43</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
 
 <main class="container-narrow">
   <h1>REST API reference</h1>
-  <h2>Alpha 4 · Administrator preview</h2>
+  <h2>Alpha 5 · Administrator preview</h2>
   <p><code>POST /Upscaler/preview/{itemId}?model=fsrcnn-x2&amp;scale=2</code> returns a private, silent MP4 comparison of the first ten seconds of a local SDR library video. Use the Jellyfin item ID and a single-frame model at its native scale (1× to 4×). The service can switch models. Only one preview can run at a time.</p>
   <p class="lead" style="color: var(--text-dim);">Two API surfaces: the <strong>plugin controller</strong> (proxied behind Jellyfin auth at <code>/Upscaler/*</code>) and the <strong>AI service</strong> (direct, <code>:5000</code>).</p>
 
@@ -39,7 +39,7 @@
     <li>Set it as <code>API_TOKEN</code> on the container (compose / run below) and <strong>restart the container</strong>.</li>
     <li>Paste the <strong>identical</strong> value into <em>Plugin → Settings → AI Service API Token</em> and save. <strong>⚠️ If the two differ, every call returns <code>401/403</code></strong> - the #1 setup mistake. Then hit <strong>Test Connection</strong>: green means the tokens match.</li>
   </ol>
-  <div class="callout"><strong>Keep authentication enabled.</strong> The Alpha 4 native installer creates a private token and binds to loopback. For Docker, use the <a href="hardware.html#configurator">private environment file</a> and restrict service access to the host or a dedicated container network. Keep tokens out of support logs.</div>
+  <div class="callout"><strong>Keep authentication enabled.</strong> The Alpha 5 native installer creates a private token and binds to loopback. For Docker, use the <a href="hardware.html#configurator">private environment file</a> and restrict service access to the host or a dedicated container network. Keep tokens out of support logs.</div>
 
   <h3>Generating named tokens in Jellyfin (<em>API Tokens</em> tab)</h3>
   <p>Once auth is on, the plugin's <strong>API Tokens</strong> tab (Jellyfin <strong>admin only</strong>) mints extra tokens without ever touching the env var:</p>
@@ -90,7 +90,7 @@
       <tr><td><code>GET</code></td><td><code>/Upscaler/jobs</code></td><td>Active jobs list. <strong>Admin only</strong> - previously leaked paths to any authenticated user, fixed in v1.6.1.11.</td></tr>
       <tr><td><code>POST</code></td><td><code>/Upscaler/upscale-frame</code></td><td>Base64-encoded frame in, upscaled frame out. Uses currently-loaded model.</td></tr>
       <tr><td><code>GET</code></td><td><code>/Upscaler/benchmark-frame?width=&amp;height=</code></td><td>Single-frame benchmark pass; returns fps + ms. <strong>GET</strong>, not POST &mdash; documented wrongly until v1.8.3.27. Needs a loaded model, otherwise 400 with <code>detail: "No model loaded"</code>.</td></tr>
-      <tr><td><code>GET</code></td><td><code>/Upscaler/filter-preview/frame/{itemId}</code></td><td>Extracts a real frame from a Jellyfin library item, applies the selected preset, returns before/after PNGs.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/filter-preview/frame/{itemId}</code></td><td>Extracts a real frame from a Jellyfin library item, applies the selected preset, returns before/after PNGs. <strong>Admin only</strong> since v1.8.3.43.</td></tr>
       <tr><td><code>POST</code></td><td><code>/Upscaler/filter-config</code></td><td>Persists the 6 advanced filter params (gamma/sharpness/temp/vignette/grain/denoise).</td></tr>
       <tr><td><code>GET</code></td><td><code>/Upscaler/recommend-model</code></td><td>Content-based pick for one video: model, scale, reason, signals, and a filter <em>suggestion</em> (never applied automatically). Used by Auto-Mode.</td></tr>
       <tr><td><code>GET</code></td><td><code>/Upscaler/hardware-benchmark</code></td><td>Local hardware benchmark: CPU cores, GPU/provider detection, platform. <strong>Replaces <code>/Upscaler/recommendations</code></strong>, which remains as a deprecated alias with an identical payload.</td></tr>
@@ -221,7 +221,7 @@ curl -X POST -H "X-Api-Token: $TOKEN" -H "Content-Type: application/json" \
   <p>Model IDs and filter preset IDs are validated against <code>^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$</code> - dot-separated segments are allowed (for <code>rife-v4.9</code> etc) but traversal patterns (<code>..</code>, leading/trailing dots) are blocked.</p>
 </main>
 
-<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.37</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
+<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.43</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
 <script src="assets/nav.js"></script>
 </body>
 </html>

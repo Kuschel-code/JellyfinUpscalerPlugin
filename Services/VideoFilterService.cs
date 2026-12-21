@@ -100,8 +100,9 @@ namespace JellyfinUpscalerPlugin.Services
                 "vintage"   => "eq=contrast=0.9:saturation=0.6:brightness=0.05,curves=preset=vintage,noise=c0s=30:c0f=t+u",
                 "vivid"     => "eq=contrast=1.2:saturation=1.5:gamma=0.95",
                 "noir"      => "eq=saturation=0:contrast=1.3,curves=preset=darker,vignette=PI/3,noise=c0s=20:c0f=t+u",
-                "warm"      => "colortemperature=temperature=6500,eq=saturation=1.1:brightness=0.03",
-                "cool"      => "colortemperature=temperature=4000,eq=saturation=0.9:contrast=1.05",
+                // 6500 K is neutral; below it is warmer, above it is cooler.
+                "warm"      => "colortemperature=temperature=5200,eq=saturation=1.1:brightness=0.03",
+                "cool"      => "colortemperature=temperature=8500,eq=saturation=0.9:contrast=1.05",
                 "hdr-pop"   => "eq=contrast=1.25:saturation=1.3:gamma=0.85,unsharp=5:5:1.5:5:5:0",
                 // v1.6.1.7 — additional presets
                 "sepia"     => "eq=saturation=0,curves=r='0/0 0.5/0.6 1/0.95':g='0/0 0.5/0.45 1/0.75':b='0/0 0.5/0.25 1/0.5'",
@@ -114,6 +115,27 @@ namespace JellyfinUpscalerPlugin.Services
                 "teal-orange" => "eq=saturation=1.2:contrast=1.1,curves=b='0/0 0.4/0.5 1/0.85':r='0/0 0.5/0.55 1/1'",
                 _ => null
             };
+        }
+
+        /// <summary>
+        /// Escape a value for a filtergraph. ffmpeg unescapes twice - once splitting the graph,
+        /// once splitting the options - so quoting alone let the colon of "C:/x.cube" through as
+        /// an option separator and every job with a LUT failed on Windows.
+        /// </summary>
+        internal static string EscapeFilterValue(string value)
+        {
+            static string Escape(string text, string special)
+            {
+                var escaped = new System.Text.StringBuilder(text.Length);
+                foreach (var c in text)
+                {
+                    if (special.Contains(c)) escaped.Append('\\');
+                    escaped.Append(c);
+                }
+                return escaped.ToString();
+            }
+
+            return Escape(Escape(value, "\\':"), "\\'[],;");
         }
 
         /// <summary>
@@ -148,7 +170,10 @@ namespace JellyfinUpscalerPlugin.Services
 
             // Vignette
             if (config.FilterVignette > 0.001)
-                filters.Add($"vignette=PI/{config.FilterVignette.ToString("F1", Inv)}");
+                // The lens angle grows with the slider: 5 = PI/2, ffmpeg's maximum. It used to be
+                // PI/value, which is at or near the maximum over the whole range: any setting
+                // above 0 turned the corners black.
+                filters.Add($"vignette=PI*{config.FilterVignette.ToString("F1", Inv)}/10");
 
             // Film grain via noise filter
             if (config.FilterFilmGrain > 0)
@@ -161,8 +186,7 @@ namespace JellyfinUpscalerPlugin.Services
             // LUT color grading
             if (!string.IsNullOrWhiteSpace(config.FilterLutPath) && File.Exists(config.FilterLutPath))
             {
-                var safePath = config.FilterLutPath.Replace("\\", "/").Replace("'", "'\\''");
-                filters.Add($"lut3d=file='{safePath}'");
+                filters.Add($"lut3d=file={EscapeFilterValue(config.FilterLutPath.Replace('\\', '/'))}");
             }
 
             return filters.Count > 0 ? string.Join(",", filters) : null;

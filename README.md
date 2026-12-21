@@ -34,22 +34,22 @@ Enhance video while you watch in Jellyfin Web, or save a higher-resolution copy 
   <tr><th align="left">Version</th><th align="left">Installation</th></tr>
 <!-- latest-plugin:start -->
   <tr>
-    <td><strong>Latest version</strong><br><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.41-alpha.4">v1.8.3.41-alpha.4</a></td>
-    <td><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.8.3.41-alpha.4/JellyfinUpscalerPlugin-v1.8.3.41-alpha.4.zip"><strong>Download ZIP</strong></a> · <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.8.3.41-alpha.4/SHA256SUMS.txt">SHA‑256</a> · <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.41-alpha.4/CHANGELOG-alpha.md#install-on-a-test-server">Setup and rollback</a> · <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.41-alpha.4/README.md#ai-models">Models</a><br>Alpha 4 for test servers. Back up your settings before installing.</td>
+    <td><strong>Latest version</strong><br><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.42-alpha.5">v1.8.3.42-alpha.5</a></td>
+    <td><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.8.3.42-alpha.5/JellyfinUpscalerPlugin-v1.8.3.42-alpha.5.zip"><strong>Download ZIP</strong></a> · <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.8.3.42-alpha.5/SHA256SUMS.txt">SHA‑256</a> · <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.42-alpha.5/CHANGELOG-alpha.md#install-on-a-test-server">Setup and rollback</a> · <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.42-alpha.5/README.md#ai-models">Models</a><br>Alpha 5 for test servers. Back up your settings before installing.</td>
   </tr>
 <!-- latest-plugin:end -->
   <tr>
-    <td><strong>Stable</strong><br><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/latest">v1.8.3.37</a></td>
+    <td><strong>Stable</strong><br><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/latest">v1.8.3.43</a></td>
     <td><a href="#installation"><strong>Installation guide</strong></a> · <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/latest">Release notes</a><br>For everyday use. Install from the Jellyfin catalog for stable updates.</td>
   </tr>
 </table>
 
-## Try Alpha 4
+## Try Alpha 5
 
-Use a **separate Jellyfin 12 test server**. The plugin ZIP and the AI service are separate downloads. The stable catalog remains on **v1.8.3.37**.
+Use a **separate Jellyfin 12 test server**. The plugin ZIP and the AI service are separate downloads. The stable catalog is on **v1.8.3.43**. It is newer than Alpha 5, so Jellyfin offers it as an update; turn off automatic plugin updates to keep testing the alpha.
 
-1. [Choose a setup](https://kuschel-code.github.io/JellyfinUpscalerPlugin/advisor.html) for the machines running Jellyfin and the AI service. For native Windows DirectML, Apple Silicon Core ML or Linux CPU, extract the [source archive](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/archive/refs/tags/v1.8.3.41-alpha.4.zip) and follow the [native guide](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.41-alpha.4/docker-ai-service/NATIVE.md).
-2. For Docker, select **Alpha 4** in the [command generator](https://kuschel-code.github.io/JellyfinUpscalerPlugin/hardware.html#configurator). It uses separate `rc-v1.8.3.41` images, including AMD ROCm and Vulkan, and keeps test data separate. Apple Silicon containers use CPU.
+1. [Choose a setup](https://kuschel-code.github.io/JellyfinUpscalerPlugin/advisor.html) for the machines running Jellyfin and the AI service. For native Windows DirectML, Apple Silicon Core ML or Linux CPU, extract the [source archive](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/archive/refs/tags/v1.8.3.42-alpha.5.zip) and follow the [native guide](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.42-alpha.5/docker-ai-service/NATIVE.md).
+2. For Docker, select **Alpha 5** in the [command generator](https://kuschel-code.github.io/JellyfinUpscalerPlugin/hardware.html#configurator). It uses separate `rc-v1.8.3.42` images, including AMD ROCm and Vulkan, and keeps test data separate. Apple Silicon containers use CPU.
 3. Run the setup wizard, check the active provider and [compare two models on a short SDR clip](https://kuschel-code.github.io/JellyfinUpscalerPlugin/configuration.html#alpha-setup) before scheduling a library. See [measurements](https://kuschel-code.github.io/JellyfinUpscalerPlugin/lab.html) and [open reports](https://kuschel-code.github.io/JellyfinUpscalerPlugin/status.html#known-issues).
 
 **Support and automation** · [Ask AI](https://kuschel-code.github.io/JellyfinUpscalerPlugin/) can check a log locally and prepare an issue draft. Review redacted text before sharing it. [Five GitHub Actions reports](docs/ASSISTANTS.md) cover support, bug triage, model discovery, platform checks and release verification. They work on GitHub Free in this public repository. Optional Copilot profiles require access to a compatible client.
@@ -63,7 +63,7 @@ Use a **separate Jellyfin 12 test server**. The plugin ZIP and the AI service ar
 
 ## Screenshots
 
-A look at AI Upscaler v1.8.3.41-alpha.4 running in Jellyfin 12. These screenshots come from a test server using CPU inference and synthetic test media. Click any image to open it at full resolution.
+A look at AI Upscaler v1.8.3.42-alpha.5 running in Jellyfin 12. These screenshots come from a test server using CPU inference and synthetic test media. Click any image to open it at full resolution.
 
 <table>
   <tr>
@@ -302,7 +302,7 @@ CUDA is the default: keep `SKIP_TENSORRT=true`. Enable TensorRT only with compat
 
 ## Architecture
 
-**Stable source on main** · v1.8.3.37
+**Stable source on main** · v1.8.3.43
 
 Jellyfin's plugin system tries to load ALL `.dll` files as .NET assemblies. Native C++ libraries (ONNX Runtime, CUDA, OpenCV) caused `BadImageFormatException` crashes in older versions. The solution: a Docker microservice architecture where the plugin (only ~1.6 MB) communicates with an external AI container via HTTP.
 
@@ -310,7 +310,7 @@ Jellyfin's plugin system tries to load ALL `.dll` files as .NET assemblies. Nati
 ┌──────────────────────────────────────────┐
 │  Jellyfin Server                         │
 │  ┌────────────────────────────────────┐  │
-│  │  AI Upscaler Plugin v1.8.3.37   │  │
+│  │  AI Upscaler Plugin v1.8.3.43   │  │
 │  │  ~1.6 MB — No native DLLs         │  │
 │  │  Sends frames via HTTP             │  │
 │  └──────────────┬─────────────────────┘  │
@@ -431,7 +431,13 @@ The in-player button lets you:
 [All releases and ZIP files](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases) · [Detailed changelog](https://kuschel-code.github.io/JellyfinUpscalerPlugin/changelog.html) · [Weekly model checks](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/actions/workflows/model-agent.yml)
 
 <details>
-<summary>Stable release highlights from v1.8.3.33 to v1.8.3.37</summary>
+<summary>Stable release highlights from v1.8.3.33 to v1.8.3.43</summary>
+
+**Fixed in v1.8.3.43:**
+- Upscaled videos had shifted colours in HD (converted with BT.601, untagged). They are tagged BT.709 now. Audio sync, aspect ratio, rotation, all audio tracks and subtitles are kept.
+- A failed or cancelled job no longer deletes an earlier upscaled file, and with **Persist queue across restarts** turned on (off by default) the queue now really continues after a server restart.
+- Security: fourteen routes that start, list or cancel jobs or return frames from library items now require an administrator.
+- Saving while the AI service is offline keeps the selected model. Settings export and import are complete.
 
 **Fixed in v1.8.3.37:**
 - Real-time upscaling never started for users who are not administrators: the player read its settings through Jellyfin's admin-only plugin configuration (HTTP 403). It now reads `GET /Upscaler/config`, which carries only the player's settings and never the AI service URL, its token or the webhooks. Changing settings from the player menu still needs an administrator.
@@ -504,8 +510,8 @@ docker run --rm --gpus all nvidia/cuda:12.2.2-base-ubuntu22.04 nvidia-smi
 - **NVIDIA RTX 4000/3000/2000**: Install `nvidia-container-toolkit`, use `--gpus all`. TensorRT is skipped by default — set `SKIP_TENSORRT=false` only when the image includes compatible TensorRT libraries. CUDA remains the default.
 - **Intel**: Use `:docker7-intel` tag with `--device=/dev/dri --group-add=render`. Check diagnostics: `curl http://YOUR_SERVER_IP:5000/gpu-verify`
 - **AMD**: Use `:docker7-amd` tag with `--device=/dev/kfd --device=/dev/dri`
-- **Apple Silicon** runs the Docker image on CPU. For Core ML, follow the [native Alpha 4 guide](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.41-alpha.4/docker-ai-service/NATIVE.md).
-- **Windows** users can start with Docker CPU or test NVIDIA CUDA on supported WSL2 setups. For compatible AMD, Intel and NVIDIA DirectX 12 devices, try the Alpha 4 native DirectML installer. The Linux ROCm and render-node instructions require a suitable Linux host.
+- **Apple Silicon** runs the Docker image on CPU. For Core ML, follow the [native Alpha 5 guide](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.42-alpha.5/docker-ai-service/NATIVE.md).
+- **Windows** users can start with Docker CPU or test NVIDIA CUDA on supported WSL2 setups. For compatible AMD, Intel and NVIDIA DirectX 12 devices, try the Alpha 5 native DirectML installer. The Linux ROCm and render-node instructions require a suitable Linux host.
 
 ### Proxmox LXC GPU Passthrough
 ```bash

@@ -1235,6 +1235,7 @@ namespace JellyfinUpscalerPlugin.Controllers
         }
 
         [HttpGet("compare/{itemId}")]
+        [Authorize(Policy = "RequiresElevation")]
         [Produces(MediaTypeNames.Application.Json)]
         public async Task<ActionResult<object>> GetComparisonData(
             string itemId,
@@ -1319,6 +1320,7 @@ namespace JellyfinUpscalerPlugin.Controllers
         /// Saves upscaled images alongside originals with "_upscaled" suffix.
         /// </summary>
         [HttpPost("upscale-images/{itemId}")]
+        [Authorize(Policy = "RequiresElevation")]
         [Produces(MediaTypeNames.Application.Json)]
         public async Task<ActionResult<object>> UpscaleItemImages(
             string itemId,
@@ -1371,16 +1373,27 @@ namespace JellyfinUpscalerPlugin.Controllers
                         try
                         {
                             var originalData = await IOFile.ReadAllBytesAsync(imagePath, HttpContext.RequestAborted);
-                            var upscaledData = await _upscalerCore.UpscaleImageAsync(originalData, model, scale, HttpContext.RequestAborted);
+                            var upscale = await _upscalerCore.UpscaleImageDetailedAsync(originalData, model, scale, HttpContext.RequestAborted);
+                            var upscaledData = upscale.Data;
 
-                            if (upscaledData != null && upscaledData.Length > 0)
+                            // A plain resize must not be stored under the name of an AI result.
+                            if (upscale.UsedAi && upscaledData.Length > 0)
                             {
                                 // Save upscaled image alongside original
                                 var dir = Path.GetDirectoryName(imagePath) ?? "";
                                 var ext = Path.GetExtension(imagePath);
                                 var baseName = Path.GetFileNameWithoutExtension(imagePath);
                                 var outputPath = Path.Combine(dir, baseName + "_upscaled" + ext);
-                                await IOFile.WriteAllBytesAsync(outputPath, upscaledData);
+                                var partial = PartialOutput.PathFor(outputPath);
+                                try
+                                {
+                                    await IOFile.WriteAllBytesAsync(partial, upscaledData);
+                                    PartialOutput.Commit(partial, outputPath);
+                                }
+                                finally
+                                {
+                                    PartialOutput.Discard(partial);
+                                }
 
                                 successCount++;
                                 results.Add(new
@@ -1397,7 +1410,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                             else
                             {
                                 failCount++;
-                                results.Add(new { type = imageType.ToString(), index = idx, success = false, error = "Upscaling returned empty result" });
+                                results.Add(new { type = imageType.ToString(), index = idx, success = false, error = "The AI service did not upscale this image" });
                             }
                         }
                         catch (Exception ex)
@@ -1430,6 +1443,7 @@ namespace JellyfinUpscalerPlugin.Controllers
         }
 
         [HttpPost("process")]
+        [Authorize(Policy = "RequiresElevation")]
         [Consumes(MediaTypeNames.Application.Json)]
         [Produces(MediaTypeNames.Application.Json)]
         public async Task<ActionResult<object>> ProcessVideo([FromBody] VideoProcessRequest request)
@@ -1513,6 +1527,7 @@ namespace JellyfinUpscalerPlugin.Controllers
         }
 
         [HttpPost("process/item/{itemId}")]
+        [Authorize(Policy = "RequiresElevation")]
         [Produces(MediaTypeNames.Application.Json)]
         public async Task<ActionResult<object>> ProcessItem(string itemId, [FromQuery] string? model = null, [FromQuery] int? scale = null)
         {
@@ -1566,6 +1581,7 @@ namespace JellyfinUpscalerPlugin.Controllers
         }
 
         [HttpGet("jobs")]
+        [Authorize(Policy = "RequiresElevation")]
         [Produces(MediaTypeNames.Application.Json)]
         public ActionResult<object> GetActiveJobs()
         {
@@ -1585,6 +1601,7 @@ namespace JellyfinUpscalerPlugin.Controllers
         }
 
         [HttpPost("jobs/{jobId}/pause")]
+        [Authorize(Policy = "RequiresElevation")]
         [Produces(MediaTypeNames.Application.Json)]
         public ActionResult<object> PauseJob(string jobId)
         {
@@ -1608,6 +1625,7 @@ namespace JellyfinUpscalerPlugin.Controllers
         }
 
         [HttpPost("jobs/{jobId}/resume")]
+        [Authorize(Policy = "RequiresElevation")]
         [Produces(MediaTypeNames.Application.Json)]
         public ActionResult<object> ResumeJob(string jobId)
         {
@@ -1631,6 +1649,7 @@ namespace JellyfinUpscalerPlugin.Controllers
         }
 
         [HttpPost("jobs/{jobId}/cancel")]
+        [Authorize(Policy = "RequiresElevation")]
         [Produces(MediaTypeNames.Application.Json)]
         public ActionResult<object> CancelJob(string jobId)
         {
@@ -1971,6 +1990,14 @@ namespace JellyfinUpscalerPlugin.Controllers
             }
         }
 
+        private static string ImageContentType(byte[] image) => image switch
+        {
+            [0x89, (byte)'P', (byte)'N', (byte)'G', ..] => "image/png",
+            [0xFF, 0xD8, ..] => "image/jpeg",
+            [(byte)'R', (byte)'I', (byte)'F', (byte)'F', _, _, _, _, (byte)'W', (byte)'E', (byte)'B', (byte)'P', ..] => "image/webp",
+            _ => "application/octet-stream"
+        };
+
         [HttpPost("upscale/image")]
         [Consumes("application/octet-stream")]
         [Produces("application/octet-stream")]
@@ -2011,7 +2038,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                 {
                     return StatusCode(503, new { error = "AI upscaling service unavailable" });
                 }
-                return File(upscaledImage, "image/jpeg");
+                return File(upscaledImage, ImageContentType(upscaledImage));
             }
             catch (Exception ex)
             {
@@ -2021,6 +2048,7 @@ namespace JellyfinUpscalerPlugin.Controllers
         }
 
         [HttpPost("preprocess")]
+        [Authorize(Policy = "RequiresElevation")]
         [Consumes(MediaTypeNames.Application.Json)]
         [Produces(MediaTypeNames.Application.Json)]
         public async Task<ActionResult<object>> PreProcessVideo([FromBody] PreProcessRequest request)
@@ -2071,78 +2099,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                     success = true,
                     pluginVersion = config.PluginVersion,
                     exportDate = DateTime.UtcNow.ToString("o"),
-                    settings = new
-                    {
-                        config.EnablePlugin,
-                        config.Model,
-                        config.ScaleFactor,
-                        config.QualityLevel,
-                        config.HardwareAcceleration,
-                        config.MaxConcurrentStreams,
-                        config.MaxVRAMUsage,
-                        config.CpuThreads,
-                        config.AiServiceUrl,
-                        config.PlayerButton,
-                        config.Notifications,
-                        config.AutoRetryButton,
-                        config.ButtonPosition,
-                        config.EnableComparisonView,
-                        config.EnablePerformanceMetrics,
-                        config.EnableAutoBenchmarking,
-                        config.EnablePreProcessingCache,
-                        config.MaxCacheAgeDays,
-                        config.CacheSizeMB,
-                        config.GpuDeviceIndex,
-                        // Quality Metrics & Face Enhancement
-                        config.EnableQualityMetrics,
-                        config.EnableFaceEnhancement,
-                        config.FaceEnhanceStrength,
-                        // Grain Management
-                        config.EnableGrainManagement,
-                        config.GrainDenoiseStrength,
-                        config.GrainReaddIntensity,
-                        // Model Management
-                        config.EnableCustomModelUpload,
-                        config.EnableAutoModelSelection,
-                        config.ModelFallbackChain,
-                        config.PreferredAnimeModel,
-                        config.PreferredLiveActionModel,
-                        config.EnableModelPreloading,
-                        config.ModelDiskQuotaMB,
-                        config.EnableModelAutoCleanup,
-                        config.ModelCleanupDays,
-                        // Output & Processing
-                        config.OutputCodec,
-                        config.MaxUpscaledFileSizeMB,
-                        config.EnableProcessingQueue,
-                        config.MaxQueueSize,
-                        config.PauseQueueDuringPlayback,
-                        config.PersistQueueAcrossRestarts,
-                        // Real-Time Upscaling
-                        config.EnableRealtimeUpscaling,
-                        config.RealtimeMode,
-                        config.RealtimeTargetFps,
-                        config.RealtimeCaptureWidth,
-                        // Notifications & Webhooks
-                        config.EnableProgressNotifications,
-                        WebhookUrl = "[REDACTED]",
-                        config.WebhookOnComplete,
-                        config.WebhookOnFailure,
-                        // Health & Monitoring
-                        config.EnableHealthMonitoring,
-                        config.HealthCheckIntervalSeconds,
-                        config.EnableGpuFallbackToCpu,
-                        config.CircuitBreakerThreshold,
-                        config.CircuitBreakerResetSeconds,
-                        // Scan Filtering
-                        config.MinResolutionWidth,
-                        config.MinResolutionHeight,
-                        config.MaxItemsPerScan,
-                        config.RestrictToUnwatchedContent,
-                        config.SkipUpscaledOnRescan,
-                        // API
-                        config.EnableApiDocs
-                    }
+                    settings = SettingsTransfer.Export(config)
                 });
             }
             catch (Exception ex)
@@ -2168,166 +2125,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                     return BadRequest(new { success = false, error = "Missing 'settings' property" });
                 }
 
-                // Apply each setting if present — wrap typed getters to handle type mismatches gracefully
-                var skipped = new System.Collections.Generic.List<string>();
-                void TryApply(string key, Action<System.Text.Json.JsonElement> apply)
-                {
-                    if (settings.TryGetProperty(key, out var val))
-                    {
-                        try { apply(val); }
-                        catch (InvalidOperationException)
-                        {
-                            skipped.Add(key);
-                            _logger.LogWarning("Settings import: skipping '{Key}' — wrong JSON type", key);
-                        }
-                    }
-                }
-
-                TryApply("EnablePlugin", val => config.EnablePlugin = val.GetBoolean());
-                TryApply("Model", val => config.Model = val.GetString() ?? "realesrgan-x4");
-                TryApply("ScaleFactor", val => config.ScaleFactor = val.GetInt32());
-                // v1.7.0 - QualityLevelRegistry single source of truth (UI-match: low/medium/high).
-                // Was {fast, medium, high} pre-v1.7.0 -- "low" was silently dropped on import.
-                TryApply("QualityLevel", val =>
-                {
-                    var ql = val.GetString() ?? "medium";
-                    if (QualityLevelRegistry.Levels.Contains(ql)) config.QualityLevel = ql;
-                });
-                TryApply("HardwareAcceleration", val => config.HardwareAcceleration = val.GetBoolean());
-                TryApply("MaxConcurrentStreams", val => config.MaxConcurrentStreams = val.GetInt32());
-                TryApply("MaxVRAMUsage", val => config.MaxVRAMUsage = val.GetInt32());
-                TryApply("CpuThreads", val => config.CpuThreads = val.GetInt32());
-                TryApply("AiServiceUrl", val =>
-                {
-                    var url = val.GetString() ?? "http://localhost:5000";
-                    if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == "http" || uri.Scheme == "https"))
-                        config.AiServiceUrl = url;
-                });
-                TryApply("PlayerButton", val => config.PlayerButton = val.GetBoolean());
-                TryApply("Notifications", val => config.Notifications = val.GetBoolean());
-                TryApply("AutoRetryButton", val => config.AutoRetryButton = val.GetBoolean());
-                // v1.7.0 - ButtonPositionRegistry single source of truth (UI-match: left/right/center).
-                // Was {left, right} pre-v1.7.0 -- "center" silently dropped despite full CSS+keyframes.
-                TryApply("ButtonPosition", val =>
-                {
-                    var pos = val.GetString() ?? "right";
-                    if (ButtonPositionRegistry.Positions.Contains(pos)) config.ButtonPosition = pos;
-                });
-                TryApply("EnableComparisonView", val => config.EnableComparisonView = val.GetBoolean());
-                TryApply("EnablePerformanceMetrics", val => config.EnablePerformanceMetrics = val.GetBoolean());
-                TryApply("EnableAutoBenchmarking", val => config.EnableAutoBenchmarking = val.GetBoolean());
-                TryApply("EnablePreProcessingCache", val => config.EnablePreProcessingCache = val.GetBoolean());
-                TryApply("MaxCacheAgeDays", val => config.MaxCacheAgeDays = val.GetInt32());
-                TryApply("CacheSizeMB", val => config.CacheSizeMB = val.GetInt32());
-                TryApply("GpuDeviceIndex", val => config.GpuDeviceIndex = Math.Max(0, val.GetInt32()));
-                // Quality Metrics & Face Enhancement
-                TryApply("EnableQualityMetrics", val => config.EnableQualityMetrics = val.GetBoolean());
-                TryApply("EnableFaceEnhancement", val => config.EnableFaceEnhancement = val.GetBoolean());
-                TryApply("FaceEnhanceStrength", val => config.FaceEnhanceStrength = val.GetDouble());
-                // Grain Management
-                TryApply("EnableGrainManagement", val => config.EnableGrainManagement = val.GetBoolean());
-                TryApply("GrainDenoiseStrength", val => config.GrainDenoiseStrength = val.GetInt32());
-                TryApply("GrainReaddIntensity", val => config.GrainReaddIntensity = val.GetDouble());
-                // Model Management
-                TryApply("EnableCustomModelUpload", val => config.EnableCustomModelUpload = val.GetBoolean());
-                TryApply("EnableAutoModelSelection", val => config.EnableAutoModelSelection = val.GetBoolean());
-                TryApply("ModelFallbackChain", val => config.ModelFallbackChain = val.GetString() ?? "");
-                TryApply("PreferredAnimeModel", val => config.PreferredAnimeModel = val.GetString() ?? "");
-                TryApply("PreferredLiveActionModel", val => config.PreferredLiveActionModel = val.GetString() ?? "");
-                TryApply("EnableModelPreloading", val => config.EnableModelPreloading = val.GetBoolean());
-                TryApply("ModelDiskQuotaMB", val => config.ModelDiskQuotaMB = val.GetInt32());
-                TryApply("EnableModelAutoCleanup", val => config.EnableModelAutoCleanup = val.GetBoolean());
-                TryApply("ModelCleanupDays", val => config.ModelCleanupDays = val.GetInt32());
-                // Output & Processing
-                // v1.6.1.23 (P0) - was a 3-entry inline list silently rejecting 9 of 12 UI options.
-                // CodecRegistry.OutputCodecs is the single source of truth, kept in lockstep with
-                // the #OutputCodec dropdown in configurationpage.html via CodecRegistryTests.
-                TryApply("OutputCodec", val =>
-                {
-                    var codec = val.GetString() ?? "libx264";
-                    if (CodecRegistry.OutputCodecs.Contains(codec)) config.OutputCodec = codec;
-                });
-                TryApply("MaxUpscaledFileSizeMB", val => config.MaxUpscaledFileSizeMB = Math.Max(0, val.GetInt64()));
-                TryApply("EnableProcessingQueue", val => config.EnableProcessingQueue = val.GetBoolean());
-                TryApply("MaxQueueSize", val => config.MaxQueueSize = val.GetInt32());
-                TryApply("PauseQueueDuringPlayback", val => config.PauseQueueDuringPlayback = val.GetBoolean());
-                TryApply("PersistQueueAcrossRestarts", val => config.PersistQueueAcrossRestarts = val.GetBoolean());
-                // Real-Time Upscaling
-                TryApply("EnableRealtimeUpscaling", val => config.EnableRealtimeUpscaling = val.GetBoolean());
-                // v1.7.1 - RealtimeModeRegistry single source of truth.
-                // UI exposes {auto, lanczos, anime4k, ai-webgpu, server}. Import additionally
-                // accepts {webgl} as backwards-compat alias for v1.6.x saved configs;
-                // player-integration.js re-maps webgl -> lanczos at runtime.
-                TryApply("RealtimeMode", val =>
-                {
-                    var mode = val.GetString() ?? "auto";
-                    if (RealtimeModeRegistry.AcceptedAtImport.Contains(mode)) config.RealtimeMode = mode;
-                });
-                TryApply("RealtimeTargetFps", val => config.RealtimeTargetFps = val.GetInt32());
-                TryApply("RealtimeCaptureWidth", val => config.RealtimeCaptureWidth = val.GetInt32());
-                // Notifications & Webhooks
-                TryApply("EnableProgressNotifications", val => config.EnableProgressNotifications = val.GetBoolean());
-                TryApply("WebhookUrl", val =>
-                {
-                    var url = val.GetString() ?? "";
-                    if (string.IsNullOrEmpty(url) || (Uri.TryCreate(url, UriKind.Absolute, out var wUri) && (wUri.Scheme == "http" || wUri.Scheme == "https")))
-                        config.WebhookUrl = url;
-                });
-                TryApply("WebhookOnComplete", val => config.WebhookOnComplete = val.GetBoolean());
-                TryApply("WebhookOnFailure", val => config.WebhookOnFailure = val.GetBoolean());
-                // Health & Monitoring
-                TryApply("EnableHealthMonitoring", val => config.EnableHealthMonitoring = val.GetBoolean());
-                TryApply("HealthCheckIntervalSeconds", val => config.HealthCheckIntervalSeconds = val.GetInt32());
-                TryApply("EnableGpuFallbackToCpu", val => config.EnableGpuFallbackToCpu = val.GetBoolean());
-                TryApply("CircuitBreakerThreshold", val => config.CircuitBreakerThreshold = val.GetInt32());
-                TryApply("CircuitBreakerResetSeconds", val => config.CircuitBreakerResetSeconds = val.GetInt32());
-                // Scan Filtering
-                TryApply("MinResolutionWidth", val => config.MinResolutionWidth = val.GetInt32());
-                TryApply("MinResolutionHeight", val => config.MinResolutionHeight = val.GetInt32());
-                TryApply("MaxItemsPerScan", val => config.MaxItemsPerScan = val.GetInt32());
-                TryApply("RestrictToUnwatchedContent", val => config.RestrictToUnwatchedContent = val.GetBoolean());
-                TryApply("SkipUpscaledOnRescan", val => config.SkipUpscaledOnRescan = val.GetBoolean());
-                // API
-                TryApply("EnableApiDocs", val => config.EnableApiDocs = val.GetBoolean());
-
-                // v1.7.0 - 18 properties that were silently lost on Settings-Import. Each
-                // had UI surface (or property in PluginConfiguration) but no TryApply, so a
-                // backup-restore reset them to defaults. Now imported.
-                TryApply("AiServiceApiToken", val => config.AiServiceApiToken = (val.GetString() ?? "").Trim());
-                TryApply("EnabledLibraryIds", val =>
-                {
-                    var ids = val.GetString() ?? "";
-                    if (System.Text.RegularExpressions.Regex.IsMatch(ids, @"^[a-fA-F0-9,\-]*$"))
-                        config.EnabledLibraryIds = ids;
-                });
-                TryApply("EnableFaceRestore", val => config.EnableFaceRestore = val.GetBoolean());
-                TryApply("FaceRestoreModel", val => config.FaceRestoreModel = val.GetString() ?? "gfpgan-v1.4");
-                TryApply("FaceRestoreMaxPerFrame", val => config.FaceRestoreMaxPerFrame = val.GetInt32());
-                TryApply("FaceRestoreMaxWidth", val => config.FaceRestoreMaxWidth = val.GetInt32());
-                TryApply("EnableVideoFilters", val => config.EnableVideoFilters = val.GetBoolean());
-                TryApply("ActiveFilterPreset", val =>
-                {
-                    var preset = val.GetString() ?? "none";
-                    if (VideoFilterService.SupportedPresets.Contains(preset)) config.ActiveFilterPreset = preset;
-                });
-                TryApply("FilterLutPath", val => { var p = val.GetString() ?? ""; if (!p.Contains("..")) config.FilterLutPath = p; });
-                TryApply("FilterBrightness", val => config.FilterBrightness = val.GetDouble());
-                TryApply("FilterContrast", val => config.FilterContrast = val.GetDouble());
-                TryApply("FilterSaturation", val => config.FilterSaturation = val.GetDouble());
-                TryApply("FilterGamma", val => config.FilterGamma = val.GetDouble());
-                TryApply("FilterSharpness", val => config.FilterSharpness = val.GetDouble());
-                TryApply("FilterVignette", val => config.FilterVignette = val.GetDouble());
-                TryApply("FilterDenoise", val => config.FilterDenoise = val.GetDouble());
-                TryApply("FilterColorTemperature", val => config.FilterColorTemperature = val.GetInt32());
-                TryApply("FilterFilmGrain", val => config.FilterFilmGrain = val.GetInt32());
-                // v1.8.2 - denoise-before-encode prefilter
-                TryApply("EnableDenoisePrefilter", val => config.EnableDenoisePrefilter = val.GetBoolean());
-                TryApply("DenoisePrefilterMethod", val =>
-                {
-                    var m = val.GetString() ?? "hqdn3d";
-                    if (VideoFilterService.SupportedDenoiseMethods.Contains(m)) config.DenoisePrefilterMethod = m.ToLowerInvariant();
-                });
-                TryApply("DenoisePrefilterStrength", val => config.DenoisePrefilterStrength = val.GetDouble());
+                var skipped = SettingsTransfer.Import(settings, config);
 
                 Plugin.Instance?.SaveConfiguration();
                 if (skipped.Count > 0)
@@ -2669,6 +2467,7 @@ namespace JellyfinUpscalerPlugin.Controllers
         }
 
         [HttpPost("face-restore/frame")]
+        [Authorize(Policy = "RequiresElevation")]
         public async Task<ActionResult> FaceRestoreFrame()
         {
             try
@@ -2720,6 +2519,7 @@ namespace JellyfinUpscalerPlugin.Controllers
         }
 
         [HttpPost("face-restore/load")]
+        [Authorize(Policy = "RequiresElevation")]
         [Produces(MediaTypeNames.Application.Json)]
         public async Task<ActionResult> FaceRestoreLoad([FromQuery] string model_name = "gfpgan-v1.4")
         {
@@ -2773,6 +2573,7 @@ namespace JellyfinUpscalerPlugin.Controllers
         /// Proxy: Unload the face-restore model to free VRAM.
         /// </summary>
         [HttpPost("face-restore/unload")]
+        [Authorize(Policy = "RequiresElevation")]
         [Produces(MediaTypeNames.Application.Json)]
         public async Task<ActionResult> FaceRestoreUnload()
         {
@@ -3156,6 +2957,7 @@ namespace JellyfinUpscalerPlugin.Controllers
         /// and optionally applies it to a provided image via FFmpeg.
         /// </summary>
         [HttpPost("filter-preview")]
+        [Authorize(Policy = "RequiresElevation")]
         [Produces(MediaTypeNames.Application.Json)]
         public ActionResult<object> FilterPreview([FromQuery] string? preset)
         {
@@ -3187,6 +2989,7 @@ namespace JellyfinUpscalerPlugin.Controllers
         /// and returns both the original and filtered frames as base64 JPEG.
         /// </summary>
         [HttpGet("filter-preview/frame/{itemId}")]
+        [Authorize(Policy = "RequiresElevation")]
         [Produces(MediaTypeNames.Application.Json)]
         public async Task<ActionResult<object>> GetFilterPreviewFrame(
             string itemId,

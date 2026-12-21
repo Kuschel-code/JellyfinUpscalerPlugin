@@ -192,9 +192,18 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
                 // upgrade from realesrgan-x4 to drct-l-x4). Both check-paths (filename suffix and
                 // sibling-file-exists) are gated by the same toggle for symmetric behavior.
                 var fileName = Path.GetFileNameWithoutExtension(video.Path);
-                if (config.SkipUpscaledOnRescan && fileName.EndsWith("_upscaled", StringComparison.OrdinalIgnoreCase))
+                // An output whose source is still there is never a source itself, whatever the toggle
+                // says: re-processing starts from the original, not from film_upscaled_upscaled.mkv.
+                if (LibraryScanPlan.IsUpscaledCopy(video.Path) ||
+                    (config.SkipUpscaledOnRescan && fileName.EndsWith("_upscaled", StringComparison.OrdinalIgnoreCase)))
                 {
                     alreadyUpscaledCount++;
+                    continue;
+                }
+
+                if (config.SkipDuplicatesAndCopies && LibraryScanPlan.IsFileCopy(video.Path))
+                {
+                    _logger.LogDebug("AI Upscaler: Skipping {Name} - copy of another file", video.Name);
                     continue;
                 }
 
@@ -379,15 +388,14 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
                     var result = await _videoProcessor.ProcessVideoAsync(
                         inputPath, outputPath, options, cancellationToken);
 
+                    // VideoProcessor sends the webhook and leaves nothing behind when a job fails;
+                    // an upscaled file that is already there stays until a new one is complete.
                     if (result.Success)
                     {
                         successCount++;
                         _logger.LogInformation(
                             "AI Upscaler: Successfully upscaled: {Name} -> {Output}",
                             video.Name, Path.GetFileName(outputPath));
-
-                        // Fire webhook notification (fire-and-forget)
-                        _ = _upscalerCore.SendWebhookAsync("complete", video.Name, true);
                     }
                     else
                     {
@@ -395,16 +403,6 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
                         _logger.LogWarning(
                             "AI Upscaler: Failed to upscale {Name}: {Error}",
                             video.Name, result.Error);
-
-                        // Fire webhook notification (fire-and-forget)
-                        _ = _upscalerCore.SendWebhookAsync("failure", video.Name, false, result.Error);
-
-                        // Clean up partial output
-                        if (File.Exists(outputPath))
-                        {
-                            try { File.Delete(outputPath); }
-                            catch (Exception ex) { _logger.LogWarning(ex, "AI Upscaler: Failed to cleanup partial output: {Path}", outputPath); }
-                        }
                     }
                 }
                 catch (OperationCanceledException)
@@ -419,13 +417,6 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
 
                     // Fire webhook notification (fire-and-forget)
                     _ = _upscalerCore.SendWebhookAsync("failure", video.Name, false, ex.Message);
-
-                    // Clean up partial output
-                    if (File.Exists(outputPath))
-                    {
-                        try { File.Delete(outputPath); }
-                        catch (Exception cleanupEx) { _logger.LogWarning(cleanupEx, "AI Upscaler: Failed to cleanup partial output: {Path}", outputPath); }
-                    }
                 }
             }
 

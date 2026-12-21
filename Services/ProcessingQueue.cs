@@ -35,6 +35,8 @@ namespace JellyfinUpscalerPlugin.Services
         private readonly System.Threading.Timer _persistTimer;
         private readonly SemaphoreSlim _persistGate = new(1, 1);
         private const int PERSIST_DEBOUNCE_MS = 500;
+        // A job that takes the server down with it must not do so on every start.
+        private const int MaxRestarts = 3;
 
         private PluginConfiguration Config => Plugin.Instance?.Configuration ?? new PluginConfiguration();
 
@@ -202,6 +204,7 @@ namespace JellyfinUpscalerPlugin.Services
                     // blocking; false simply means the worker had already claimed it.
                     if (wasPending) _signal.Wait(0);
                     job.Status = QueueJobStatus.Cancelled;
+                    job.CompletedAt = DateTime.UtcNow;
                     _completedJobs[jobId] = job;
                     RequestPersist();
                     _logger.LogInformation("Job {JobId} cancelled", jobId);
@@ -321,17 +324,24 @@ namespace JellyfinUpscalerPlugin.Services
             // Single in-flight writer at a time.
             if (!await _persistGate.WaitAsync(0).ConfigureAwait(false))
             {
-                // Another writer running - it will pick up the latest snapshot, our
-                // queue mutation already happened before _persistTimer was rearmed.
+                // The running writer took its snapshot before this change, so write again after it.
+                RequestPersist();
                 return;
             }
             try
             {
+                // The running job belongs in the file as well: it leaves the queue when it starts,
+                // and a restart during a film that takes hours used to forget it.
                 List<QueuedJob> snapshot;
-                lock (_queueLock) { snapshot = _queue.ToList(); }
+                lock (_queueLock) { snapshot = _activeJobs.Values.Concat(_queue).ToList(); }
 
                 var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
-                await File.WriteAllTextAsync(_persistPath, json).ConfigureAwait(false);
+                var temp = _persistPath + ".tmp";
+                // Jellyfin only names a plugin's data folder, it does not create it. On a normal
+                // installation every write failed here and the queue was never saved.
+                Directory.CreateDirectory(Path.GetDirectoryName(_persistPath)!);
+                await File.WriteAllTextAsync(temp, json).ConfigureAwait(false);
+                File.Move(temp, _persistPath, overwrite: true);
             }
             catch (Exception ex)
             {
@@ -343,6 +353,13 @@ namespace JellyfinUpscalerPlugin.Services
             }
         }
 
+        /// <summary>Write the queue now. The debounce timer does not get to run during a shutdown.</summary>
+        public Task FlushAsync()
+        {
+            _persistTimer.Change(System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
+            return PersistDebouncedAsync();
+        }
+
         private void LoadPersistedQueue()
         {
             if (_persistPath == null || !File.Exists(_persistPath)) return;
@@ -352,17 +369,29 @@ namespace JellyfinUpscalerPlugin.Services
                 var jobs = JsonSerializer.Deserialize<List<QueuedJob>>(json);
                 if (jobs != null)
                 {
+                    var restored = 0;
                     lock (_queueLock)
                     {
-                        foreach (var job in jobs.Where(j => j.Status == QueueJobStatus.Pending))
+                        foreach (var job in jobs)
                         {
-                            _queue.Add(job);
+                            if (job.Status == QueueJobStatus.Processing)
+                            {
+                                if (++job.Restarts > MaxRestarts)
+                                {
+                                    _logger.LogError("Queued job {Name} was interrupted {Count} times by a restart; giving up on it",
+                                        job.ItemName, MaxRestarts);
+                                    continue;
+                                }
+                                job.Status = QueueJobStatus.Pending;
+                                job.StartedAt = null;
+                            }
+                            if (job.Status != QueueJobStatus.Pending || !_queue.Add(job)) continue;
                             _jobLookup[job.JobId] = job;
+                            restored++;
                         }
                     }
                     // Signal for each restored job
-                    for (int i = 0; i < jobs.Count(j => j.Status == QueueJobStatus.Pending); i++)
-                        _signal.Release();
+                    if (restored > 0) _signal.Release(restored);
 
                     _logger.LogInformation("Restored {Count} queued jobs from disk", _queue.Count);
                 }
@@ -390,6 +419,8 @@ namespace JellyfinUpscalerPlugin.Services
         public DateTime? CompletedAt { get; set; }
         public QueueJobStatus Status { get; set; }
         public string? Error { get; set; }
+        /// <summary>How often a server restart interrupted this job.</summary>
+        public int Restarts { get; set; }
     }
 
     public enum QueueJobStatus

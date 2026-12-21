@@ -56,6 +56,38 @@ namespace JellyfinUpscalerPlugin.Services
         }
 
         /// <summary>
+        /// Send one frame, waiting out a busy service like <see cref="UpscaleImageAsync"/> does. The
+        /// HDR, multi-frame and piped paths post on their own, and a single 429 used to abort a film
+        /// hours into the job. The request is built per attempt; a client timeout is reported as
+        /// one instead of looking like the user cancelled.
+        /// </summary>
+        internal static async Task<HttpResponseMessage> PostWhenFreeAsync(
+            HttpClient client, string url, Func<HttpContent> createContent, ILogger logger,
+            CancellationToken cancellationToken, Func<TimeSpan, CancellationToken, Task>? delay = null)
+        {
+            for (var busyRetry = 1; ; busyRetry++)
+            {
+                HttpResponseMessage response;
+                try
+                {
+                    using var content = createContent();
+                    response = await client.PostAsync(url, content, cancellationToken);
+                }
+                catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    throw new TimeoutException("The AI service did not answer in time.", ex);
+                }
+
+                if (!IsBusy(response.StatusCode) || busyRetry > MaxBusyRetries) return response;
+                var wait = BusyWait(response, busyRetry);
+                logger.LogWarning("AI service is busy (HTTP {StatusCode}); waiting {Wait:F0}s before retry {Retry}/{Max}",
+                    (int)response.StatusCode, wait.TotalSeconds, busyRetry, MaxBusyRetries);
+                response.Dispose();
+                await (delay ?? Task.Delay)(wait, cancellationToken);
+            }
+        }
+
+        /// <summary>
         /// Invalidate the health check cache so the next call does a fresh check.
         /// Call this when the AI Service URL changes or before explicit Test Connection.
         /// </summary>
@@ -197,9 +229,18 @@ namespace JellyfinUpscalerPlugin.Services
             return null;
         }
 
-        // Track which model is currently loaded on the AI service to avoid redundant load calls
-        private volatile string? _currentlyLoadedModel;
         private readonly SemaphoreSlim _modelLoadSemaphore = new(1, 1);
+        // The model last seen active, and when. Guarded by _modelLoadSemaphore.
+        private string? _confirmedModel;
+        private DateTime _confirmedAt;
+        private static readonly TimeSpan ConfirmedModelGrace = TimeSpan.FromMinutes(2);
+
+        private bool Confirm(string model)
+        {
+            _confirmedModel = model;
+            _confirmedAt = DateTime.UtcNow;
+            return true;
+        }
 
         /// <summary>
         /// Ensure the specified model is downloaded and loaded on the AI service.
@@ -207,40 +248,24 @@ namespace JellyfinUpscalerPlugin.Services
         /// </summary>
         public async Task<bool> EnsureModelLoadedAsync(string modelName, CancellationToken cancellationToken = default)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            // Quick volatile read: skip if already loaded (no lock needed)
-            if (string.Equals(_currentlyLoadedModel, modelName, StringComparison.Ordinal))
-            {
-                return true;
-            }
-
-            // Serialize model loading to prevent concurrent load races
             await _modelLoadSemaphore.WaitAsync(cancellationToken);
             try
             {
-                // Double-check after acquiring semaphore
-                if (string.Equals(_currentlyLoadedModel, modelName, StringComparison.Ordinal))
+                // A restart or another client can change the active model between calls.
+                // Recheck inside the lock so queued callers see any preceding load.
+                var status = await GetServiceStatusAsync(cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (status?.CurrentModel == modelName)
                 {
+                    return Confirm(modelName);
+                }
+                if (status == null && _confirmedModel == modelName &&
+                    DateTime.UtcNow - _confirmedAt < ConfirmedModelGrace)
+                {
+                    // No answer is not "another model": a busy service misses a status call, and
+                    // reloading then rebuilds the session under every frame still in flight. If the
+                    // model really is gone, the upscale request itself says so.
                     return true;
-                }
-
-                // Check service status to see what's actually loaded
-                try
-                {
-                    var status = await GetServiceStatusAsync(cancellationToken);
-                    if (status?.CurrentModel == modelName)
-                    {
-                        _currentlyLoadedModel = modelName;
-                        return true;
-                    }
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    // v1.7.1 - elevated from LogDebug to LogWarning. Pre-load status check
-                    // failures often indicate the AI service is offline, which is the root
-                    // cause of cascading downstream failures. Surface it at Warning level
-                    // so it appears in the operator console without enabling debug logs.
-                    _logger.LogWarning(ex, "Could not check service status before model load, proceeding anyway");
                 }
 
                 _logger.LogInformation("Switching AI model to: {Model}", modelName);
@@ -262,8 +287,8 @@ namespace JellyfinUpscalerPlugin.Services
                 cancellationToken.ThrowIfCancellationRequested();
                 if (loaded)
                 {
-                    _currentlyLoadedModel = modelName;
                     _logger.LogInformation("Model {Model} loaded successfully", modelName);
+                    Confirm(modelName);
                 }
                 else
                 {
