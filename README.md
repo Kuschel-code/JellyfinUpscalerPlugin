@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="#download-statistics"><img alt="23,144 GitHub ZIP downloads" src="https://img.shields.io/badge/GitHub%20downloads-23%2C144-8054CB?style=flat-square&amp;logo=github&amp;labelColor=212940"></a>
+  <a href="#download-statistics"><img alt="23,218 GitHub ZIP downloads" src="https://img.shields.io/badge/GitHub%20downloads-23%2C218-8054CB?style=flat-square&amp;logo=github&amp;labelColor=212940"></a>
   <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Kuschel-code/JellyfinUpscalerPlugin?style=flat-square&amp;label=Stars&amp;logo=github&amp;labelColor=212940&amp;color=7355C7"></a>
   <a href="https://hub.docker.com/r/kuscheltier/jellyfin-ai-upscaler"><img alt="Docker pulls" src="https://img.shields.io/docker/pulls/kuscheltier/jellyfin-ai-upscaler?style=flat-square&amp;logo=docker&amp;label=Docker%20pulls&amp;labelColor=212940&amp;color=087EA9"></a>
   <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/actions/workflows/build.yml"><img alt="Build status on main" src="https://img.shields.io/github/actions/workflow/status/Kuschel-code/JellyfinUpscalerPlugin/build.yml?branch=main&amp;style=flat-square&amp;label=Build&amp;labelColor=212940"></a>
