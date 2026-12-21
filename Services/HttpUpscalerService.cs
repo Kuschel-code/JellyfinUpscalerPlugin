@@ -56,6 +56,38 @@ namespace JellyfinUpscalerPlugin.Services
         }
 
         /// <summary>
+        /// Send one frame, waiting out a busy service like <see cref="UpscaleImageAsync"/> does. The
+        /// HDR, multi-frame and piped paths post on their own, and a single 429 used to abort a film
+        /// hours into the job. The request is built per attempt; a client timeout is reported as
+        /// one instead of looking like the user cancelled.
+        /// </summary>
+        internal static async Task<HttpResponseMessage> PostWhenFreeAsync(
+            HttpClient client, string url, Func<HttpContent> createContent, ILogger logger,
+            CancellationToken cancellationToken, Func<TimeSpan, CancellationToken, Task>? delay = null)
+        {
+            for (var busyRetry = 1; ; busyRetry++)
+            {
+                HttpResponseMessage response;
+                try
+                {
+                    using var content = createContent();
+                    response = await client.PostAsync(url, content, cancellationToken);
+                }
+                catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    throw new TimeoutException("The AI service did not answer in time.", ex);
+                }
+
+                if (!IsBusy(response.StatusCode) || busyRetry > MaxBusyRetries) return response;
+                var wait = BusyWait(response, busyRetry);
+                logger.LogWarning("AI service is busy (HTTP {StatusCode}); waiting {Wait:F0}s before retry {Retry}/{Max}",
+                    (int)response.StatusCode, wait.TotalSeconds, busyRetry, MaxBusyRetries);
+                response.Dispose();
+                await (delay ?? Task.Delay)(wait, cancellationToken);
+            }
+        }
+
+        /// <summary>
         /// Invalidate the health check cache so the next call does a fresh check.
         /// Call this when the AI Service URL changes or before explicit Test Connection.
         /// </summary>
@@ -198,6 +230,17 @@ namespace JellyfinUpscalerPlugin.Services
         }
 
         private readonly SemaphoreSlim _modelLoadSemaphore = new(1, 1);
+        // The model last seen active, and when. Guarded by _modelLoadSemaphore.
+        private string? _confirmedModel;
+        private DateTime _confirmedAt;
+        private static readonly TimeSpan ConfirmedModelGrace = TimeSpan.FromMinutes(2);
+
+        private bool Confirm(string model)
+        {
+            _confirmedModel = model;
+            _confirmedAt = DateTime.UtcNow;
+            return true;
+        }
 
         /// <summary>
         /// Ensure the specified model is downloaded and loaded on the AI service.
@@ -214,6 +257,14 @@ namespace JellyfinUpscalerPlugin.Services
                 cancellationToken.ThrowIfCancellationRequested();
                 if (status?.CurrentModel == modelName)
                 {
+                    return Confirm(modelName);
+                }
+                if (status == null && _confirmedModel == modelName &&
+                    DateTime.UtcNow - _confirmedAt < ConfirmedModelGrace)
+                {
+                    // No answer is not "another model": a busy service misses a status call, and
+                    // reloading then rebuilds the session under every frame still in flight. If the
+                    // model really is gone, the upscale request itself says so.
                     return true;
                 }
 
@@ -237,6 +288,7 @@ namespace JellyfinUpscalerPlugin.Services
                 if (loaded)
                 {
                     _logger.LogInformation("Model {Model} loaded successfully", modelName);
+                    Confirm(modelName);
                 }
                 else
                 {

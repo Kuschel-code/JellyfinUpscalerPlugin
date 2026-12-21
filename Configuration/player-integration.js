@@ -768,12 +768,12 @@
         _updateFpsDisplay: function() {
             var el = document.getElementById('aiUpscalerFpsOverlay');
             if (!el) return;
-            var modeLabel = this._mode === 'server' ? 'Server' : 'WebGL';
+            var modeLabel = PlayerIntegration._modeLabel(this._mode);
             var modelLabel = '';
             if (this._mode === 'server' && this._benchmarkResult && this._benchmarkResult.model) {
                 modelLabel = ' ' + this._benchmarkResult.model;
             }
-            el.textContent = 'AI ' + this._currentFps + 'fps | ' + modeLabel + modelLabel;
+            el.textContent = this._currentFps + ' fps | ' + modeLabel + modelLabel;
             el.style.color = this._currentFps >= 20 ? '#34d399' : this._currentFps >= 10 ? '#fbbf24' : '#ef4444';
         },
 
@@ -2086,6 +2086,7 @@
             // Any manual slider adjust transitions to 'custom' — clears preset highlight.
             this._filterState.preset = 'custom';
             this._filterState.enabled = true;
+            this._filterState.dirty = true;
             var valEl = menu.querySelector('[data-slider-val="' + key + '"]');
             if (valEl) valEl.textContent = (v > 0 ? '+' : '') + v;
             this._syncSliderFill(slider);
@@ -2099,6 +2100,13 @@
             var key = slider.getAttribute('data-adv-slider');
             var v = parseFloat(slider.value);
             if (!isNaN(v)) this._filterState[key] = v;
+            // The server reads these values only for the custom look, like the live sliders above:
+            // moving one under a preset used to save a number that nothing applied.
+            this._filterState.preset = 'custom';
+            this._filterState.enabled = true;
+            this._filterState.dirty = true;
+            this._markPreset(menu, null);
+            this._applyFilterState(this._filterState);
             var valEl = menu.querySelector('[data-adv-val="' + key + '"]');
             if (valEl) valEl.textContent = (key === 'colorTemperature' || key === 'filmGrain') ? v.toFixed(0) : v.toFixed(2);
             this._syncSliderFill(slider);
@@ -2108,6 +2116,7 @@
             if (!this._filterState) this._filterState = this._defaultFilterState();
             this._filterState.preset = preset;
             this._filterState.enabled = (preset !== 'none');
+            this._filterState.dirty = true;
             // Reset the 3 live sliders — presets define their own look.
             this._filterState.brightness = 0;
             this._filterState.contrast = 0;
@@ -2165,20 +2174,62 @@
             if (dot) dot.classList.toggle('ai-menu__tab-live--on', isLive);
         },
 
+        // The server stores what ffmpeg's eq filter takes. There, brightness is an offset (0.5 turns
+        // mid-grey white) while the CSS preview multiplies, so the slider maps to half its preview
+        // value; contrast and saturation are factors in both.
+        _sliderToServer: function(key, v) {
+            return key === 'brightness' ? v * 0.005 : 1 + v * 0.01;
+        },
+
+        _sliderFromServer: function(key, value) {
+            var def = LIVE_SLIDERS.filter(function(s) { return s.key === key; })[0];
+            var v = Number(value);
+            if (value === undefined || value === null || isNaN(v)) return def.def;
+            v = Math.round(key === 'brightness' ? v / 0.005 : (v - 1) / 0.01);
+            return Math.max(def.min, Math.min(def.max, v));
+        },
+
+        // Put every slider and tile where the state says it is.
+        _syncFilterControls: function(menu) {
+            var st = this._filterState;
+            var sliders = menu.querySelectorAll('[data-slider]');
+            for (var i = 0; i < sliders.length; i++) {
+                var k = sliders[i].getAttribute('data-slider');
+                sliders[i].value = st[k];
+                this._syncSliderFill(sliders[i]);
+                var valEl = menu.querySelector('[data-slider-val="' + k + '"]');
+                if (valEl) valEl.textContent = (st[k] > 0 ? '+' : '') + st[k];
+            }
+            var advSliders = menu.querySelectorAll('[data-adv-slider]');
+            for (var a = 0; a < advSliders.length; a++) {
+                var ak = advSliders[a].getAttribute('data-adv-slider');
+                advSliders[a].value = st[ak];
+                this._syncSliderFill(advSliders[a]);
+                var advVal = menu.querySelector('[data-adv-val="' + ak + '"]');
+                if (advVal) advVal.textContent = String(st[ak]);
+            }
+            this._markPreset(menu, st.preset);
+        },
+
         _loadFilterConfig: function() {
             if (!window.ApiClient) return;
             var self = this;
             var url = ApiClient.getUrl('Upscaler/filter-config');
             ApiClient.ajax({ type: 'GET', url: url, dataType: 'json' }).then(function(resp) {
                 if (!resp) return;
-                // Merge server state into client state. We preserve any slider moves
-                // the user already made this session (don't clobber active edits).
+                // The stored look replaces the local one, unless there are edits not saved yet.
                 var cur = self._filterState;
-                if (!cur || (cur.brightness === 0 && cur.contrast === 0 && cur.saturation === 0)) {
+                if (cur && cur.dirty) {
+                    cur.canSave = true;
+                } else {
+                    // The three live sliders matter for the custom look only; a preset has its own.
+                    var custom = resp.enabled !== false && resp.preset === 'custom';
                     self._filterState = {
                         enabled: !!resp.enabled,
-                        preset: resp.preset || 'none',
-                        brightness: 0, contrast: 0, saturation: 0,
+                        preset: resp.enabled === false ? 'none' : (resp.preset || 'none'),
+                        brightness: custom ? self._sliderFromServer('brightness', resp.brightness) : 0,
+                        contrast: custom ? self._sliderFromServer('contrast', resp.contrast) : 0,
+                        saturation: custom ? self._sliderFromServer('saturation', resp.saturation) : 0,
                         gamma: resp.gamma || 1.0,
                         sharpness: resp.sharpness || 0,
                         colorTemperature: resp.colorTemperature || 6500,
@@ -2188,15 +2239,14 @@
                         canSave: true // server responded — we'll let the POST discover non-admin
                     };
                     self._applyFilterState(self._filterState);
-                    // Update UI to reflect loaded state
-                    var menu = document.querySelector('#aiUpscalerQuickMenu');
-                    if (menu) {
-                        self._markPreset(menu, self._filterState.preset);
-                        // The pane was rendered before this answer arrived, with Save
-                        // disabled; the server has now answered, so let the POST decide.
-                        var save = menu.querySelector('[data-action="filter-save"]');
-                        if (save) { save.disabled = false; save.removeAttribute('title'); }
-                    }
+                }
+                var menu = document.querySelector('#aiUpscalerQuickMenu');
+                if (menu) {
+                    self._syncFilterControls(menu);
+                    // The pane was rendered before this answer arrived, with Save
+                    // disabled; the server has now answered, so let the POST decide.
+                    var save = menu.querySelector('[data-action="filter-save"]');
+                    if (save) { save.disabled = false; save.removeAttribute('title'); }
                 }
             }).catch(function(err) {
                 console.warn('AI Upscaler: filter-config fetch failed:', err);
@@ -2207,25 +2257,8 @@
             var canSave = !!(this._filterState && this._filterState.canSave);
             this._filterState = this._defaultFilterState();
             this._filterState.canSave = canSave;
-            // Reflect default state in all controls
-            var sliders = menu.querySelectorAll('[data-slider]');
-            for (var i = 0; i < sliders.length; i++) {
-                sliders[i].value = 0;
-                this._syncSliderFill(sliders[i]);
-                var k = sliders[i].getAttribute('data-slider');
-                var valEl = menu.querySelector('[data-slider-val="' + k + '"]');
-                if (valEl) valEl.textContent = '0';
-            }
-            // The advanced sliders reset too, so what they show matches what Save sends.
-            var advSliders = menu.querySelectorAll('[data-adv-slider]');
-            for (var a = 0; a < advSliders.length; a++) {
-                var ak = advSliders[a].getAttribute('data-adv-slider');
-                advSliders[a].value = this._filterState[ak];
-                this._syncSliderFill(advSliders[a]);
-                var advVal = menu.querySelector('[data-adv-val="' + ak + '"]');
-                if (advVal) advVal.textContent = String(this._filterState[ak]);
-            }
-            this._markPreset(menu, 'none');
+            this._filterState.dirty = true;
+            this._syncFilterControls(menu);
             this._applyFilterState(this._filterState);
             this.showPlayerNotification('Filters reset', 'info');
         },
@@ -2237,9 +2270,9 @@
             var body = {
                 enabled: st.enabled,
                 preset: st.preset === 'custom' ? 'custom' : st.preset,
-                brightness: Math.max(-1, Math.min(1, st.brightness * 0.02)),
-                contrast: Math.max(0, Math.min(3, 1 + st.contrast * 0.02)),
-                saturation: Math.max(0, Math.min(3, 1 + st.saturation * 0.01)),
+                brightness: this._sliderToServer('brightness', st.brightness),
+                contrast: this._sliderToServer('contrast', st.contrast),
+                saturation: this._sliderToServer('saturation', st.saturation),
                 gamma: st.gamma,
                 sharpness: st.sharpness,
                 colorTemperature: Math.round(st.colorTemperature),
@@ -2252,6 +2285,7 @@
                 type: 'POST', url: url, contentType: 'application/json',
                 data: JSON.stringify(body), dataType: 'json'
             }).then(function() {
+                st.dirty = false;
                 PlayerIntegration.showPlayerNotification('Filter settings saved', 'success');
                 if (btn) { btn.disabled = false; btn.textContent = 'Save'; }
             }).catch(function(err) {
@@ -2392,6 +2426,8 @@
                         'Upscaling ' + (newState ? 'enabled' : 'disabled'),
                         newState ? 'success' : 'warning'
                     );
+                    // Applies to the running video too; with the switch off this only stops it.
+                    return PlayerIntegration.startRealtimeUpscaling();
                 });
             }).catch(function(err) {
                 console.error('AI Upscaler: toggling upscaling failed', err);
@@ -2638,6 +2674,7 @@
             var generation = RealtimeUpscaler._generation;
             return this.getPluginConfig().then(function(config) {
                 if (generation !== RealtimeUpscaler._generation) return;
+                if (config.EnablePlugin === false) return;
                 if (config.EnableRealtimeUpscaling === false && config.EnableObjectMasking !== true) return;
 
                 var video = PlayerIntegration.findVideoElement();

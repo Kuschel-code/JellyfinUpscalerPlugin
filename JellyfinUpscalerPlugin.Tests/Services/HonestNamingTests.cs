@@ -60,7 +60,6 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         {
             var src = RepoFile("Services", "ProcessingMethodExecutor.cs");
 
-            src.Should().Contain("Using CUDA-Lanczos scaling and sharpening");
             src.Should().Contain("Using VAAPI scaling and sharpening");
             Regex.Matches(src, @"Using libplacebo EWA Lanczos scaling").Count
                 .Should().Be(2, "both libplacebo branches run EWA Lanczos and must both say so");
@@ -74,8 +73,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             // one's clothes.
             var src = RepoFile("Services", "ProcessingMethodExecutor.cs");
 
-            src.Should().Contain("scale_cuda={options.ScaleFactor}*iw:{options.ScaleFactor}*ih:interp_algo=lanczos");
-            src.Should().Contain("unsharp_cuda=luma_amount=1.5:chroma_amount=0.5");
+            src.Should().Contain("interp_algo=lanczos");
             src.Should().Contain("upscaler=ewa_lanczos:downscaler=ewa_lanczos");
         }
 

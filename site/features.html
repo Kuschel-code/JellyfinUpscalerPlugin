@@ -19,7 +19,7 @@
     <div class="card"><h3>6 hardware backends</h3><p>NVIDIA CUDA (TensorRT opt-in with compatible libraries), Intel OpenVINO, AMD ROCm, Apple Docker (CPU), Vulkan (ncnn), CPU-only. Auto-detected on service startup, routed per-model based on benchmark history.</p></div>
     <div class="card"><h3>5 processing strategies</h3><p>Real-time (per-frame passthrough), Frame-by-Frame (batch of N frames), Batch (multi-segment), Multi-Frame (temporal), Real-Time AI (throttled queue).</p></div>
     <div class="card"><h3>Pre-processing cache</h3><p>Upscaled frames persist to disk keyed by (file hash, model, scale). Replaying a processed video costs zero GPU cycles.</p></div>
-    <div class="card"><h3>Stream-copy codec path</h3><p>When you only want filters applied without re-encoding, stream-copy mode keeps the original video bitstream and copies audio 1:1.</p></div>
+    <div class="card"><h3>Original audio and subtitles</h3><p>Only the picture is encoded again. Audio tracks, chapters, subtitles and embedded fonts are copied from your original file. MP4 files cannot hold picture subtitles such as PGS, so those stay in the original.</p></div>
     <div class="card"><h3>Hardware-accel encoder defaults</h3><p>12 codec options, each with tuned parameters - libsvtav1 <code>-preset 6 -crf 30</code>, libaom-av1 <code>-cpu-used 4</code>, NVENC <code>-cq per H/HEVC/AV1</code>, QSV <code>global_quality</code>.</p></div>
   </div>
 

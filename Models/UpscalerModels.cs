@@ -115,7 +115,12 @@ namespace JellyfinUpscalerPlugin.Models
         public string? MasteringDisplayMetadata { get; set; }
         public string? ContentLightMetadata { get; set; }
         public bool IsInterlaced { get; set; }
+        /// <summary>Display aspect ratio: the pixel shape is included.</summary>
         public double AspectRatio { get; set; }
+        /// <summary>Pixel shape as "N/D" when pixels are not square (DVD, anamorphic), else null.</summary>
+        public string? SampleAspectRatio { get; set; }
+        /// <summary>ffprobe codec names in stream order; null when the file was not analyzed.</summary>
+        public string[]? SubtitleCodecs { get; set; }
         public int BitDepth { get; set; } = 8;
         public string ColorTransfer { get; set; } = "";
         public string ColorPrimaries { get; set; } = "";

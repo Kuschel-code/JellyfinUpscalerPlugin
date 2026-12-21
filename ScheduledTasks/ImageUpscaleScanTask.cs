@@ -252,7 +252,18 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
                         var ext = Path.GetExtension(imagePath);
                         var baseName = Path.GetFileNameWithoutExtension(imagePath);
                         var outputPath = Path.Combine(dir, baseName + "_upscaled" + ext);
-                        await File.WriteAllBytesAsync(outputPath, upscaledData, cancellationToken);
+                        // The scan skips an image whose _upscaled file exists, so half a file
+                        // from an interrupted write would stay broken for good.
+                        var partial = PartialOutput.PathFor(outputPath);
+                        try
+                        {
+                            await File.WriteAllBytesAsync(partial, upscaledData, cancellationToken);
+                            PartialOutput.Commit(partial, outputPath);
+                        }
+                        finally
+                        {
+                            PartialOutput.Discard(partial);
+                        }
 
                         successCount++;
                         _logger.LogInformation("AI Upscaler Images: Upscaled {Type} for {Name}: {Input} -> {Output}",

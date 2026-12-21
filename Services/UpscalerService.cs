@@ -24,6 +24,7 @@ namespace JellyfinUpscalerPlugin.Services
         private Timer? _monitorTimer;
         private CancellationTokenSource? _queueCts;
         private Task? _queueWorkerTask;
+        private static readonly TimeSpan ServiceOutageTolerance = TimeSpan.FromMinutes(10);
 
         public UpscalerService(
             ILogger<UpscalerService> logger,
@@ -80,6 +81,7 @@ namespace JellyfinUpscalerPlugin.Services
                 }
                 catch (OperationCanceledException) { }
             }
+            await _queue.FlushAsync();
         }
 
         /// <summary>
@@ -115,8 +117,25 @@ namespace JellyfinUpscalerPlugin.Services
                         }
                     }
 
+                    // Jellyfin starts this worker before it has looked for ffmpeg, so jobs restored
+                    // from the last run failed within the first second.
+                    for (var i = 0; i < 120 && !_videoProcessor.ServerKnowsFFmpeg; i++)
+                        await Task.Delay(1000, ct);
+
                     // Check Docker service is available
-                    if (!await _httpUpscaler.IsServiceAvailableAsync(ct))
+                    // A container update or a reboot takes minutes; failing at once emptied the
+                    // whole queue in that time, one job after the other.
+                    var giveUpAt = DateTime.UtcNow + ServiceOutageTolerance;
+                    var available = await _httpUpscaler.IsServiceAvailableAsync(ct);
+                    while (!available && DateTime.UtcNow < giveUpAt)
+                    {
+                        _logger.LogWarning("AI service unavailable; queue job {JobId} waits", job.JobId);
+                        await Task.Delay(TimeSpan.FromSeconds(30), ct);
+                        _httpUpscaler.InvalidateHealthCache();
+                        available = await _httpUpscaler.IsServiceAvailableAsync(ct);
+                    }
+                    ct.ThrowIfCancellationRequested();
+                    if (!available)
                     {
                         _queue.Complete(job.JobId, false, "AI service unavailable");
                         _logger.LogWarning("Queue job {JobId} failed: AI service unavailable", job.JobId);
@@ -132,6 +151,9 @@ namespace JellyfinUpscalerPlugin.Services
                         job.OutputPath,
                         job.Options ?? new VideoProcessingOptions(),
                         ct);
+
+                    // Stopped by the shutdown, not finished: keep it so the next start runs it again.
+                    if (!result.Success && ct.IsCancellationRequested) break;
 
                     _queue.Complete(job.JobId, result.Success, result.Success ? null : result.Error);
 
@@ -198,11 +220,13 @@ namespace JellyfinUpscalerPlugin.Services
             }
         }
 
+        // Same rule as Smart Night Mode: a film left on pause overnight is not playback.
         private bool HasActiveVideoSessions()
         {
             foreach (var session in _sessionManager.Sessions)
             {
                 if (session.PlayState?.PlayMethod != null &&
+                    !session.PlayState.IsPaused &&
                     session.NowPlayingItem != null &&
                     (session.NowPlayingItem.Type == BaseItemKind.Video ||
                      session.NowPlayingItem.Type == BaseItemKind.Movie ||

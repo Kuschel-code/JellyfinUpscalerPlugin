@@ -259,7 +259,7 @@ namespace JellyfinUpscalerPlugin
 
         // ── Output Settings ──────────────────────────────────────────────
 
-        /// <summary>Video output codec: "libx264", "libx265", or "copy".</summary>
+        /// <summary>Video output encoder; see CodecRegistry.OutputCodecs.</summary>
         public string OutputCodec { get; set; } = "libx264";
 
         /// <summary>Maximum upscaled file size in MB (0 = unlimited, skip larger videos).</summary>
@@ -366,6 +366,9 @@ namespace JellyfinUpscalerPlugin
 
         /// <summary>Skip items that already have an _upscaled version on rescan.</summary>
         public bool SkipUpscaledOnRescan { get; set; } = true;
+
+        /// <summary>Leave out file copies ("Copy of film.mkv", "film (1).mkv") during library scans.</summary>
+        public bool SkipDuplicatesAndCopies { get; set; } = false;
 
         // ── Quality Metrics ───────────────────────────────────────────────
 

@@ -36,7 +36,7 @@ from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Request, Bod
 from fastapi.responses import Response, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from .runtime_paths import service_path
-from app.hdr_contract import require_pq, require_rgb16_png, reject_realtime_hdr
+from app.hdr_contract import PNG_SIGNATURE, require_pq, require_rgb16_png, reject_realtime_hdr
 
 # Try to import ONNX Runtime (optional)
 try:
@@ -218,6 +218,7 @@ class AppState:
         # endpoint. Separate from the upscaler session on purpose: masking runs
         # alongside upscaling, not instead of it.
         self.detector_session = None
+        self.detector_model_name: Optional[str] = None
         self.detector_plan = None      # object_mask.ModelPlan, set together with the session
         self.face_restore_model_name: Optional[str] = None
         self.face_restore_loaded: bool = False
@@ -309,6 +310,12 @@ _realtime_stats = RealtimeStats()
 
 class ModelNotReadyError(ValueError):
     """Raised when no model is loaded and upscaling is attempted."""
+    pass
+
+
+class InvalidInputError(ValueError):
+    """The request's image cannot be processed. Says nothing about the model, so it must not count
+    towards the circuit breaker: five broken posters used to block every other job for a minute."""
     pass
 
 
@@ -3209,6 +3216,25 @@ def _opencv_upsample(model, image):
         return model.upsample(image)
 
 
+def _alpha_channel(image_bytes: bytes, height: int, width: int) -> Optional[np.ndarray]:
+    """The 8-bit alpha channel of a PNG or WebP, or None when it has none or is fully opaque."""
+    if image_bytes[:8] == PNG_SIGNATURE:
+        # Colour type 4 and 6 carry alpha, a palette (3) may; video frames are plain RGB (2)
+        # and are not decoded twice.
+        color_type = image_bytes[25] if len(image_bytes) > 25 else 2
+        if color_type not in (4, 6) and not (color_type == 3 and b"tRNS" in image_bytes[:4096]):
+            return None
+    elif not (image_bytes[:4] == b"RIFF" and image_bytes[8:12] == b"WEBP"):
+        return None
+    full = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_UNCHANGED)
+    if full is None or full.ndim != 3 or full.shape != (height, width, 4):
+        return None
+    alpha = full[:, :, 3]
+    if alpha.dtype == np.uint16:
+        alpha = (alpha // 257).astype(np.uint8)
+    return None if alpha.min() == 255 else alpha
+
+
 def upscale_image(image_bytes: bytes) -> bytes:
     """Upscale an image using the loaded model (OpenCV or ONNX)."""
     # Snapshot model state under lock for thread-safe dispatch
@@ -3225,11 +3251,13 @@ def upscale_image(image_bytes: bytes) -> bytes:
     img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
     if img is None:
-        raise ValueError("Failed to decode image")
+        raise InvalidInputError("Failed to decode image")
 
     h, w = img.shape[:2]
     if h * w > MAX_IMAGE_PIXELS:
-        raise ValueError(f"Image too large: {w}x{h} ({h*w} pixels). Maximum: {MAX_IMAGE_PIXELS} pixels")
+        raise InvalidInputError(f"Image too large: {w}x{h} ({h*w} pixels). Maximum: {MAX_IMAGE_PIXELS} pixels")
+    # The models take three channels; without this a transparent logo came back on black.
+    alpha = _alpha_channel(image_bytes, h, w)
 
     if model_type == "opencv" and cv_model is not None:
         # Upscale using OpenCV DNN Super Resolution
@@ -3242,6 +3270,10 @@ def upscale_image(image_bytes: bytes) -> bytes:
         result = upscale_with_ncnn(img)
     else:
         raise ModelNotReadyError("No model loaded")
+
+    if alpha is not None:
+        alpha = cv2.resize(alpha, (result.shape[1], result.shape[0]), interpolation=cv2.INTER_CUBIC)
+        result = np.dstack((result, alpha))
 
     # Encode as PNG
     _, buffer = cv2.imencode('.png', result)
@@ -3368,7 +3400,10 @@ def inverse_tonemap_sdr_to_hdr(sdr_upscaled: np.ndarray, luminance_map: np.ndarr
 def upscale_image_hdr(image_bytes: bytes) -> bytes:
     """Upscale a 16-bit HDR image: tone-map to SDR, upscale, inverse tone-map back to HDR.
     Accepts 16-bit PNG bytes, returns 16-bit PNG bytes."""
-    require_rgb16_png(image_bytes)
+    try:
+        require_rgb16_png(image_bytes)
+    except ValueError as error:
+        raise InvalidInputError(str(error)) from error
     if state.current_model_input_frames > 1:
         raise ValueError('HDR multi-frame processing is not supported; load a single-frame upscaler.')
     # Decode 16-bit image
@@ -3376,16 +3411,16 @@ def upscale_image_hdr(image_bytes: bytes) -> bytes:
     img_16bit = cv2.imdecode(nparr, cv2.IMREAD_UNCHANGED)
 
     if img_16bit is None:
-        raise ValueError("Failed to decode 16-bit HDR image")
+        raise InvalidInputError("Failed to decode 16-bit HDR image")
 
     if img_16bit.dtype != np.uint16:
-        raise ValueError(f"Expected 16-bit image, got {img_16bit.dtype}")
+        raise InvalidInputError(f"Expected 16-bit image, got {img_16bit.dtype}")
     if img_16bit.ndim != 3 or img_16bit.shape[2] != 3:
-        raise ValueError(f"HDR images must be 3-channel BGR, got shape {img_16bit.shape}")
+        raise InvalidInputError(f"HDR images must be 3-channel BGR, got shape {img_16bit.shape}")
 
     h, w = img_16bit.shape[:2]
     if h * w > MAX_IMAGE_PIXELS:
-        raise ValueError(f"Image too large: {w}x{h} ({h*w} pixels). Maximum: {MAX_IMAGE_PIXELS} pixels")
+        raise InvalidInputError(f"Image too large: {w}x{h} ({h*w} pixels). Maximum: {MAX_IMAGE_PIXELS} pixels")
 
     # Determine model scale
     with _model_lock:
@@ -3470,6 +3505,19 @@ def _is_cuda_oom(exc: Exception) -> bool:
     return "out of memory" in msg or "cuda" in msg and ("oom" in msg or "alloc" in msg)
 
 
+def _onnx_infer_even(tile: np.ndarray, session, input_name: str, output_name: str,
+                     scale: int, even_input: bool) -> np.ndarray:
+    """Infer one tile, padding odd sides for models that start with a pixel-unshuffle."""
+    th, tw = tile.shape[:2]
+    if even_input and (th % 2 or tw % 2):
+        # Pixel-unshuffle requires both axes to be even. Discard the extra
+        # output before blending so the neighbouring tile stays aligned.
+        padded = np.pad(tile, ((0, th % 2), (0, tw % 2), (0, 0)), mode="reflect")
+        result = _onnx_infer_tile(padded, session, input_name, output_name)
+        return result[:th * scale, :tw * scale]
+    return _onnx_infer_tile(tile, session, input_name, output_name)
+
+
 def _run_onnx_tiled(img_rgb: np.ndarray, tile_size: int, overlap: int,
                      session, input_name: str, output_name: str, scale: int,
                      *, even_input: bool = False) -> np.ndarray:
@@ -3477,14 +3525,7 @@ def _run_onnx_tiled(img_rgb: np.ndarray, tile_size: int, overlap: int,
     h, w = img_rgb.shape[:2]
 
     def infer(tile):
-        th, tw = tile.shape[:2]
-        if even_input and (th % 2 or tw % 2):
-            # Pixel-unshuffle requires both axes to be even. Discard the extra
-            # output before blending so the neighbouring tile stays aligned.
-            padded = np.pad(tile, ((0, th % 2), (0, tw % 2), (0, 0)), mode="reflect")
-            result = _onnx_infer_tile(padded, session, input_name, output_name)
-            return result[:th * scale, :tw * scale]
-        return _onnx_infer_tile(tile, session, input_name, output_name)
+        return _onnx_infer_even(tile, session, input_name, output_name, scale, even_input)
 
     # Small image: skip tiling, process directly
     if w <= tile_size and h <= tile_size:
@@ -3951,7 +3992,10 @@ def _restore_face_crop(face_bgr: np.ndarray, target_size: int = 512) -> np.ndarr
     face_rgb = cv2.cvtColor(face_resized, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
     face_rgb = (face_rgb - 0.5) / 0.5
     blob = np.transpose(face_rgb, (2, 0, 1))[np.newaxis, ...].astype(np.float32)
-    if state.use_fp16:
+    # A model exported with float16 inputs requires that dtype and any other rejects it,
+    # whatever the GPU could do (issue #67).
+    use_fp16 = _session_input_is_fp16(sess)
+    if use_fp16:
         blob = blob.astype(np.float16)
 
     input_name = sess.get_inputs()[0].name
@@ -3961,10 +4005,11 @@ def _restore_face_crop(face_bgr: np.ndarray, target_size: int = 512) -> np.ndarr
     inputs = {input_name: blob}
     for inp in sess.get_inputs()[1:]:
         if inp.name.lower() in ("w", "fidelity", "weight"):
-            inputs[inp.name] = np.array([0.7], dtype=np.float32)
+            dtype = np.float64 if inp.type == "tensor(double)" else np.float32
+            inputs[inp.name] = np.array([0.7], dtype=dtype)
 
     result = sess.run([output_name], inputs)[0]
-    if state.use_fp16:
+    if use_fp16:
         result = result.astype(np.float32)
     if result.ndim == 4:
         result = result[0]
@@ -4102,19 +4147,13 @@ async def upscale_frame_realtime(frame: np.ndarray, session, local_state) -> np.
 
     max_pixels = 512 * 512  # Threshold for full-frame inference
 
+    def infer(tile):
+        return _onnx_infer_even(tile, session, input_name, output_name, scale,
+                                local_state.get("even_input", False))
+
     def _infer_full():
         """Full-frame inference without tiling."""
-        blob = np.transpose(img_rgb, (2, 0, 1))[np.newaxis, ...]
-        if state.use_fp16:
-            blob = blob.astype(np.float16)
-        result = session.run([output_name], {input_name: blob})[0]
-        if state.use_fp16:
-            result = result.astype(np.float32)
-        if result.ndim == 4:
-            result = result[0]
-        if result.ndim == 3 and result.shape[0] in (1, 3):
-            result = np.transpose(result, (1, 2, 0))
-        result = np.clip(result * 255.0, 0, 255).astype(np.uint8)
+        result = np.clip(infer(img_rgb) * 255.0, 0, 255).astype(np.uint8)
         return cv2.cvtColor(result, cv2.COLOR_RGB2BGR)
 
     def _infer_tiled():
@@ -4135,15 +4174,7 @@ async def upscale_frame_realtime(frame: np.ndarray, session, local_state) -> np.
         for y in y_tiles:
             for x in x_tiles:
                 tile = img_rgb[y:y + tile_size, x:x + tile_size]
-                blob = np.transpose(tile, (2, 0, 1))[np.newaxis, ...]
-                if state.use_fp16:
-                    blob = blob.astype(np.float16)
-                res = session.run([output_name], {input_name: blob})[0]
-                if state.use_fp16:
-                    res = res.astype(np.float32)
-                res = np.squeeze(res, axis=0)
-                if res.shape[0] == 3:
-                    res = np.transpose(res, (1, 2, 0))
+                res = infer(tile)
 
                 oy, ox = y * scale, x * scale
                 oh, ow = res.shape[:2]
@@ -5357,11 +5388,11 @@ async def upscale_endpoint(
     except HTTPException:
         raise
     except ModelNotReadyError as e:
-        _record_failure(model_name)
         logger.warning(f"Upscale input error: {e}")
         raise HTTPException(status_code=400, detail="Invalid input or model not ready")
     except ValueError as e:
-        _record_failure(model_name)
+        if not isinstance(e, InvalidInputError):
+            _record_failure(model_name)
         logger.warning(f"Upscale validation error: {e}")
         raise HTTPException(status_code=413, detail=str(e))
     except Exception as e:
@@ -5436,11 +5467,11 @@ async def upscale_frame_hdr(
     except HTTPException:
         raise
     except ModelNotReadyError as e:
-        _record_failure(model_name)
         logger.warning(f"HDR upscale input error: {e}")
         raise HTTPException(status_code=400, detail="Invalid input or model not ready")
     except ValueError as e:
-        _record_failure(model_name)
+        if not isinstance(e, InvalidInputError):
+            _record_failure(model_name)
         logger.warning(f"HDR upscale validation error: {e}")
         raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
@@ -5701,6 +5732,22 @@ def _run_frame_benchmark(width: int, height: int) -> dict:
     }
 
 
+class _SlotStreamingResponse(StreamingResponse):
+    """Gives the concurrency slot back however the response ends. The generator did it after its
+    last frame, so every viewer who closed the tab mid-stream kept a slot for good, and after
+    max_concurrent of them the service answered 429 until it was restarted."""
+
+    def __init__(self, content, release, **kwargs):
+        super().__init__(content, **kwargs)
+        self._release = release
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._release()
+
+
 @app.post("/upscale-stream")
 async def upscale_stream(request: Request):
     """Stream-based upscaling for real-time playback.
@@ -5764,6 +5811,7 @@ async def upscale_stream(request: Request):
             "scale": (state.onnx_model_scale if state.current_model_type == "onnx"
                       else state.ncnn_model_scale if state.current_model_type == "ncnn"
                       else state.cv_model_scale),
+            "even_input": state.onnx_even_input,
         }
         onnx_session = state.onnx_session
 
@@ -5829,22 +5877,22 @@ async def upscale_stream(request: Request):
                     # Yield empty frame marker (all zeros) so consumer knows a frame was skipped
                     continue
 
-        # Log final stats and release semaphore
-        try:
-            stats = _realtime_stats.snapshot()
-            logger.info(
-                "Stream ended: %d frames processed, %d dropped, avg %.1fms/frame, %.1f FPS",
-                stats["frames_processed"], stats["dropped_frames"],
-                stats["avg_frame_ms"], stats["current_fps"]
-            )
-            if frames_ok > 0:
-                _record_success(model_name, stats["total_time_s"] * 1000)
-        finally:
-            with _processing_count_lock:
-                state.processing_count -= 1
-            sem.release()
+        # Log final stats
+        stats = _realtime_stats.snapshot()
+        logger.info(
+            "Stream ended: %d frames processed, %d dropped, avg %.1fms/frame, %.1f FPS",
+            stats["frames_processed"], stats["dropped_frames"],
+            stats["avg_frame_ms"], stats["current_fps"]
+        )
+        if frames_ok > 0:
+            _record_success(model_name, stats["total_time_s"] * 1000)
 
-    return StreamingResponse(frame_generator(), media_type="application/octet-stream")
+    def release_slot():
+        with _processing_count_lock:
+            state.processing_count -= 1
+        sem.release()
+
+    return _SlotStreamingResponse(frame_generator(), release_slot, media_type="application/octet-stream")
 
 
 @app.get("/realtime-stats")
@@ -6178,7 +6226,7 @@ async def models_disk_usage():
         if os.path.isfile(fpath):
             size = os.path.getsize(fpath)
             total_size += size
-            last_used = state.model_last_used.get(f.replace(".onnx", "").replace(".pb", ""), 0)
+            last_used = state.model_last_used.get(Path(f).stem, 0)
             model_files.append({
                 "name": f,
                 "size_mb": round(size / 1024 / 1024, 1),
@@ -6194,21 +6242,22 @@ async def models_disk_usage():
     }
 
 
+def _models_in_use() -> set:
+    """Every model with a live session, not only the upscaler."""
+    names = {state.current_model, state.rife_model_name, state.face_restore_model_name, state.detector_model_name}
+    return {name for name in names if name}
+
+
 @app.post("/models/cleanup")
 async def models_cleanup(max_age_days: int = 30, dry_run: bool = True, request: Request = None):
-    """Clean up models not used within max_age_days. Use dry_run=false to actually delete.
+    """Clean up catalog models not used within max_age_days. Use dry_run=false to actually delete.
+    Only files the catalog can fetch again are touched: imported models, their sidecars and anything
+    else in the folder stay (DELETE /models/upload/{name} removes an import).
     Requires X-Api-Token header matching API_TOKEN env var for destructive operations."""
     if max_age_days < 0 or max_age_days > 36500:
         raise HTTPException(status_code=400, detail="max_age_days must be 0-36500")
     # Require API token for all cleanup operations (info disclosure + destructive)
     _require_api_token(request)
-    if not dry_run:
-        # Double-check token is actually set for destructive operations
-        expected_token = os.getenv("API_TOKEN", "")
-        if expected_token:
-            provided_token = request.headers.get("x-api-token", "") if request else ""
-            if not hmac.compare_digest(provided_token, expected_token):
-                return JSONResponse(status_code=403, content={"error": "API token required for destructive cleanup operations"})
     models_dir = str(MODELS_DIR)
     if not os.path.isdir(models_dir):
         return {"cleaned": 0, "message": "Models directory not found"}
@@ -6219,19 +6268,27 @@ async def models_cleanup(max_age_days: int = 30, dry_run: bool = True, request: 
     actually_freed_mb = 0.0
 
     with _model_lock:
-        current = state.current_model
+        in_use = _models_in_use()
 
     for f in os.listdir(models_dir):
         fpath = os.path.join(models_dir, f)
         if not os.path.isfile(fpath):
             continue
 
-        model_key = f.replace(".onnx", "").replace(".pb", "")
-        last_used = state.model_last_used.get(model_key, 0)
-
-        # Don't delete the currently loaded model (read under lock above)
-        if current and model_key == current:
+        model_key = Path(f).stem
+        info = AVAILABLE_MODELS.get(model_key)
+        if info is None or info.get("custom") or not info.get("url") or info.get("available") is False or Path(f).suffix != f".{info.get('type')}":
+            kept.append({"name": f, "reason": "cannot be downloaded again"})
+            continue
+        if model_key in in_use:
             kept.append({"name": f, "reason": "currently loaded"})
+            continue
+
+        # The usage times live in memory. Without the file's own time every model counted as
+        # never used after a restart, and a cleanup emptied the whole folder.
+        try:
+            last_used = max(state.model_last_used.get(model_key, 0), os.path.getmtime(fpath))
+        except OSError:
             continue
 
         if last_used < cutoff:
@@ -6548,6 +6605,7 @@ async def load_detector_endpoint(request: Request, model_name: str = Form(...), 
 
     state.detector_session = sess
     state.detector_plan = plan
+    state.detector_model_name = model_name
     logger.info(
         f"Object detector loaded: {model_name} (style {plan.style}, input "
         f"{plan.net_size}x{plan.net_size})")
