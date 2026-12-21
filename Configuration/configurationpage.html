@@ -272,7 +272,7 @@
             <!-- Header -->
             <div class="upscaler-header">
                 <h1><span class="material-icons upscaler-logo" aria-hidden="true">auto_awesome</span>AI Upscaler Plugin <span id="service-badge" class="status-pill status-pill--checking">Checking...</span></h1>
-                <div class="upscaler-header-meta">v1.8.3.37 &middot; AI Upscaling + Filters + Face Restore</div>
+                <div class="upscaler-header-meta">v1.8.3.43 &middot; AI Upscaling + Filters + Face Restore</div>
             </div>
 
             <!-- Tab bar: plain buttons, so keyboards and TV remotes can reach every tab -->
@@ -795,7 +795,6 @@
                                         <option value="hevc_qsv">HEVC QSV</option>
                                         <option value="av1_qsv">AV1 QSV (Arc / 11th gen+)</option>
                                     </optgroup>
-                                    <option value="copy">Stream Copy (no re-encode)</option>
                                 </select>
                             </div>
                         </div>
@@ -2193,6 +2192,19 @@
             });
         }
 
+        // A select drops a value it has no option for, and the next save then stores the empty
+        // string: opening this page while the AI service was offline and saving anything wiped the
+        // chosen models. Keep the saved value as an option of its own instead.
+        function setSelectValue(select, value) {
+            if (value && !Array.from(select.options).some(function(o) { return o.value === String(value); })) {
+                var opt = document.createElement('option');
+                opt.value = value;
+                opt.textContent = value + ' (not listed right now)';
+                select.appendChild(opt);
+            }
+            select.value = value;
+        }
+
         function isUpscalerModel(model) {
             var excluded = ['interpolation', 'face_restore', 'face-restore', 'object-detection'];
             return !!model && model.available !== false && excluded.indexOf((model.category || '').toLowerCase()) === -1;
@@ -2269,7 +2281,7 @@
                 // v1.8.3.7 - a mid-session refresh (favorite toggle, import) must not
                 // reset the user's selection; the initial load has no prior value and
                 // gets set by loadConfig() right after.
-                if (prevValue) select.value = prevValue;
+                if (prevValue) setSelectValue(select, prevValue);
                 updateFavoriteButton(page);
 
                 // v1.6.1.21 - Populate PreferredAnimeModel + PreferredLiveActionModel dropdowns.
@@ -2311,9 +2323,7 @@
                 opt.textContent = m.name + (m.scale ? ' (x' + (Array.isArray(m.scale) ? m.scale[0] : m.scale) + ')' : '');
                 sel.appendChild(opt);
             });
-            // Restore saved value if it still exists in the new option list, else keep "" (Auto)
-            var hasSaved = Array.from(sel.options).some(function(o) { return o.value === savedValue; });
-            sel.value = hasSaved ? savedValue : '';
+            setSelectValue(sel, savedValue);
         }
 
         // v1.6.1.21 - Populate the FaceRestoreModel dropdown from the live registry.
@@ -2332,9 +2342,7 @@
                 opt.textContent = m.name || m.id;
                 sel.appendChild(opt);
             });
-            // Restore saved value if it still exists, else fall back to first option (gfpgan-v1.4 by convention)
-            var hasSaved = Array.from(sel.options).some(function(o) { return o.value === savedValue; });
-            sel.value = hasSaved ? savedValue : sel.options[0].value;
+            setSelectValue(sel, savedValue || sel.options[0].value);
         }
 
         function updateScaleOptions(page, requestedScale) {
@@ -2481,7 +2489,9 @@
                     'EnabledLibraryIds'];
                 fields.forEach(function(f) {
                     var el = page.querySelector('#' + f);
-                    if (el && config[f] !== undefined) el.value = config[f];
+                    if (!el || config[f] === undefined) return;
+                    if (el.tagName === 'SELECT') setSelectValue(el, config[f]);
+                    else el.value = config[f];
                 });
 
                 _loadLibrariesPicker(page, config.EnabledLibraryIds || '');
@@ -2506,8 +2516,11 @@
                 var selects = ['Model','QualityLevel','ButtonPosition','OutputCodec','RealtimeMode','ActiveFilterPreset','FaceRestoreModel','DenoisePrefilterMethod','ObjectMaskMode'];
                 selects.forEach(function(f) {
                     var el = page.querySelector('#' + f);
-                    if (el && config[f]) el.value = config[f];
+                    if (el && config[f]) setSelectValue(el, config[f]);
                 });
+                // "copy" was offered until 1.8.3.41 and can only store the upscaled PNG frames as
+                // they are, which no player shows. The server encodes H.264 for it.
+                if (config.OutputCodec === 'copy') page.querySelector('#OutputCodec').value = 'libx264';
                 // v1.8.3.24 - object masking fields. Explicit because two are free text and
                 // two are numbers the config clamps, so an empty box must not read as 0.
                 ['ObjectMaskModel','ObjectMaskClasses'].forEach(function(f) {
@@ -2637,7 +2650,7 @@
 
                 var libHidden = page.querySelector('#EnabledLibraryIds');
                 if (libHidden) config.EnabledLibraryIds = libHidden.value || '';
-                config.PluginVersion = '1.8.3.37';
+                config.PluginVersion = '1.8.3.43';
 
                 ApiClient.updatePluginConfiguration(pluginId, config).then(function() {
                     showToast('Settings saved!');

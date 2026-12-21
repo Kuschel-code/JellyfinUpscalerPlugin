@@ -10,7 +10,7 @@
 <body>
 <header class="topbar">
   <div class="topbar-inner">
-    <a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.37</span></a>
+    <a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.43</span></a>
     <nav class="nav" data-nav></nav>
     <div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div>
   </div>
@@ -20,7 +20,7 @@
   <h1>Configuration reference</h1>
   <p class="lead" style="color: var(--text-dim);">The settings page is organised into six tabs. Every control here maps 1:1 to a key in <code>PluginConfiguration.cs</code>.</p>
 
-  <h2 id="alpha-setup">Alpha 4 · Test on a short video</h2>
+  <h2 id="alpha-setup">Alpha 5 · Test on a short video</h2>
   <ol>
     <li>Save the AI service URL and token. Under Dashboard, open <strong>Setup wizard &amp; GPU repair</strong> and select your expected backend. Check the loaded model as well as the device. For AMD, choose ROCm or Vulkan to match your image.</li>
     <li>In <strong>Models → AI Comparison View</strong>, choose a recent local SDR video. Open the 10-second comparison, select one or two installed models and press <strong>Create preview</strong>. Each player shows the source on the left and model output on the right. The sample uses up to 320 × 180 input pixels at 5 fps without audio. It changes the active service model.</li>
@@ -45,7 +45,7 @@
     <tbody>
       <tr><td><code>Enabled Libraries</code></td><td>all</td><td>Chip picker. Empty = scan all; picks limit to specific virtual folders (added in v1.6.1.14 for issue #64).</td></tr>
       <tr><td><code>Min Width / Min Height</code></td><td>1920 / 1080</td><td>Threshold for what counts as "low-resolution". OR-logic: a video qualifies if <em>either</em> dimension is below.</td></tr>
-      <tr><td><code>Output Codec</code></td><td>libx264</td><td>12 options: libx264/libx265/libsvtav1/libaom-av1/libvpx-vp9 (software), h264/hevc/av1_nvenc (NVIDIA), h264/hevc/av1_qsv (Intel), plus stream-copy.</td></tr>
+      <tr><td><code>Output Codec</code></td><td>libx264</td><td>11 options: libx264/libx265/libsvtav1/libaom-av1/libvpx-vp9 (software), h264/hevc/av1_nvenc (NVIDIA), h264/hevc/av1_qsv (Intel).</td></tr>
       <tr><td><code>Target Scale</code></td><td>2x</td><td>1x-4x. 3x is the sweet spot for 480p→1440p source material.</td></tr>
     </tbody>
   </table>
@@ -164,7 +164,7 @@
   </table>
 </main>
 
-<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.37</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
+<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.43</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
 <script src="assets/nav.js"></script>
 </body>
 </html>

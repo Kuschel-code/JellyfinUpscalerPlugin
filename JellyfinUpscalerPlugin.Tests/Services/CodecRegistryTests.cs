@@ -29,11 +29,11 @@ namespace JellyfinUpscalerPlugin.Tests.Services
     public class CodecRegistryTests
     {
         [Fact]
-        public void OutputCodecs_HasExactly12Entries_LockingDriftAgainstUI()
+        public void OutputCodecs_HasExactly11Entries_LockingDriftAgainstUI()
         {
             // Drift-lock: if you add or remove a codec you MUST update both the UI and this count.
-            CodecRegistry.OutputCodecs.Should().HaveCount(12,
-                "the settings UI #OutputCodec dropdown advertises 12 codecs across 4 optgroups");
+            CodecRegistry.OutputCodecs.Should().HaveCount(11,
+                "the settings UI #OutputCodec dropdown advertises 11 codecs across 3 optgroups");
         }
 
         [Theory]
@@ -48,7 +48,6 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         [InlineData("h264_qsv")]
         [InlineData("hevc_qsv")]
         [InlineData("av1_qsv")]
-        [InlineData("copy")]
         public void OutputCodecs_ContainsEachUIDropdownOption(string codec)
         {
             CodecRegistry.OutputCodecs.Should().Contain(codec,
@@ -60,7 +59,14 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         {
             CodecRegistry.OutputCodecs.Contains("LIBX264").Should().BeTrue();
             CodecRegistry.OutputCodecs.Contains("H264_NVENC").Should().BeTrue();
-            CodecRegistry.OutputCodecs.Contains("Copy").Should().BeTrue();
+        }
+
+        [Fact]
+        public void OutputCodecs_OffersNoStreamCopy()
+        {
+            // The input of the encoder is a folder of upscaled PNG frames. "Copying" that gives an
+            // MKV with a PNG video track, which no player shows.
+            CodecRegistry.OutputCodecs.Should().NotContain("copy");
         }
 
         [Fact]
@@ -71,7 +77,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
                     "every realtime-eligible codec must also be valid in batch/save paths");
             CodecRegistry.RealtimeOutputCodecs.Count
                 .Should().BeLessThan(CodecRegistry.OutputCodecs.Count,
-                    "realtime is intentionally narrower (no copy, no software AV1/VP9)");
+                    "realtime is intentionally narrower (no software AV1/VP9)");
         }
 
         [Fact]

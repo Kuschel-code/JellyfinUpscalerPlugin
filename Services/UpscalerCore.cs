@@ -79,7 +79,7 @@ namespace JellyfinUpscalerPlugin.Services
         /// Check if an IP address is private, loopback, link-local, or otherwise reserved.
         /// Handles IPv4-mapped IPv6 addresses (e.g. ::ffff:192.168.1.1) correctly.
         /// </summary>
-        private static bool IsPrivateOrReservedIp(System.Net.IPAddress ip)
+        internal static bool IsPrivateOrReservedIp(System.Net.IPAddress ip)
         {
             if (System.Net.IPAddress.IsLoopback(ip) || ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal)
                 return true;
@@ -99,13 +99,42 @@ namespace JellyfinUpscalerPlugin.Services
                     (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31);           // 172.16-31.x.x
             }
 
-            return false;
+            return (bytes[0] & 0xFE) == 0xFC; // fc00::/7, the IPv6 private range
+        }
+
+        /// <summary>
+        /// Check the address that is really dialled. Looking the name up beforehand leaves a second
+        /// lookup, and any redirect, unchecked.
+        /// </summary>
+        private static async ValueTask<System.IO.Stream> ConnectToPublicAddressAsync(
+            System.Net.Http.SocketsHttpConnectionContext context, CancellationToken cancellationToken)
+        {
+            var target = context.DnsEndPoint;
+            var addresses = await System.Net.Dns.GetHostAddressesAsync(target.Host, cancellationToken);
+            // A configured proxy is dialled instead of the webhook host and usually sits on the LAN.
+            var viaProxy = !string.Equals(target.Host.Trim('[', ']'),
+                context.InitialRequestMessage.RequestUri?.IdnHost.Trim('[', ']'), StringComparison.OrdinalIgnoreCase);
+            if (!viaProxy && Array.Exists(addresses, IsPrivateOrReservedIp))
+                throw new System.Net.Http.HttpRequestException("Webhook target resolves to a private address.");
+
+            var socket = new System.Net.Sockets.Socket(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                await socket.ConnectAsync(addresses, target.Port, cancellationToken);
+                return new System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
         }
 
         // Shared HttpClient for webhook delivery — reused to avoid socket exhaustion
         private static readonly System.Net.Http.HttpClient _webhookClient = new(new System.Net.Http.SocketsHttpHandler
         {
-            PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+            ConnectCallback = ConnectToPublicAddressAsync
         })
         { Timeout = TimeSpan.FromSeconds(10) };
         
@@ -328,9 +357,12 @@ namespace JellyfinUpscalerPlugin.Services
                 if (error != null) payload["error"] = error;
 
                 var json = System.Text.Json.JsonSerializer.Serialize(payload);
-                var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
-                await _webhookClient.PostAsync(webhookUrl, content);
-                _logger.LogDebug("Webhook sent: {Event} for {Item}", eventType, itemName);
+                using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                using var response = await _webhookClient.PostAsync(webhookUrl, content);
+                if (response.IsSuccessStatusCode)
+                    _logger.LogDebug("Webhook sent: {Event} for {Item}", eventType, itemName);
+                else
+                    _logger.LogWarning("Webhook receiver answered HTTP {Status} for {Event}", (int)response.StatusCode, eventType);
             }
             catch (Exception ex)
             {

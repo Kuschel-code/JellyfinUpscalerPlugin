@@ -111,6 +111,9 @@ namespace JellyfinUpscalerPlugin.Services
         }
 
 
+        internal bool ServerKnowsFFmpeg =>
+            !string.IsNullOrEmpty(_mediaEncoder.EncoderPath) && !string.IsNullOrEmpty(_mediaEncoder.ProbePath);
+
         /// <summary>
         /// Re-resolve FFmpeg + FFprobe paths from the MediaEncoder and reconfigure FFMpegCore.
         /// Idempotent: returns immediately when both paths are already known.
@@ -206,6 +209,7 @@ namespace JellyfinUpscalerPlugin.Services
 
             _activeJobs[jobId] = job;
 
+            var partialPath = PartialOutput.PathFor(outputPath);
             var semaphoreAcquired = false;
             try
             {
@@ -220,8 +224,12 @@ namespace JellyfinUpscalerPlugin.Services
                 // Late-resolve FFmpeg/FFprobe in case MediaEncoder wasn't ready at plugin-singleton construction.
                 EnsureFFmpegReady();
 
+                if (PartialOutput.SamePath(inputPath, outputPath))
+                    throw new InvalidOperationException("The output must not be the source file.");
+                PartialOutput.SweepAbandoned(Path.GetDirectoryName(outputPath));
+
                 // 1. Analyze input video
-                var inputInfo = await _videoAnalyzer.AnalyzeVideoAsync(inputPath);
+                var inputInfo = await _videoAnalyzer.AnalyzeVideoAsync(inputPath, cts.Token);
                 job.InputInfo = inputInfo;
                 HdrFrameContract.ValidateInput(inputInfo);
                 if (HdrFrameContract.IsHdr(inputInfo)) inputInfo.IsHDR = true;
@@ -270,6 +278,8 @@ namespace JellyfinUpscalerPlugin.Services
                     job.EndTime = DateTime.UtcNow;
                     await _progressHub.SendJobCompleted(job.Id, Path.GetFileName(inputPath), false,
                         "No AI model could be loaded - load a model first (Dashboard -> Models), then re-run.");
+                    _ = _upscalerCore.SendWebhookAsync("failure", Path.GetFileName(inputPath), false, "No AI model could be loaded")
+                        .ContinueWith(t => _logger.LogWarning(t.Exception, "Webhook notification failed"), TaskContinuationOptions.OnlyOnFaulted);
                     return new VideoProcessingResult { Success = false, Error = "No AI model could be loaded - load a model first (Dashboard -> Models)." };
                 }
 
@@ -286,7 +296,10 @@ namespace JellyfinUpscalerPlugin.Services
 
                 // 6. Execute processing
                 job.Status = ProcessingStatus.Processing;
-                var result = await _methodExecutor.ExecuteProcessingAsync(inputPath, outputPath, job, inputFrames, cts.Token); // v1.8.3.1: job's linked cancel token (cts), not the bare param, so jobs/{id}/cancel actually reaches the pipeline
+                var result = await _methodExecutor.ExecuteProcessingAsync(inputPath, partialPath, job, inputFrames, cts.Token); // v1.8.3.1: job's linked cancel token (cts), not the bare param, so jobs/{id}/cancel actually reaches the pipeline
+
+                if (result.Success) PartialOutput.Commit(partialPath, outputPath);
+                result.OutputPath = outputPath;
 
                 job.Status = result.Success ? ProcessingStatus.Completed : ProcessingStatus.Failed;
                 job.EndTime = DateTime.UtcNow;
@@ -339,6 +352,7 @@ namespace JellyfinUpscalerPlugin.Services
             }
             finally
             {
+                PartialOutput.Discard(partialPath);
                 if (semaphoreAcquired)
                 {
                     // v1.8.3.25 - seen on a live server during shutdown: Dispose() disposes

@@ -42,6 +42,8 @@ namespace JellyfinUpscalerPlugin.Services
         private readonly IUpscalerCore _upscalerCore;
         private readonly UpscalerProgressHub _progressHub;
         private readonly IHttpClientFactory _httpClientFactory;
+        // Older service images share one mutable OpenCV network across requests.
+        private static readonly SemaphoreSlim OpenCvFrameGate = new(1, 1);
         private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _pausedJobs;
 
         private PluginConfiguration Config => Plugin.Instance?.Configuration ?? new PluginConfiguration();
@@ -63,21 +65,20 @@ namespace JellyfinUpscalerPlugin.Services
         }
 
         /// <summary>
-        /// Extract frames from video
+        /// The filter every AI path decodes through. The piped and multi-frame paths used to build
+        /// their own: they ignored the denoise prefilter and the chosen look, and the piped one set
+        /// no frame rate, so a variable-rate source ran out of sync with its audio.
         /// </summary>
-        public async Task ExtractFramesAsync(
-            string inputPath,
-            string framesDir,
-            double frameRate,
-            CancellationToken cancellationToken,
-            bool isInterlaced = false,
-            bool isHDR = false,
-            string jobId = "",
-            int estimatedTotalFrames = 0)
+        internal string BuildExtractionFilter(string inputPath, double frameRate, bool isInterlaced, bool isHDR = false, VideoInfo? info = null)
         {
             var effectiveFps = frameRate > 0 ? frameRate : 30;
 
             var vfFilters = new List<string>();
+            // ffmpeg converts untagged video as BT.601, whatever its size; HD is BT.709.
+            if (!isHDR && info != null && !KnownMatrices.Contains(info.ColorSpace) && (info.Width >= 1280 || info.Height >= 720))
+            {
+                vfFilters.Add("setparams=colorspace=bt709");
+            }
             if (isInterlaced)
             {
                 vfFilters.Add("bwdif=mode=send_frame:parity=auto:deint=all");
@@ -114,8 +115,24 @@ namespace JellyfinUpscalerPlugin.Services
                     throw new NotSupportedException("HDR denoise and creative filters have not been validated for RGB16. Disable them before processing PQ.");
                 vfFilters.Add("scale=in_color_matrix=bt2020:out_range=pc,format=rgb48be");
             }
-            var vfArg = string.Join(",", vfFilters);
+            return string.Join(",", vfFilters);
+        }
 
+        /// <summary>
+        /// Extract frames from video
+        /// </summary>
+        public async Task ExtractFramesAsync(
+            string inputPath,
+            string framesDir,
+            double frameRate,
+            CancellationToken cancellationToken,
+            bool isInterlaced = false,
+            bool isHDR = false,
+            string jobId = "",
+            int estimatedTotalFrames = 0,
+            VideoInfo? inputInfo = null)
+        {
+            var vfArg = BuildExtractionFilter(inputPath, frameRate, isInterlaced, isHDR, inputInfo);
             if (isHDR)
             {
                 _logger.LogInformation("Extracting frames as 16-bit PNG for HDR content: {File}", Path.GetFileName(inputPath));
@@ -150,6 +167,7 @@ namespace JellyfinUpscalerPlugin.Services
                 var result = await Cli.Wrap(_ffmpegPath)
                     .WithArguments(args => {
                         args.Add("-i").Add(inputPath)
+                            .Add("-map").Add("0:v:0")
                             .Add("-vf").Add(vfArg);
                         if (isHDR) args.Add("-pix_fmt").Add("rgb48be");
                         args.Add(Path.Combine(framesDir, "frame_%06d.png"));
@@ -274,22 +292,31 @@ namespace JellyfinUpscalerPlugin.Services
             bool isHDR,
             CancellationToken cancellationToken)
         {
-            var frameData = await File.ReadAllBytesAsync(frameFile, cancellationToken);
             byte[]? upscaledData;
-            if (isHDR)
+            var frameData = await File.ReadAllBytesAsync(frameFile, cancellationToken);
+            bool serialized = ModelAvailability.UsesOpenCv(options.Model);
+            if (serialized) await OpenCvFrameGate.WaitAsync(cancellationToken);
+            try
             {
-                upscaledData = await UpscaleHDRFrameAsync(frameData, options.ScaleFactor, cancellationToken);
-            }
-            else
-            {
-                var upscale = await _upscalerCore.UpscaleImageDetailedAsync(
-                    frameData, options.Model, options.ScaleFactor, cancellationToken, allowLocalFallback: false);
-                if (!upscale.UsedAi)
+                if (isHDR)
                 {
-                    throw new AiUpscalingUnavailableException(
-                        $"Docker AI service did not produce an upscaled frame: {upscale.FallbackReason ?? "unknown reason"}");
+                    upscaledData = await UpscaleHDRFrameAsync(frameData, options.ScaleFactor, cancellationToken);
                 }
-                upscaledData = upscale.Data;
+                else
+                {
+                    var upscale = await _upscalerCore.UpscaleImageDetailedAsync(
+                        frameData, options.Model, options.ScaleFactor, cancellationToken, allowLocalFallback: false);
+                    if (!upscale.UsedAi)
+                    {
+                        throw new AiUpscalingUnavailableException(
+                            $"Docker AI service did not produce an upscaled frame: {upscale.FallbackReason ?? "unknown reason"}");
+                    }
+                    upscaledData = upscale.Data;
+                }
+            }
+            finally
+            {
+                if (serialized) OpenCvFrameGate.Release();
             }
 
             var outputFile = Path.Combine(processedDir, Path.GetFileName(frameFile));
@@ -391,17 +418,22 @@ namespace JellyfinUpscalerPlugin.Services
             HdrFrameContract.ValidateRgb16Png(frameData);
             var client = _httpClientFactory.CreateClient("UpscalerHDR");
 
-            using var content = new MultipartFormDataContent();
-            using var imageContent = new ByteArrayContent(frameData);
-            imageContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
-            content.Add(imageContent, "file", "frame.png");
-            content.Add(new StringContent(scale.ToString()), "scale");
-            content.Add(new StringContent("smpte2084"), "transfer");
-            content.Add(new StringContent("bt2020"), "primaries");
+            HttpContent CreateContent()
+            {
+                var content = new MultipartFormDataContent();
+                var imageContent = new ByteArrayContent(frameData);
+                imageContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+                content.Add(imageContent, "file", "frame.png");
+                content.Add(new StringContent(scale.ToString()), "scale");
+                content.Add(new StringContent("smpte2084"), "transfer");
+                content.Add(new StringContent("bt2020"), "primaries");
+                return content;
+            }
 
             _logger.LogDebug("Sending HDR frame ({Size} bytes) to AI service for {Scale}x upscaling", frameData.Length, scale);
 
-            using var response = await client.PostAsync($"{baseUrl}/upscale-hdr", content, cancellationToken);
+            using var response = await HttpUpscalerService.PostWhenFreeAsync(
+                client, $"{baseUrl}/upscale-hdr", CreateContent, _logger, cancellationToken);
 
             if (response.IsSuccessStatusCode)
             {
@@ -413,6 +445,80 @@ namespace JellyfinUpscalerPlugin.Services
 
             _logger.LogWarning("HDR upscale failed with status {Status}", response.StatusCode);
             throw new InvalidDataException($"HDR service rejected frame ({(int)response.StatusCode}): {await response.Content.ReadAsStringAsync(cancellationToken)}");
+        }
+
+        private static readonly HashSet<string> KnownMatrices = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "bt709", "smpte170m", "bt470bg", "fcc", "smpte240m", "bt2020nc", "bt2020c"
+        };
+
+        /// <summary>
+        /// RGB frames become BT.709 video and say so. Left to itself ffmpeg converts with BT.601 and
+        /// writes no tag; players take HD for BT.709, so every upscaled film had shifted colours
+        /// (pure red came out orange).
+        /// </summary>
+        internal static IReadOnlyList<string> SdrColorArguments(VideoInfo? info)
+        {
+            var args = new List<string>
+            {
+                "-vf", BuildEncodeFilter(info) + ",scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
+                "-colorspace", "bt709", "-color_range", "tv"
+            };
+            static bool Known(string value) => !string.IsNullOrEmpty(value) && value is not ("unknown" or "unspecified" or "reserved");
+            if (info != null && Known(info.ColorPrimaries)) args.AddRange(new[] { "-color_primaries", info.ColorPrimaries });
+            if (info != null && Known(info.ColorTransfer)) args.AddRange(new[] { "-color_trc", info.ColorTransfer });
+            return args;
+        }
+
+        private static readonly HashSet<string> PictureSubtitles = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "dvb_teletext", "xsub", "arib_caption"
+        };
+
+        /// <summary>
+        /// Applied to the upscaled frames before encoding. 4:2:0 needs even dimensions, which a 1x or
+        /// 3x model on an odd source does not give; the frames that come back from the model carry no
+        /// pixel shape, so an anamorphic source (most DVDs) has to be told its aspect ratio again.
+        /// </summary>
+        internal static string BuildEncodeFilter(VideoInfo? info)
+        {
+            const string even = "crop=trunc(iw/2)*2:trunc(ih/2)*2";
+            return info?.SampleAspectRatio is { } sar ? $"{even},setsar={sar}" : even;
+        }
+
+        // Source 0 supplies the processed video. Copy tracks from the original
+        // directly, keeping language tags, chapters and Matroska subtitle fonts.
+        // Every subtitle is mapped by itself because one unsupported track fails the whole
+        // encode: MP4 holds text only (ffmpeg cannot turn PGS/DVD pictures into mov_text), and
+        // Matroska has no mov_text. subtitleCodecs is null when the source was not analyzed.
+        internal static IEnumerable<string> StreamMapping(string outputPath, int source, IReadOnlyList<string>? subtitleCodecs = null)
+        {
+            var args = new List<string> { "-map", "0:v:0", "-map", $"{source}:a?", "-c:a", "copy",
+                "-map_metadata", source.ToString(), "-map_chapters", source.ToString() };
+            switch (Path.GetExtension(outputPath).ToLowerInvariant())
+            {
+                case ".mkv":
+                    args.AddRange(new[] { "-map", $"{source}:s?", "-c:s", "copy" });
+                    for (var i = 0; i < subtitleCodecs?.Count; i++)
+                        if (subtitleCodecs[i] == "mov_text") args.AddRange(new[] { $"-c:s:{i}", "srt" });
+                    args.AddRange(new[] { "-map", $"{source}:t?", "-c:t", "copy" });
+                    break;
+                case ".mp4":
+                case ".m4v":
+                case ".mov":
+                    if (subtitleCodecs == null)
+                    {
+                        args.AddRange(new[] { "-map", $"{source}:s?" });
+                    }
+                    else
+                    {
+                        for (var i = 0; i < subtitleCodecs.Count; i++)
+                            if (!PictureSubtitles.Contains(subtitleCodecs[i])) args.AddRange(new[] { "-map", $"{source}:s:{i}" });
+                    }
+                    args.AddRange(new[] { "-c:s", "mov_text" });
+                    break;
+            }
+            return args;
         }
 
         /// <summary>
@@ -427,35 +533,10 @@ namespace JellyfinUpscalerPlugin.Services
             CancellationToken cancellationToken,
             VideoInfo? inputInfo = null)
         {
-            var tempAudioPath = Path.Combine(Path.GetTempPath(), $"temp_audio_{Guid.NewGuid()}.mka");
-            var hasAudio = false;
             var effectiveFps = frameRate > 0 ? frameRate : 30.0;
             var isHDR = inputInfo?.IsHDR ?? false;
             HdrFrameContract.Validate(inputInfo, ProcessingMethod.FrameByFrame, Config.OutputCodec);
             ValidateFrameSequence(processedDir);
-
-            try
-            {
-                var audioResult = await Cli.Wrap(_ffmpegPath)
-                    .WithArguments(args => args
-                        .Add("-i").Add(originalPath)
-                        .Add("-vn").Add("-acodec").Add("copy")
-                        .Add("-y").Add(tempAudioPath))
-                    .WithValidation(CommandResultValidation.None)
-                    .ExecuteAsync(cancellationToken);
-
-                hasAudio = audioResult.ExitCode == 0 && File.Exists(tempAudioPath) && new FileInfo(tempAudioPath).Length > 0;
-
-                if (!hasAudio)
-                {
-                    _logger.LogInformation("No audio track found in source video");
-                }
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogWarning(ex, "Failed to extract audio, continuing without audio");
-                hasAudio = false;
-            }
 
             // v1.6.1.23 - allowlist sourced from CodecRegistry (was inline 7-entry list missing
             // libsvtav1, libaom-av1, libvpx-vp9, av1_nvenc, av1_qsv).
@@ -467,11 +548,7 @@ namespace JellyfinUpscalerPlugin.Services
             }
 
             string codecArgs;
-            if (outputCodec == "copy")
-            {
-                codecArgs = "-c:v copy";
-            }
-            else if (isHDR)
+            if (isHDR)
             {
                 codecArgs = $"-c:v {outputCodec} -pix_fmt yuv420p10le -colorspace bt2020nc -color_primaries bt2020 -color_trc smpte2084";
                 _logger.LogInformation("Using HDR output settings: 10-bit yuv420p10le with BT.2020/PQ metadata");
@@ -486,35 +563,25 @@ namespace JellyfinUpscalerPlugin.Services
                     args.Add("-xerror")
                         .Add("-framerate").Add(effectiveFps.ToString(System.Globalization.CultureInfo.InvariantCulture))
                         .Add("-i").Add(Path.Combine(processedDir, "frame_%06d.png"));
-                    if (hasAudio && File.Exists(tempAudioPath))
-                        args.Add("-i").Add(tempAudioPath);
+                    args.Add("-i").Add(originalPath);
+                    foreach (var part in StreamMapping(outputPath, 1, inputInfo?.SubtitleCodecs)) args.Add(part);
                     foreach (var part in codecArgs.Split(' ', StringSplitOptions.RemoveEmptyEntries))
                         args.Add(part);
-                    if (isHDR)
+                    if (!isHDR)
                     {
-                        args.Add("-vf").Add("scale=out_color_matrix=bt2020:in_range=pc:out_range=tv");
+                        foreach (var part in SdrColorArguments(inputInfo)) args.Add(part);
+                    }
+                    else
+                    {
+                        args.Add("-vf").Add(BuildEncodeFilter(inputInfo) + ",scale=out_color_matrix=bt2020:in_range=pc:out_range=tv");
                         args.Add("-color_range").Add("tv");
                         args.Add("-x265-params").Add(HdrFrameContract.X265Parameters(inputInfo!));
                     }
                     args.Add("-r").Add(effectiveFps.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                    if (hasAudio && File.Exists(tempAudioPath))
-                        args.Add("-c:a").Add("copy");
                     args.Add("-y").Add(outputPath);
                 })
                 .WithValidation(CommandResultValidation.None)
                 .ExecuteAsync(cancellationToken);
-
-            try
-            {
-                if (File.Exists(tempAudioPath))
-                {
-                    File.Delete(tempAudioPath);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Failed to cleanup temp audio file");
-            }
 
             if (result.ExitCode != 0)
             {

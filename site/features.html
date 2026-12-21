@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
-<header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.37</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
+<header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.43</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
 
 <main class="container">
   <h1>Features</h1>
@@ -19,7 +19,7 @@
     <div class="card"><h3>6 hardware backends</h3><p>NVIDIA CUDA (TensorRT opt-in with compatible libraries), Intel OpenVINO, AMD ROCm, Apple Docker (CPU), Vulkan (ncnn), CPU-only. Auto-detected on service startup, routed per-model based on benchmark history.</p></div>
     <div class="card"><h3>5 processing strategies</h3><p>Real-time (per-frame passthrough), Frame-by-Frame (batch of N frames), Batch (multi-segment), Multi-Frame (temporal), Real-Time AI (throttled queue).</p></div>
     <div class="card"><h3>Pre-processing cache</h3><p>Upscaled frames persist to disk keyed by (file hash, model, scale). Replaying a processed video costs zero GPU cycles.</p></div>
-    <div class="card"><h3>Stream-copy codec path</h3><p>When you only want filters applied without re-encoding, stream-copy mode keeps the original video bitstream and copies audio 1:1.</p></div>
+    <div class="card"><h3>Original audio and subtitles</h3><p>Only the picture is encoded again. Audio tracks, chapters, subtitles and embedded fonts are copied from your original file. MP4 files cannot hold picture subtitles such as PGS, so those stay in the original.</p></div>
     <div class="card"><h3>Hardware-accel encoder defaults</h3><p>12 codec options, each with tuned parameters - libsvtav1 <code>-preset 6 -crf 30</code>, libaom-av1 <code>-cpu-used 4</code>, NVENC <code>-cq per H/HEVC/AV1</code>, QSV <code>global_quality</code>.</p></div>
   </div>
 
@@ -71,7 +71,7 @@
   <p><span class="tag">English</span><span class="tag">Deutsch</span><span class="tag">Français</span><span class="tag">中文</span><span class="tag">Русский</span><span class="tag">日本語</span></p>
 </main>
 
-<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.37</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
+<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.43</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
 <script src="assets/nav.js"></script>
 </body>
 </html>

@@ -11,11 +11,11 @@
   };
   function configure({ backend, network, port, shared, node, channel = 'stable' }) {
     if (!Object.hasOwn(options, backend)) throw new Error('Select a backend.');
-    if (!['stable', 'alpha4'].includes(channel)) throw new Error('Select an image channel.');
-    const alpha = channel === 'alpha4';
-    const suffix = alpha ? '-alpha4' : '';
+    if (!['stable', 'alpha5'].includes(channel)) throw new Error('Select an image channel.');
+    const alpha = channel === 'alpha5';
+    const suffix = alpha ? '-alpha5' : '';
     const name = 'jellyfin-ai-upscaler' + suffix;
-    const tag = alpha ? 'rc-v1.8.3.41' : 'docker7';
+    const tag = alpha ? 'rc-v1.8.3.42' : 'docker7';
     const args = ['docker run -d --name ' + name];
     if (shared) {
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/.test(network) || /^(host|none|bridge|default)$/i.test(network))
@@ -54,7 +54,7 @@
       }
       previousChannel = channel;
     }
-    byId('env-file').textContent = channel === 'stable' ? 'upscaler.env' : 'upscaler-alpha4.env';
+    byId('env-file').textContent = channel === 'stable' ? 'upscaler.env' : 'upscaler-alpha5.env';
     const backend = byId('backend').value;
     const shared = byId('connection').value === 'shared';
     byId('port').parentElement.hidden = shared;

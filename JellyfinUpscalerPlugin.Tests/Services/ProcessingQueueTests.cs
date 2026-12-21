@@ -101,6 +101,65 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             act.Should().NotThrow("Cancel must remain safe and rearm the persist timer cleanly");
         }
 
+        private static ProcessingQueue Restarted(string file)
+        {
+            var queue = new ProcessingQueue(NullLogger<ProcessingQueue>.Instance);
+            typeof(ProcessingQueue).GetField("_persistPath", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(queue, file);
+            typeof(ProcessingQueue).GetMethod("LoadPersistedQueue", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(queue, null);
+            return queue;
+        }
+
+        [Fact]
+        public async Task A_running_job_is_queued_again_after_a_restart()
+        {
+            _queue.Enqueue("running", "/a.mkv", "/b.mkv", new VideoProcessingOptions(), 1);
+            _queue.Enqueue("waiting", "/c.mkv", "/d.mkv", new VideoProcessingOptions(), 5);
+            (await _queue.DequeueAsync(CancellationToken.None))!.JobId.Should().Be("running");
+            await _queue.FlushAsync();
+
+            var next = Restarted(_persistFile);
+            next.QueueSize.Should().Be(2);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            (await next.DequeueAsync(timeout.Token))!.JobId.Should().Be("running");
+            (await next.DequeueAsync(timeout.Token))!.JobId.Should().Be("waiting");
+        }
+
+        [Fact]
+        public async Task The_data_folder_is_created_when_it_is_missing()
+        {
+            Directory.Delete(_tmpDir, true);
+            _queue.Enqueue("first", "/a.mkv", "/b.mkv", new VideoProcessingOptions(), 1);
+            await _queue.FlushAsync();
+            Restarted(_persistFile).QueueSize.Should().Be(1);
+        }
+
+        [Fact]
+        public async Task A_job_that_takes_the_server_down_is_given_up_in_the_end()
+        {
+            _queue.Enqueue("poison", "/a.mkv", "/b.mkv", new VideoProcessingOptions(), 1);
+            var queue = _queue;
+            for (var crash = 0; crash < 4; crash++)
+            {
+                queue.QueueSize.Should().Be(1, $"after crash {crash} it is tried again");
+                await queue.DequeueAsync(CancellationToken.None);
+                await queue.FlushAsync();
+                queue = Restarted(_persistFile);
+            }
+            queue.QueueSize.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task Finished_and_cancelled_jobs_are_not_restored()
+        {
+            _queue.Enqueue("done", "/a.mkv", "/b.mkv", new VideoProcessingOptions(), 1);
+            await _queue.DequeueAsync(CancellationToken.None);
+            _queue.Complete("done", true);
+            _queue.Enqueue("cancelled", "/a.mkv", "/b.mkv", new VideoProcessingOptions(), 1);
+            _queue.Cancel("cancelled");
+            await _queue.FlushAsync();
+            Restarted(_persistFile).QueueSize.Should().Be(0);
+        }
+
         private static async Task WaitForFileAsync(string path, TimeSpan timeout)
         {
             var deadline = DateTime.UtcNow + timeout;
