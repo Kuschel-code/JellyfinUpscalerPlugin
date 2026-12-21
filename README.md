@@ -61,6 +61,21 @@ Use a **separate Jellyfin 12 test server**. The plugin ZIP and the AI service ar
 - **[Artwork](#image-upscaling)** — Restore posters and backdrops with a separate scheduled task.
 - **[Model selection](#ai-models)** — Choose a model for animation, film or restoration, or let Auto pick one for your hardware.
 
+## Screenshots
+
+A look at AI Upscaler v1.8.3.41-alpha.4 running in Jellyfin 12. These screenshots come from a test server using CPU inference and synthetic test media. Click any image to open it at full resolution.
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><strong>Dashboard</strong><br><a href="assets/screenshots/dashboard.png"><img src="assets/screenshots/dashboard.png" width="100%" alt="AI Upscaler dashboard with Auto mode, jobs and service status"></a><br><sub>Monitor processing and choose automatic or custom mode.</sub></td>
+    <td width="50%" valign="top"><strong>Setup wizard</strong><br><a href="assets/screenshots/setup.png"><img src="assets/screenshots/setup.png" width="100%" alt="Setup wizard with service connection, CPU provider and model recommendation"></a><br><sub>Check connectivity and hardware, then find a suitable model.</sub></td>
+  </tr>
+  <tr>
+    <td valign="top"><strong>Model catalog</strong><br><a href="assets/screenshots/models.png"><img src="assets/screenshots/models.png" width="100%" alt="Model catalog with model downloads, benchmarks and community imports"></a><br><sub>Browse, benchmark and import AI models.</sub></td>
+    <td valign="top"><strong>Model comparison</strong><br><a href="assets/screenshots/comparison.png"><img src="assets/screenshots/comparison.png" width="100%" alt="Original test video frames displayed alongside FSRCNN x2 and StarSample V2 Lite results"></a><br><sub>Compare two models on the same short test clip.</sub></td>
+  </tr>
+</table>
+
 ## Installation
 
 The plugin targets **Jellyfin 12.0 and .NET 10**. For browser-only processing, skip to [plugin installation](#step-2-install-the-jellyfin-plugin). For server AI, library jobs and artwork, start the Docker service first.
