@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { redact, diagnostic, language, read, draft, facts, spoken, dictation } = require('../site/assets/chat-tools.js');
+const { redact, diagnostic, language, condense, read, draft, facts, logPrompt, spoken, dictation } = require('../site/assets/chat-tools.js');
 const { suggest } = require('../site/assets/advisor.js');
 
 test('redacts private values without destroying diagnostic JSON or public issue references', () => {
@@ -38,7 +38,8 @@ test('rejects invalid files without reading oversized input, filters accepted fi
   const fake = (name, value) => ({ name, size: value.length, arrayBuffer: () => new TextEncoder().encode(value) });
   await assert.rejects(read(fake('a.bin', 'log')));
   await assert.rejects(read(fake('a.log', 'abc\0def')));
-  await assert.rejects(read({ name: 'big.log', size: 96 * 1024 + 1 }), /96 KiB/);
+  await assert.rejects(read({ name: 'big.log', size: 20 * 1024 * 1024 + 1 }), /20 MB/);
+  await assert.rejects(read({ name: 'big.json', size: 96 * 1024 + 1 }), /96 KiB/);
   assert.equal(await read(fake('tiny.LOG', 'API_TOKEN=egSecret')), 'API_TOKEN=[private]');
 });
 
@@ -140,4 +141,34 @@ test('the AI gets the live versions and leaves room for the matching notes', () 
   assert.match(text, /v1\.8\.3\.43 .*v1\.8\.3\.42-alpha\.5/);
   assert.match(facts(null, null), /unknown/);
   assert.ok(text.length < 2000);
+});
+
+test('a big server log is reduced to the lines that explain the fault', async () => {
+  const noise = Array.from({ length: 60000 }, (_, i) => `[12:00:${i % 60}] [INF] Request ${i} finished`);
+  noise[30000] = '[12:30:00] [ERR] AI Upscaler: Error processing Film';
+  noise[30001] = 'System.IO.IOException: No space left on device';
+  for (let i = 100; i < 5000; i += 2) noise[i] = `[12:00:01] [WRN] Slow request ${i}`;
+  const text = noise.join('\n'), size = Buffer.byteLength(text);
+  assert.ok(size > 1024 * 1024);
+  const short = await read({ name: 'jellyfin.log', size, arrayBuffer: () => new TextEncoder().encode(text) });
+  assert.ok(short.length < 5000);
+  assert.match(short, /AI Upscaler: Error processing Film\nSystem\.IO\.IOException: No space left on device/);
+  assert.ok(short.match(/Slow request/g).length <= 2);
+  assert.equal(condense('short'), 'short');
+});
+
+test('the filter removes the path but keeps the error behind it', () => {
+  assert.equal(redact('/mnt/tv/Secret Film.mkv: No space left on device'), '[path]: No space left on device');
+  assert.equal(redact("Access to the path '/config/data/alice' is denied."), "Access to the path '[path]' is denied.");
+  assert.equal(redact('GET http://localhost:5000/models?api_key=egSecret failed'), 'GET http://localhost:5000 failed');
+  assert.equal(redact('connect 127.0.0.1:5000 and 192.168.1.9:5000'), 'connect 127.0.0.1:5000 and [ip]:5000');
+  assert.equal(redact('http://localhost.example.org/x and http://user:pw@localhost:5000/'), '[address] and [address]');
+});
+
+test('the AI question names the wanted parts and always fits the review field', () => {
+  const log = Array.from({ length: 900 }, (_, i) => `2026-12-22 | ERROR | upscaler case ${'x'.repeat(i % 90)}`).join('\n');
+  const text = logPrompt(log, 'known '.repeat(200), 'de');
+  assert.ok(text.length <= 4000, String(text.length));
+  assert.match(text, /Answer in German[\s\S]*Problem[\s\S]*Cause[\s\S]*Steps[\s\S]*Check[\s\S]*\nLOG:\n2026/);
+  assert.match(logPrompt('[ERR] x', '', 'xx'), /Answer in English/);
 });

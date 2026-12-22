@@ -1,7 +1,4 @@
-/* Homepage inline AI console — index.html only.
- * Google-style centered chatbox. Reuses the support-bot KB + Worker logic
- * (tokenize / scoreEntry / search / md), but renders inline into the page
- * instead of a floating panel. Self-contained, no dependency on support-bot.js.
+/* Homepage inline AI console (index.html only).
  *
  * Search local support notes first. The external AI receives only the approved
  * excerpt and public project context after a one-time review. Issue drafts
@@ -23,7 +20,7 @@
   var WORKER = "https://upscaler-support-chat.weltraumaffe02.workers.dev";
   var KB = null;
 
-  // Maps KB entry id -> deep-link doc page (mirrors support-bot.js DOC_MAP).
+  // Maps KB entry id -> deep-link doc page.
   var DOC_MAP = {
     "native-setup": "advisor.html", "docker-images": "deployment.html", "gpu-device-not-available": "hardware.html",
     "hdr-support": "features.html", "service-busy": "troubleshooting.html", "object-masking": "features.html",
@@ -42,7 +39,7 @@
 
   var STOP = { the: 1, a: 1, an: 1, is: 1, are: 1, my: 1, i: 1, to: 1, of: 1, on: 1, in: 1, it: 1, and: 1, or: 1, for: 1, with: 1, how: 1, do: 1, does: 1, can: 1, why: 1, when: 1, me: 1, you: 1, not: 1, no: 1, get: 1, getting: 1, should: 1, which: 1, use: 1 };
 
-  // --- helpers (lifted from support-bot.js) ---
+  // --- helpers ---
   function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 
   function md(text) {
@@ -62,7 +59,7 @@
     return out;
   }
 
-  // --- query understanding (the same block lives in home-chat.js and support-bot.js) ---
+  // --- query understanding ---
   // The knowledge base is written in English. The old ASCII-only split cut German
   // words with an umlaut in two ("prüfsumme" -> "pr" + "fsumme") and a typo matched
   // nothing, so both fell through to the AI - or to "offline" when the Worker was
@@ -255,47 +252,15 @@
     return out.slice(0, 5900);
   }
 
-  // --- log analysis -------------------------------------------------
-  // Pasted logs are detected, matched against known failure signatures first
-  // (instant, deterministic), otherwise distilled for review before sharing.
-  var LOG_PATTERNS = [
-    { re: /color metadata unavailable|realtime processing cannot be validated/i, kb: "realtime-standby" },
-    { re: /HDR requires (PQ|BT\.2020)|HDR realtime and (masking|multi-frame processing) are not supported|unknown transfer functions are not supported|Dynamic HDR \(Dolby Vision/i, kb: "hdr-support" },
-    { re: /rate limit exceeded|circuit breaker (open|half-open)|too many concurrent requests|"detail"\s*:\s*"Busy"|HTTP 503|HTTP 429/i, kb: "service-busy" },
-    { re: /no detector loaded/i, kb: "object-masking" },
-    { re: /cannot write to .*read-only|could not inject player script|access to the path .*index\.html.*denied/i, kb: "player-button-missing" },
-    { re: /sha256 mismatch/i, kb: "model-sha256-mismatch" },
-    { re: /checksum (mismatch|failed|did not match)|package .*checksum/i, kb: "install-checksum" },
-    { re: /not supported.*abi|targetabi|abi.*mismatch/i, kb: "not-supported-abi" },
-    { re: /azureexecutionprovider(?![\s\S]*cudaexecutionprovider)/i, kb: "gpu-on-cpu" },
-    { re: /ai service unreachable|connection refused.*:5000|unable to connect.*(docker|:5000)|econnrefused.*5000/i, kb: "docker-unreachable" },
-    { re: /missingmethodexception|typeloadexception/i, kb: "jellyfin-12" },
-    { re: /invalid_graph|invalidgraph/i, kb: "models-self-host" },
-    { re: /reshape.*(fp16|input)|invalid_argument.*onnx/i, kb: "onnx-reshape-fp16" },
-    { re: /ffmpeg.*(exited|crash|code 1)|no such file.*ffmpeg/i, kb: "ffmpeg-crash" }
-  ];
   function looksLikeLog(q) {
     var lines = q.split("\n");
     if (lines.length >= 3 && /\[(WRN|ERR|INF|WARN|ERROR|FTL)\]|\d{2}:\d{2}:\d{2}|Exception|Traceback/i.test(q)) return true;
     return q.length > 350 && /[\n{}[\]]/.test(q) && /error|exception|failed|denied|refused/i.test(q);
   }
-  function matchLogPatterns(q) {
-    var hits = [];
-    for (var i = 0; i < LOG_PATTERNS.length && hits.length < 2; i++) {
-      if (LOG_PATTERNS[i].re.test(q)) {
-        var id = LOG_PATTERNS[i].kb;
-        var entry = KB && KB.entries && KB.entries.filter(function (e) { return e.id === id; })[0];
-        if (entry && hits.indexOf(entry) === -1) hits.push(entry);
-      }
-    }
-    return hits;
-  }
-  // keep the interesting lines (errors first) and fit the Worker's question cap
-  function distillLog(q) {
-    var lines = q.split("\n");
-    var bad = lines.filter(function (l) { return /\[(WRN|ERR|FTL|WARN|ERROR)\]|error|exception|failed|denied|refused|mismatch/i.test(l); });
-    var picked = (bad.length ? bad : lines).slice(0, 18).join("\n");
-    return picked.slice(0, 1500);
+  // Cause, proof and steps for a pasted log, report or issue text (support-diagnose.js).
+  function diagnose(text) {
+    if (!window.SupportDiagnose) return null;
+    return window.SupportDiagnose.analyze(text, KB, LATEST, tools.language(window.SupportDiagnose.human(text), navigator.language));
   }
 
   // --- GitHub issue links -------------------------------------------
@@ -392,7 +357,7 @@
   }
 
   // A keyword match can miss the point, and the notes are in English. Offer the next step.
-  function offer(el, query, label, others) {
+  function offer(el, query, label, others, lang) {
     var more = document.createElement("div");
     more.className = "chat-more";
     function add(text, run) {
@@ -403,22 +368,22 @@
     }
     add(label || (tools.language(query, "en") === "de" ? "KI fragen, Antwort auf Deutsch" : "Not it? Ask the AI"), function (b) {
       b.remove();
-      askAi(query);
+      askAi(query, lang);
     });
     (others || []).forEach(function (e) {
       add(e.title, function () { addEl(esc(e.title), "user"); addEl(renderKb(e), "bot"); });
     });
     el.appendChild(more);
   }
-  function askAi(query) {
+  function askAi(query, lang) {
     busy = true; sendBtn.disabled = true;
     var t = typingEl();
     askWorker(query, function (answer, reason) {
       t.innerHTML = answer ? renderAi(answer) : renderError(reason);
-      if (!answer) offer(t, query, reason === "local" ? "Ask the AI after all" : "Try again");
+      if (!answer) offer(t, query, reason === "local" ? "Ask the AI after all" : "Try again", [], lang);
       reveal(t);
       finish();
-    });
+    }, lang);
   }
 
   function typingEl() {
@@ -427,15 +392,16 @@
 
   var busy = false;
 
-  async function askWorker(query, cb) {
+  // lang: the reader's language when the text cannot show it, because a log is always English
+  async function askWorker(query, cb, lang) {
     var approved = await tools.review(query, "ai");
     if (!approved) { cb(null, "local"); return; }
-    var language = tools.language(approved, navigator.language);
+    var language = lang || tools.language(approved, navigator.language), log = approved.indexOf("\nLOG:\n");
     fetch(WORKER, {
       credentials: "omit", signal: AbortSignal.timeout(30000),
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question: approved, context: ("Reply in the user’s language (" + language + ").\n" + workerContext(approved)).slice(0, 5900) })
+      body: JSON.stringify({ question: approved, context: ("Reply in the user’s language (" + language + ").\n" + workerContext(log < 0 ? approved : approved.slice(log + 6))).slice(0, 5900) })
     })
       .then(function (r) { if (!r.ok) throw r.status; return r.json(); })
       .then(function (d) { cb(d && d.answer ? String(d.answer) : null); })
@@ -470,12 +436,11 @@
         }
         ti.innerHTML = renderIssueCard(issue);
         var issueText = issue.title + "\n" + String(issue.body || "");
-        var kbHits = matchLogPatterns(issueText);
+        var found = diagnose(issueText);
         var extra = query.replace(/https?:\/\/\S+/g, " ").replace(/\bissue\s*#?\d+\b/ig, " ").trim();
-        if (kbHits.length && extra.length < 12) {
-          // the issue body carries a known failure signature and the user asked
-          // nothing beyond the link -> answer deterministically from the KB.
-          kbHits.forEach(function (e) { addEl(renderKb(e), "bot"); });
+        if (found && found.known && found.rules.length && extra.length < 12) {
+          // The issue contains a known problem and the user asked nothing beyond the link.
+          addEl(srcLabel("kb", "Diagnosis") + md(found.markdown) + sources, "bot");
           finish();
           return;
         }
@@ -491,36 +456,17 @@
       });
       return;
     }
-    // 2b) pasted /doctor, /status, /gpu-verify JSON or a log with known signatures -> a deterministic
-    // diagnosis built from the paste itself (support-diagnose.js), plus the matching KB steps. The
-    // local LOG_PATTERNS below stay as the fallback when that script did not load.
-    var dx = window.SupportDiagnose && window.SupportDiagnose.analyze(query, KB, LATEST);
-    if (dx) {
-      addEl(srcLabel("kb", "Diagnosis") + md(dx.markdown) + sources, "bot");
-      dx.entries.slice(0, 2).forEach(function (e) { addEl(renderKb(e), "bot"); });
+    // 3) pasted /doctor, /status, /gpu-verify JSON or a log -> the answer is built from the paste.
+    // The AI is one click away, and only it needs the network.
+    var dx = diagnose(query);
+    if (dx || local || looksLikeLog(query)) {
+      var human = window.SupportDiagnose ? window.SupportDiagnose.human(query) : "";
+      var lang = tools.language(human, navigator.language), german = lang === "de";
+      var el = addEl(srcLabel("kb", "Diagnosis") + (dx ? md(dx.markdown) : german ? "Dazu finde ich kein bekanntes Problem." : "I found no known problem in this text.") + sources, "bot");
+      offer(el, tools.logPrompt(query, dx && dx.known ? dx.markdown : "", lang),
+        dx && dx.known ? (german ? "Passt nicht? KI genauer prüfen lassen" : "Not it? Let the AI take a closer look") : (german ? "KI das Log prüfen lassen" : "Let the AI check the log"),
+        dx ? dx.entries.slice(0, 2) : [], lang);
       finish();
-      return;
-    }
-    // 3) pasted log -> match known failure signatures first (instant, exact)
-    if (local || looksLikeLog(query)) {
-      var logHits = matchLogPatterns(query);
-      if (logHits.length) {
-        var html = srcLabel("kb", "Log analysis") +
-          "<strong>Found " + (logHits.length === 1 ? "a known signature" : logHits.length + " known signatures") + " in your log:</strong>";
-        addEl(html, "bot");
-        logHits.forEach(function (e) { addEl(renderKb(e), "bot"); });
-        finish();
-        return;
-      }
-      // unknown log -> distill the interesting lines and let the AI analyze it
-      var tl = typingEl();
-      var distilled = !looksLikeLog(query) && !/[\n{}[\]]/.test(query) ? query.slice(0, 3900) : "Analyze this Jellyfin AI Upscaler log excerpt. Identify the problem and give a concrete fix:\n" + distillLog(query);
-      askWorker(distilled, function (answer, reason) {
-        if (answer) { tl.innerHTML = renderAi(answer); }
-        else { tl.innerHTML = renderError(reason); }
-        reveal(tl);
-        finish();
-      });
       return;
     }
     // 4) confident KB hit -> answer immediately from the knowledge base.

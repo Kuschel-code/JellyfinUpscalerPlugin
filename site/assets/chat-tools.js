@@ -1,7 +1,8 @@
-// Shared privacy boundary for the inline console and the floating assistant.
+// Privacy boundary, file reading and speech input for the homepage console.
 (function () {
   'use strict';
   const limit = 96 * 1024;
+  const fileLimit = 20 * 1024 * 1024;
   const repo = 'https://github.com/Kuschel-code/JellyfinUpscalerPlugin';
   const privateKey = /^(?:(?:x[-_ ]?)?(?:emby[-_ ]?|jellyfin[-_ ]?)?(?:auth(?:orization)?|api[-_ ]?(?:token|key)|(?:access|refresh|session|bearer|auth)?[-_ ]?token|secret|password|passwd|cookie|set-cookie|user(?:name|id)?|email|address|host(?:name)?|server(?:name|url)?|device(?:name|id)?|path|filename|media[-_ ]?path))$/i;
   const field = new RegExp('(^|[\\s?&,;{"\\x27])(' + privateKey.source.slice(1, -1) +
@@ -13,13 +14,16 @@
       .replace(/\b(bearer|basic)\s+[\w.+/=-]+/gi, '$1 [private]')
       .replace(/\b(?:github_pat_|gh[pousr]_|sk-)[\w-]{8,}|\beyJ[\w-]+\.[\w-]+\.[\w-]+|\b[a-f\d]{32,}\b/gi, '[secret]')
       .replace(/\b(?:https?|smb|rtsp|ftp):\/\/[^\s"'<>]+/gi, url => {
+        // "localhost" names nobody, and it is the cause of many failed connections.
+        const local = url.match(/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?(?=[\/?#),;]|\.?$)/i);
+        if (local) return local[0];
         const issue = url.match(/^https:\/\/github\.com\/Kuschel-code\/JellyfinUpscalerPlugin\/issues\/(\d+)\b/i);
         return issue ? repo + '/issues/' + issue[1] : '[address]';
       })
       .replace(/[\w.%+-]+@[\w.-]+\.[a-z]{2,}/gi, '[email]')
-      .replace(/(?:\b[a-z]:[\\/]|\\\\[^\\\s]+\\|\/(?:home|Users|mnt|media|volume\d*|config|data|srv|var|storage|tmp|root|share|movies|tv)\/)[^"'<>|\n]*/gi, '[path]')
+      .replace(/(?:\b[a-z]:[\\/]|\\\\[^\\\s]+\\|\/(?:home|Users|mnt|media|volume\d*|config|data|srv|var|storage|tmp|root|share|movies|tv)\/)[^"'<>|\n]*?(?=["'<>|\n]|$|:? (?:no space left|permission denied|invalid data|no such file|read-only file|is denied|input\/output error|moov atom))/gi, '[path]')
       .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, (ip, offset, text) =>
-        /(?:version|plugin|build|upscaler)["' :=]*$/i.test(text.slice(Math.max(0, offset - 30), offset)) && /^1\./.test(ip) ? ip : '[ip]')
+        /(?:version|plugin|build|upscaler)["' :=]*$/i.test(text.slice(Math.max(0, offset - 30), offset)) && /^1\./.test(ip) || ip === '127.0.0.1' ? ip : '[ip]')
       .replace(/(?:[\da-f]{1,4}:){1,7}:[\da-f:]*|::[\da-f:]+|(?:[\da-f]{1,4}:){7}[\da-f]{1,4}/gi, '[ip]')
       .replace(/\b(?:[\w-]+\.)+(?:local|lan|internal|home|localdomain)\b/gi, '[host]');
   }
@@ -46,18 +50,55 @@
   function diagnostic(text) {
     return /[\r\n]|^\s*[\[{]|\b(?:traceback|exception|stacktrace|error:|warn:|fatal:|stdout|stderr)\b|\[(?:private|ip|path|email|secret|address|host|err|inf|wrn|error|debug|warn)\]/i.test(text) || text.length > 1500;
   }
+  // A server log can have many megabytes, and nearly all of it is routine. Keeps the lines that can
+  // explain a fault with their neighbours, one example of every repeated message and the end.
+  const bad = /\[(?:wrn|err|ftl|warn|warning|error|fatal|critical)\]|\|\s*(?:warning|error|critical)\s*\||\berrors?\b|exception|\bfail(?:ed|ure)?\b|denied|refused|mismatch|traceback|\bfatal\b|no space left|not (?:available|usable|reachable|supported)|out of memory|killed/i;
+  const ours = /upscal|onnx|openvino|rocm|cuda|ncnn|\/dev\/dri|entrypoint|providers?:/i;
+  function condense(text, max = limit) {
+    if (text.length <= max) return text;
+    const lines = text.split(/\r?\n/), keep = new Map(), seen = new Map();
+    const pick = (i, weight) => { if (lines[i] !== undefined && (keep.get(i) || 0) < weight) keep.set(i, weight); };
+    lines.forEach((line, i) => {
+      const own = ours.test(line), fault = bad.test(line);
+      if (!own && !fault) return;
+      const kind = line.replace(/\d+/g, '#').slice(0, 200), count = (seen.get(kind) || 0) + 1;
+      seen.set(kind, count);
+      if (count > 1) return;
+      pick(i, own && fault ? 4 : fault ? 3 : 2);
+      if (fault) for (const near of [-1, 1, 2]) pick(i + near, 1);
+    });
+    for (let i = Math.max(0, lines.length - 15); i < lines.length; i++) pick(i, 2);
+    // The most telling lines first until the space is used up, then back into their order.
+    const chosen = [];
+    let size = 0;
+    for (const [i] of [...keep].sort((a, b) => b[1] - a[1] || a[0] - b[0])) {
+      const cost = Math.min(lines[i].length, 600) + 1;
+      if (size + cost > max) continue;
+      size += cost;
+      chosen.push(i);
+    }
+    return chosen.sort((a, b) => a - b).map(i => lines[i].slice(0, 600)).join('\n');
+  }
   async function read(file) {
-    if (!file || !/\.(?:txt|log|json)$/i.test(file.name) || !file.size || file.size > limit)
-      throw new Error('Choose one .txt, .log or .json file up to 96 KiB.');
+    if (!file || !/\.(?:txt|log|json)$/i.test(file.name) || !file.size || file.size > (/\.json$/i.test(file.name) ? limit : fileLimit))
+      throw new Error('Choose one .txt or .log file up to 20 MB, or a .json file up to 96 KiB.');
     const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
     if (text.includes('\0')) throw new Error('Use plain UTF-8 text.');
-    return redact(text);
+    return redact(condense(text));
+  }
+  // The question for the AI. The excerpt comes last, so that a cut never removes the instructions.
+  function logPrompt(text, note, lang) {
+    const head = 'Analyze this log of the Jellyfin AI Upscaler. Answer in ' + ({ de: 'German', fr: 'French', es: 'Spanish' }[lang] || 'English') + ' with exactly these parts:\n' +
+      '1. Problem: one sentence.\n2. Cause: why it happens. Quote the log line that proves it.\n3. Steps: numbered, with the exact command or setting for each step.\n4. Check: how the user sees that it works.\n' +
+      'Look for the first error, later ones are often only consequences. If the log does not prove the cause, say so and name the one command whose output is missing. Do not invent settings, commands or versions.\n';
+    const known = note ? 'The website already told the user: ' + note.replace(/\s+/g, ' ').slice(0, 300) + '\n' : '';
+    return head + known + '\nLOG:\n' + condense(text, 3900 - head.length - known.length);
   }
   function draft(text) {
     return 'Problem\n' + redact(text).slice(0, 3500) +
       '\n\nSteps to reproduce\n1. \n\nExpected result\n\nActual result\n\nPlugin and Jellyfin versions\n\nDocker tag, GPU and driver\n';
   }
-  // Public facts every AI question carries. Both chats use this one copy.
+  // Public facts every AI question carries.
   function facts(stable, alpha) {
     return 'CURRENT FACTS (live, authoritative - always prefer these over anything below):\n' +
       '- Stable plugin release: ' + (stable ? 'v' + stable.version : 'unknown') + ' (Jellyfin 12). Alpha prerelease for testing: ' + (alpha ? 'v' + alpha.version : 'unknown') + '.\n' +
@@ -120,7 +161,7 @@
       }
     };
   }
-  const api = { redact, diagnostic, language, read, draft, facts, spoken, dictation };
+  const api = { redact, diagnostic, language, condense, read, draft, facts, logPrompt, spoken, dictation };
   if (typeof module !== 'undefined') { module.exports = api; return; }
 
   function button(label, click) {
@@ -269,7 +310,7 @@
       try {
         const file = list.length === 1 ? list[0] : null;
         fill(await read(file), true);
-      } catch { status.textContent = 'Use one UTF-8 .log, .txt or .json file up to 96 KiB.'; }
+      } catch { status.textContent = 'Use one UTF-8 .log or .txt file up to 20 MB, or a .json file up to 96 KiB.'; }
       files.value = '';
     }
     files.addEventListener('change', () => load(files.files));
@@ -277,13 +318,14 @@
     root.addEventListener('drop', e => { e.preventDefault(); load(e.dataTransfer.files); });
     input.addEventListener('paste', e => {
       e.preventDefault();
-      const pasted = e.clipboardData.getData('text/plain');
-      if (pasted.length + input.value.length > limit) { status.textContent = 'Paste a shorter excerpt (up to 96 KiB).'; return; }
+      const full = e.clipboardData.getData('text/plain');
+      if (full.length > fileLimit) { status.textContent = 'Paste a shorter excerpt (up to 20 MB).'; return; }
+      const pasted = condense(full, limit - input.value.length);
       const start = input.selectionStart, end = input.selectionEnd;
       fill(redact(input.value.slice(0, start) + pasted + input.value.slice(end)), fromFile || diagnostic(pasted));
     });
     const choose = button('Add log', () => files.click());
-    choose.title = 'Choose or drop one local .txt, .log or .json file up to 96 KiB';
+    choose.title = 'Choose or drop one local .txt or .log file up to 20 MB, or a .json file up to 96 KiB';
     bar.append(files, choose, button('Issue draft', () => review(input.value || last, 'draft')));
     const voice = microphone(input, text => { status.textContent = text; }, lang || (() => navigator.language || 'en-US'), redact);
     const advisor = document.createElement('a');

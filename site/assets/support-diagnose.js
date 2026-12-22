@@ -1,60 +1,28 @@
-/* Support diagnostics - shared by the floating Support Assistant (support-bot.js) and the
- * homepage console (home-chat.js). No DOM access, no network: pure functions over the pasted text.
+/* Support diagnostics for the homepage console (home-chat.js). No DOM access, no network: pure
+ * functions over the pasted text.
  *
  * What it reads
  *   - the JSON the AI service prints for /doctor, /status, /gpu-verify and /health
- *   - log excerpts: known failure signatures -> knowledge-base entry, plus facts taken from the
- *     text itself (the render-group ID the service names, the installed version)
+ *   - log excerpts: the rules in log-rules.js name the cause, the place and the steps
  *
- * Why: users paste what they have. The service already computes the fix ("group_add: [\"105\"]",
- * the failing check, the reason the GPU is unused); this module hands THAT text back instead of
- * a generic answer, and says so when the paste shows an outdated version.
+ * Why: users paste what they have and want to know what to do. The answer therefore names one
+ * main problem with the log line that proves it, numbered steps and a check. Consequences of that
+ * problem are not listed as problems of their own, and harmless messages are called harmless.
  *
- * Usage: window.SupportDiagnose.analyze(text, kb, latest) -> null | { kind, markdown, entries, facts }
- *   kb     the parsed support-kb.json ({entries:[{id,title,...}]}), or null
- *   latest {version:"1.8.3.36"} from the live feed, or null (then no update hint is given)
+ * Usage: window.SupportDiagnose.analyze(text, kb, latest, language)
+ *          -> null | { kind, markdown, entries, facts, known, rules }
+ *   kb       the parsed support-kb.json ({entries:[{id,title,...}]}), or null
+ *   latest   {version:"1.8.3.43"} from the live feed, or null (then no update hint is given)
+ *   language "de" for a German answer, anything else gives English
+ *   known    false = it is a log, but no rule matched. The caller can then ask the AI.
  */
 (function () {
   "use strict";
 
+  var LOG = window.LogRules;   // log-rules.js, loaded before this file
   var MAX_TEXT = 100000;     // never run regexes over more than this
   var MAX_ITEMS = 6;         // findings shown from a JSON report
   var MAX_ENTRIES = 3;       // KB entries handed back
-
-  // Known failure signatures, most specific first. `kb` must be an id in support-kb.json
-  // (tests/support-diagnose.test.cjs checks that). `head` is the one-line summary shown above
-  // the KB answer.
-  var GPU_HEAD = "The container cannot use the GPU. The usual cause: `group_add: render` names a group whose ID " +
-    "inside the container differs from the host's render group. Use the host's numeric ID " +
-    "(`stat -c '%g' /dev/dri/renderD128` on the host) in `group_add: [\"<number>\"]`.";
-  var ROCM_HEAD = "AMD ROCm is not running on the GPU. docker7-amd images before v1.8.3.36 never used it (issue #98); " +
-    "update the image, pass `/dev/kfd` and `/dev/dri` with the host's numeric group IDs, then check `/status` -> " +
-    "`gpu_unavailable_reason`.";
-  var SIGNATURES = [
-    { re: /amd rocm gpu is not usable|hip failure \d+|no rocm-capable device|libamdhip64\.so[^\n]*(not found|cannot open)|libhipblas\.so[^\n]*(not found|cannot open)|ep error[\s\S]{0,400}rocm/i,
-      kb: "amd-vulkan", head: ROCM_HEAD },
-    { re: /device gpu is not available|ep error[\s\S]{0,400}openvino|falling back to \[?['"]?cpuexecutionprovider|openvino (is )?running on the cpu device|openvino gpu is not usable/i,
-      kb: "gpu-device-not-available", head: GPU_HEAD },
-    { re: /(may not|cannot|can't) open it|permission denied[^\n]*\/dev\/dri|cannot open[^\n]*renderd\d+|owned by gid|belongs to gid/i,
-      kb: "gpu-device-not-available", head: GPU_HEAD },
-    { re: /color metadata unavailable|realtime processing cannot be validated/i, kb: "realtime-standby" },
-    { re: /HDR requires (PQ|BT\.2020)|HDR realtime and (masking|multi-frame processing) are not supported|unknown transfer functions are not supported|Dynamic HDR \(Dolby Vision/i, kb: "hdr-support" },
-    { re: /rate limit exceeded|circuit breaker (open|half-open)|too many concurrent requests|"detail"\s*:\s*"Busy"|ai service is busy|did not produce an upscaled frame|HTTP 503|HTTP 429/i, kb: "service-busy",
-      head: "The AI service is busy or cooling down (HTTP 429/503). Since v1.8.3.36 library jobs wait this out automatically (up to 6 times per frame, following Retry-After); older versions fail the whole video on one rejected frame." },
-    { re: /no detector loaded/i, kb: "object-masking" },
-    { re: /cannot write to .*read-only|could not inject player script|access to the path .*index\.html.*denied/i, kb: "player-button-missing" },
-    { re: /sha256 mismatch/i, kb: "model-sha256-mismatch" },
-    { re: /checksum (mismatch|failed|did not match)|package .*checksum/i, kb: "install-checksum" },
-    { re: /not supported.*abi|targetabi|abi.*mismatch/i, kb: "not-supported-abi" },
-    { re: /cuda driver version is insufficient|failed to initialize nvml|could not select device driver|nvidia-smi has failed|libcuda\.so[^\n]*cannot open/i, kb: "nvidia-error" },
-    { re: /rocmexecutionprovider (is )?missing|build fail[^\n]*rocm/i, kb: "amd-vulkan" },
-    { re: /azureexecutionprovider(?![\s\S]*cudaexecutionprovider)/i, kb: "gpu-on-cpu" },
-    { re: /ai service unreachable|connection refused.*:5000|unable to connect.*(docker|:5000)|econnrefused.*5000/i, kb: "docker-unreachable" },
-    { re: /missingmethodexception|typeloadexception/i, kb: "jellyfin-12" },
-    { re: /invalid_graph|invalidgraph/i, kb: "models-self-host" },
-    { re: /reshape.*(fp16|input)|invalid_argument.*onnx/i, kb: "onnx-reshape-fp16" },
-    { re: /ffmpeg.*(exited|crash|code 1)|no such file.*ffmpeg/i, kb: "ffmpeg-crash" }
-  ];
 
   // /doctor checks -> the KB entry that explains them
   var CHECK_KB = {
@@ -95,10 +63,12 @@
     for (var i = 0; i < all.length; i++) { var v = all[i].replace(/^v/, ""); if (!best || olderThan(best, v)) best = v; }
     return best;   // the newest version mentioned = the one actually installed
   }
-  function versionHint(version, latest) {
+  function versionHint(version, latest, de) {
     if (!version || !latest || !latest.version || !olderThan(version, latest.version)) return "";
-    return "\n\n**Newer version available:** your paste shows v" + version + ", the latest release is v" + latest.version +
-      ". Update first (Jellyfin Dashboard → Plugins → Catalog → AI Upscaler → Update, restart Jellyfin; Docker: pull the newest image and recreate the container), then check again - the problem may already be fixed.";
+    return de ? "\n\n**Neuere Version verfügbar:** Dein Text zeigt v" + version + ", aktuell ist v" + latest.version +
+        ". Zuerst aktualisieren: im Jellyfin-Dashboard unter Plugins → Katalog, danach Jellyfin neu starten. Für Docker `docker compose pull`, dann `docker compose up -d`. Vielleicht ist der Fehler damit schon behoben."
+      : "\n\n**Newer version available:** your paste shows v" + version + ", the latest release is v" + latest.version +
+        ". Update first: Jellyfin Dashboard → Plugins → Catalog, then restart Jellyfin. For Docker `docker compose pull`, then `docker compose up -d`. The problem may already be fixed.";
   }
 
   // ---- JSON reports -----------------------------------------------------------------------
@@ -205,27 +175,85 @@
   }
 
   // ---- log text ---------------------------------------------------------------------------
-  function fromLog(text, kb, out) {
-    var heads = [], seen = {}, hit = false;
-    for (var i = 0; i < SIGNATURES.length; i++) {
-      var s = SIGNATURES[i];
-      if (!s.re.test(text)) continue;
-      hit = true;
-      addEntry(out, kb, s.kb);
-      if (s.head && !seen[s.kb]) { seen[s.kb] = 1; heads.push(s.head); }
+  var LOG_LINE = /\[(?:WRN|ERR|INF|DBG|FTL|WARN|WARNING|ERROR|INFO|FATAL)\]|\|\s*(?:INFO|WARNING|ERROR|CRITICAL)\s*\||\d{2}:\d{2}:\d{2}|^\s+at \S+\(|Traceback|\w(?:Exception|Error)\b/;
+  var BAD_LINE = /\[(?:WRN|ERR|FTL|WARN|WARNING|ERROR|FATAL|CRITICAL)\]|\|\s*(?:WARNING|ERROR|CRITICAL)\s*\||\berrors?\b|exception|\bfail(?:ed|ure)?\b|denied|refused|mismatch|traceback|\bfatal\b/i;
+  var WORDS = {
+    en: { known: "Problem", where: "Where", cause: "Cause", proof: "Proof in your log", steps: "Do this", check: "Then check",
+      more: "Also found", harmless: "No blocking error", works: "Works", times: "times",
+      unknown: "This error is not in the list of known problems.", first: "First suspicious line", next: "The AI can look at the filtered excerpt. Read it before you send it.",
+      clean: "This excerpt contains no error.",
+      cleanSteps: ["Repeat what goes wrong, then copy the log right away.", "AI service: `docker logs --tail 200 <container>`.", "Jellyfin: Dashboard → Logs, newest file.", "Player problems: press F12 in the browser and copy the lines with `AI Upscaler`."] },
+    de: { known: "Problem", where: "Wo", cause: "Ursache", proof: "Beweis in deinem Log", steps: "Das musst du tun", check: "Danach prüfen",
+      more: "Außerdem gefunden", harmless: "Kein blockierender Fehler", works: "Funktioniert", times: "mal",
+      unknown: "Dieser Fehler steht nicht in der Liste der bekannten Probleme.", first: "Erste auffällige Zeile", next: "Die KI kann sich den gefilterten Ausschnitt ansehen. Lies ihn vor dem Senden durch.",
+      clean: "In diesem Ausschnitt steht kein Fehler.",
+      cleanSteps: ["Den Fehler noch einmal auslösen und direkt danach das Log kopieren.", "KI-Dienst: `docker logs --tail 200 <container>`.", "Jellyfin: Dashboard → Protokolle, neueste Datei.", "Probleme im Player: im Browser F12 drücken und die Zeilen mit `AI Upscaler` kopieren."] }
+  };
+  // Long lines are cut around the end of the match, because the prefix is only time and file names.
+  function quote(line, end) {
+    line = String(line).trim();
+    if (line.length > 260 && end > 240) line = "…" + line.slice(Math.max(0, Math.min(end, line.length) - 220));
+    return "```\n" + clip(line, 260).replace(/`/g, "'") + "\n```";
+  }
+  // The match can start lines earlier ("EP Error … openvino"): the line it ends in names the fault.
+  function lineAt(text, m) {
+    var end = m.index + m[0].replace(/\s+$/, "").length, a = text.lastIndexOf("\n", Math.max(0, end - 1)) + 1, b = text.indexOf("\n", end);
+    return { text: text.slice(a, b === -1 ? text.length : b), end: end - a };
+  }
+  function gidStep(gid, de) {
+    if (gid) return de ? "Dein Log nennt die Nummer schon: **" + gid + "**. In der Compose-Datei beim KI-Dienst eintragen: `group_add: [\"" + gid + "\"]` (oder `docker run --group-add " + gid + "`)."
+      : "Your log already names the number: **" + gid + "**. Add it to the AI service in compose: `group_add: [\"" + gid + "\"]` (or `docker run --group-add " + gid + "`).";
+    return de ? "Auf dem Host `stat -c '%g' /dev/dri/renderD128` ausführen und die Nummer beim KI-Dienst eintragen: `group_add: [\"<Nummer>\"]`."
+      : "Run `stat -c '%g' /dev/dri/renderD128` on the host and add the number to the AI service: `group_add: [\"<number>\"]`.";
+  }
+  function findRules(text) {
+    var found = [], hidden = {};
+    LOG.rules.forEach(function (rule) {
+      var m = rule.re.exec(text);
+      if (m) found.push({ rule: rule, line: lineAt(text, m), at: m.index });
+    });
+    found.forEach(function (f) { if (!hidden[f.rule.id]) (f.rule.hides || []).forEach(function (id) { hidden[id] = true; }); });
+    return found.filter(function (f) { return !hidden[f.rule.id]; });
+  }
+  function working(text, w) {
+    var m = /GPU inference verification passed \((\w+?)(?:ExecutionProvider|ComputeProvider)?\)|GPU acceleration active: (\w+?)(?:ExecutionProvider|ComputeProvider)?\b/.exec(text);
+    return m ? "\n**" + w.works + ":** GPU, " + (m[1] || m[2]) : "";
+  }
+  function fromLog(text, kb, out, lang) {
+    var de = lang === "de", w = WORDS[de ? "de" : "en"], gid = gidFrom(text), facts = { gid: gid };
+    var found = findRules(text), bad = found.filter(function (f) { return !f.rule.ok; }), fine = found.filter(function (f) { return f.rule.ok; });
+    function words(rule) { return de ? rule.de : rule.en; }
+    function pick(o) { return de ? o.de : o.en; }
+    if (bad.length) {
+      var top = bad[0], t = words(top.rule);
+      var md = "**" + w.known + ": " + t[0] + "**\n**" + w.where + ":** " + pick(LOG.areas[top.rule.at]) +
+        "\n**" + w.cause + ":** " + t[1] + "\n**" + w.proof + ":**" + quote(top.line.text, top.line.end) + "**" + w.steps + ":**";
+      t[2].forEach(function (step, i) { md += "\n" + (i + 1) + ". " + (step === "{gidstep}" ? gidStep(gid, de) : step); });
+      if (top.rule.check) md += "\n**" + w.check + ":** " + pick(LOG.checks[top.rule.check]);
+      var rest = bad.slice(1, 4).concat(fine.slice(0, 1));
+      if (rest.length) md += "\n\n**" + w.more + ":**" + rest.map(function (f) { return "\n- " + words(f.rule)[0] + (f.rule.ok ? " " + words(f.rule)[1] : f.rule.de && words(f.rule)[2][0].indexOf("{") < 0 ? " " + words(f.rule)[2][0] : ""); }).join("");
+      md += working(text, w);
+      bad.forEach(function (f) { addEntry(out, kb, f.rule.kb); });
+      return { markdown: md, facts: facts, known: true, rules: found.map(function (f) { return f.rule.id; }) };
     }
-    if (!hit) return null;
-    var gid = gidFrom(text), md = "**Known problem found in your text.**";
-    if (gid) {
-      md += "\n**Your log already names the fix:** the GPU device belongs to group ID **" + gid + "**. In your compose add `group_add: [\"" + gid + "\"]` " +
-        "(or `docker run --group-add " + gid + "`), recreate the container, then open `/doctor` to confirm. `group_add: render` does not work: the name resolves to a different ID inside the container.";
-    } else {
-      heads.slice(0, 2).forEach(function (h) { md += "\n" + h; });
+    var lines = text.split("\n"), logs = lines.filter(function (l) { return LOG_LINE.test(l); });
+    if (fine.length) {
+      return { markdown: "**" + w.harmless + "**" + fine.map(function (f) { return "\n- " + words(f.rule)[0] + " " + words(f.rule)[1]; }).join("") + working(text, w),
+        facts: facts, known: true, rules: fine.map(function (f) { return f.rule.id; }) };
     }
-    return { markdown: md, facts: { gid: gid } };
+    if (logs.length < 2 && !/Traceback|\w(?:Exception|Error)\b.*[:\n]/.test(text)) return null;       // a question, not a log
+    var first = lines.filter(function (l) { return BAD_LINE.test(l); })[0];
+    if (first) return { markdown: "**" + w.unknown + "**\n**" + w.first + ":**" + quote(first) + w.next, facts: facts, known: false, rules: [] };
+    addEntry(out, kb, "setup-doctor");
+    return { markdown: "**" + w.clean + "**" + working(text, w) + w.cleanSteps.map(function (s, i) { return "\n" + (i + 1) + ". " + s; }).join(""), facts: facts, known: true, rules: [] };
   }
 
-  function analyze(text, kb, latest) {
+  // The language of the person, not of the log: pasted lines are always English.
+  function human(text) {
+    return String(text).split("\n").filter(function (l) { return l.length < 400 && !LOG_LINE.test(l) && !BAD_LINE.test(l) && !/[{}\[\]|=]/.test(l); }).join("\n");
+  }
+
+  function analyze(text, kb, latest, lang) {
     if (typeof text !== "string") return null;
     text = text.slice(0, MAX_TEXT);
     if (text.trim().length < 8) return null;
@@ -234,19 +262,28 @@
     else if (kind === "status") res = fromStatus(obj, kb, out);
     else if (kind === "gpu-verify") res = fromGpuVerify(obj, kb, out);
     else if (kind === "health") res = fromHealth(obj, kb, out);
-    else { kind = "log"; res = fromLog(text, kb, out); }
+    else { kind = "log"; res = fromLog(text, kb, out, lang); }
     if (!res) return null;
-    var md = res.markdown + versionHint(installedVersion(text, obj), latest);
-    return { kind: kind, markdown: md, entries: out, facts: res.facts || { gid: null } };
+    // A report names the failing check. The matching rule turns that into steps in the user's language.
+    if (kind !== "log") {
+      var faults = kind === "doctor" ? obj.checks.filter(function (c) { return c && c.status && c.status !== "ok"; }).map(function (c) { return c.detail + "\n" + c.fix; }).join("\n") : String(obj.gpu_unavailable_reason || "");
+      var hit = findRules(faults).filter(function (f) { return !f.rule.ok; })[0];
+      if (hit) {
+        var steps = fromLog(faults, kb, out, lang);
+        res.markdown = steps.markdown + "\n\n" + res.markdown;
+      }
+      res.known = true;
+    }
+    return { kind: kind, markdown: res.markdown + versionHint(installedVersion(text, obj), latest, lang === "de"), entries: out,
+      facts: res.facts || { gid: null }, known: res.known !== false, rules: res.rules || [] };
   }
 
   function signatureEntryIds() {
-    var ids = [], k;
-    for (var i = 0; i < SIGNATURES.length; i++) if (ids.indexOf(SIGNATURES[i].kb) === -1) ids.push(SIGNATURES[i].kb);
+    var ids = ["setup-doctor"], k;
+    LOG.rules.forEach(function (r) { if (ids.indexOf(r.kb) === -1) ids.push(r.kb); });
     for (k in CHECK_KB) if (ids.indexOf(CHECK_KB[k]) === -1) ids.push(CHECK_KB[k]);
-    ids.push("setup-doctor");
     return ids;
   }
 
-  window.SupportDiagnose = { analyze: analyze, signatureEntryIds: signatureEntryIds };
+  window.SupportDiagnose = { analyze: analyze, human: human, signatureEntryIds: signatureEntryIds };
 })();
