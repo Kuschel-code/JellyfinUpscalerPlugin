@@ -136,7 +136,8 @@ release — the failure mode that broke all six image builds in v1.8.3.4.
 The pin alone would also freeze the system packages (OpenSSL, glibc and so on) at the day the
 base was published. Every Dockerfile therefore runs `apt-get upgrade` before it installs its
 own packages, and each release fetches the current Debian or Ubuntu updates. The CUDA, ROCm and
-OpenVINO versions stay as pinned: the ROCm repositories in the AMD base are fixed to 7.2.4.
+OpenVINO versions stay as pinned: the ROCm repositories in the AMD base are fixed to 7.2.4. In the
+NVIDIA image the update skips NVIDIA's own repository, which would move `cuda-compat`.
 
 `APP_VERSION` carries no default in any Dockerfile: CI injects it from the
 release tag, and `verify-release.ps1` fails if a default reappears. A stale

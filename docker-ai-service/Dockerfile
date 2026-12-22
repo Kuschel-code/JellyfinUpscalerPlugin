@@ -45,9 +45,12 @@ WORKDIR /app
 # mount the TensorRT libs at runtime via -v or use the NVIDIA TensorRT container base.
 # The pinned base keeps the packages of the day it was published, so the distribution's
 # updates are installed here. APP_COMMIT above changes this layer's cache key, so every
-# release fetches them again. The CUDA/ROCm/OpenVINO versions do not move with this.
-RUN apt-get update && apt-get -y -o Dpkg::Options::=--force-confold upgrade && \
-    apt-get install -y --no-install-recommends \
+# release fetches them again. sourceparts=- reads only sources.list, which is Ubuntu:
+# NVIDIA's own repository in sources.list.d would move cuda-compat and the CUDA config
+# packages past the 12.8 this image is pinned to.
+RUN apt-get -o Dir::Etc::sourceparts=- update && \
+    apt-get -y -o Dir::Etc::sourceparts=- -o Dpkg::Options::=--force-confold upgrade && \
+    apt-get -o Dir::Etc::sourceparts=- install -y --no-install-recommends \
     python3 \
     python3-pip \
     libgl1 \
