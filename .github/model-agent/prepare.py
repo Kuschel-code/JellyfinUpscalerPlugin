@@ -12,6 +12,10 @@ def output(*args):
     return subprocess.check_output(args, text=True).strip()
 
 
+class StableAdvanced(ValueError):
+    """The stable release is newer than every alpha, so there is no base to publish from."""
+
+
 def base_tag():
     repo = 'repos/Kuschel-code/JellyfinUpscalerPlugin'
     releases = json.loads(output('gh', 'api', repo+'/releases?per_page=100'))
@@ -21,9 +25,18 @@ def base_tag():
     base = max(tags, key=version)
     stable = output('gh', 'api', repo+'/releases/latest', '--jq', '.tag_name')
     main = output('gh', 'api', repo+'/contents/meta.json?ref=main', '-H', 'Accept: application/vnd.github.raw+json')
-    require(version(base) > max(version(stable), version(json.loads(main)['version'])),
-            'Stable has advanced. Publish a new reviewed alpha base first.')
+    if version(base) <= max(version(stable), version(json.loads(main)['version'])):
+        raise StableAdvanced(stable)
     return base
+
+
+def scan_base():
+    """Tag to scan against, and whether publishing is paused. A new stable release is normal:
+    the weekly run then still compares models, but against stable and without a release."""
+    try:
+        return base_tag(), False
+    except StableAdvanced as stable:
+        return str(stable), True
 
 
 def replace(path, changes):
@@ -114,6 +127,7 @@ The PSNR differences against bicubic resizing were {metrics['gains']} dB on thre
 
 if __name__ == '__main__':
     if sys.argv[1] == 'base':
-        print(base_tag())
+        tag, paused = scan_base()
+        print(f'tag={tag}\npaused={"yes" if paused else "no"}')
     else:
         apply(sys.argv[1], json.loads(Path(sys.argv[2]).read_text()), sys.argv[3] == 'rehearse')

@@ -1,10 +1,11 @@
+import json
 import unittest
 from unittest.mock import patch
 
 from policy import CONTROL, BASELINE, next_tag, passes, validate
 from readme import update, START, END
 from scan import verify_source
-from prepare import apply, stamp_site
+from prepare import StableAdvanced, apply, base_tag, scan_base, stamp_site
 from publish import branch_for
 
 MODEL = dict(id='2x-Example', scale=2, author='renarchi', architecture='span', license='CC-BY-4.0',
@@ -56,6 +57,18 @@ class PolicyTests(unittest.TestCase):
     def test_release_links_keep_their_historical_version(self):
         html = '<span class="brand-version">v1.8.3.41</span><a href="/v1.8.3.41-alpha.4">rc-v1.8.3.41</a>'
         self.assertEqual(stamp_site(html, '1.8.3.41', '1.8.3.42'), html.replace('41', '42', 1))
+
+    def test_a_newer_stable_release_pauses_publishing_but_not_the_scan(self):
+        def github(stable):
+            rows = [dict(prerelease=True, draft=False, tag_name='v1.8.3.42-alpha.5')]
+            return lambda *args: (json.dumps(rows) if 'per_page' in args[2] else
+                                  'v'+stable if 'latest' in args[2] else json.dumps(dict(version=stable)))
+        with patch('prepare.output', side_effect=github('1.8.3.37')):
+            self.assertEqual(scan_base(), ('v1.8.3.42-alpha.5', False))
+        with patch('prepare.output', side_effect=github('1.8.3.43')):
+            self.assertEqual(scan_base(), ('v1.8.3.43', True))
+            with self.assertRaises(StableAdvanced):    # publish.py must still refuse
+                base_tag()
 
     def test_control_cannot_publish(self):
         self.assertIn(CONTROL, BASELINE)
