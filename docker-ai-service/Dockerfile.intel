@@ -39,7 +39,11 @@ USER root
 WORKDIR /app
 
 # Install system dependencies first
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# The pinned base keeps the packages of the day it was published, so the distribution's
+# updates are installed here. APP_COMMIT above changes this layer's cache key, so every
+# release fetches them again. The CUDA/ROCm/OpenVINO versions do not move with this.
+RUN apt-get update && apt-get -y -o Dpkg::Options::=--force-confold upgrade && \
+    apt-get install -y --no-install-recommends \
     python3-pip \
     libgl1 \
     libglib2.0-0 \
@@ -98,6 +102,7 @@ COPY requirements-intel.lock ./requirements.lock
 
 # Install Python dependencies (Intel/OpenVINO version)
 RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --upgrade pip && \
     pip install --require-hashes -r requirements.lock
 
 # Build-time provider assert (issue #69 root-cause guard): fail the build if the

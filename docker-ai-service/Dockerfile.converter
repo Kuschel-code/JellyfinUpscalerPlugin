@@ -29,7 +29,11 @@ LABEL org.opencontainers.image.title="Jellyfin AI Upscaler (Converter)" \
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# The pinned base keeps the packages of the day it was published, so the distribution's
+# updates are installed here. APP_COMMIT above changes this layer's cache key, so every
+# release fetches them again. The CUDA/ROCm/OpenVINO versions do not move with this.
+RUN apt-get update && apt-get -y -o Dpkg::Options::=--force-confold upgrade && \
+    apt-get install -y --no-install-recommends \
     libgl1 \
     libglib2.0-0 \
     libsm6 \
@@ -50,6 +54,7 @@ COPY requirements-cpu.txt ./requirements-cpu.txt
 COPY requirements-converter.txt ./requirements.txt
 
 RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --upgrade pip && \
     pip install -r requirements.txt
 
 COPY app/ ./app/

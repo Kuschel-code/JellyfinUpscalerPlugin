@@ -34,7 +34,11 @@ LABEL org.opencontainers.image.title="Jellyfin AI Upscaler (CPU)" \
 WORKDIR /app
 
 # Install system dependencies for OpenCV
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# The pinned base keeps the packages of the day it was published, so the distribution's
+# updates are installed here. APP_COMMIT above changes this layer's cache key, so every
+# release fetches them again. The CUDA/ROCm/OpenVINO versions do not move with this.
+RUN apt-get update && apt-get -y -o Dpkg::Options::=--force-confold upgrade && \
+    apt-get install -y --no-install-recommends \
     libgl1 \
     libglib2.0-0 \
     libsm6 \
@@ -54,6 +58,7 @@ COPY requirements-cpu.lock ./requirements.lock
 
 # Install Python dependencies (CPU version)
 RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --upgrade pip && \
     pip install --require-hashes -r requirements.lock
 
 # Copy application code

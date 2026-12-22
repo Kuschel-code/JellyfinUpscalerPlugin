@@ -43,7 +43,11 @@ WORKDIR /app
 # Note: TensorRT libraries are NOT installed — the CUDA base image does not include
 # the TensorRT apt repo and SKIP_TENSORRT=true is the default. If TensorRT is needed,
 # mount the TensorRT libs at runtime via -v or use the NVIDIA TensorRT container base.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# The pinned base keeps the packages of the day it was published, so the distribution's
+# updates are installed here. APP_COMMIT above changes this layer's cache key, so every
+# release fetches them again. The CUDA/ROCm/OpenVINO versions do not move with this.
+RUN apt-get update && apt-get -y -o Dpkg::Options::=--force-confold upgrade && \
+    apt-get install -y --no-install-recommends \
     python3 \
     python3-pip \
     libgl1 \
