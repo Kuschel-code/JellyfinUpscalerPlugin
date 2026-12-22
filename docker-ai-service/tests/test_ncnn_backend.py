@@ -251,3 +251,51 @@ def test_ncnn_uses_selected_hardware_or_reports_cpu(service):
     r = client.post("/models/load", data={"model_name": MODEL_ID, "use_gpu": "true", "gpu_device_id": 99})
     assert r.status_code == 200
     assert not r.json()["using_gpu"]
+
+
+def test_the_gpu_calculates_in_full_precision(service, monkeypatch):
+    """An HD Graphics 530 turned parts of 200x180 tiles black (NaN) with half-precision
+    arithmetic. The reference tool turns it off as well. It must be set before loading."""
+    app_main, client, models_dir = service
+    _install_model(models_dir)
+    seen = []
+
+    class Net:
+        def __init__(self):
+            self.opt = type("Opt", (), {"use_fp16_arithmetic": True, "use_vulkan_compute": False})()
+
+        def set_vulkan_device(self, _):
+            pass
+
+        def load_param(self, _):
+            seen.append((self.opt.use_vulkan_compute, self.opt.use_fp16_arithmetic))
+            return 0
+
+        def load_model(self, _):
+            return 0
+
+    monkeypatch.setattr(app_main.ncnn, "Net", Net)
+    monkeypatch.setattr(app_main, "_vulkan_device_usable", lambda _: True)
+    r = client.post("/models/load", data={"model_name": MODEL_ID, "use_gpu": "true"})
+    assert r.status_code == 200, r.text
+    assert seen == [(True, False)]
+
+
+def test_invalid_values_are_an_error_and_not_a_black_area(service):
+    app_main, _, _ = service
+
+    class Extractor:
+        def input(self, *_):
+            pass
+
+        def extract(self, _):
+            out = np.full((3, 360, 400), 0.5, np.float32)
+            out[:, 300:, 100:] = np.nan
+            return 0, out
+
+    class Net:
+        def create_extractor(self):
+            return Extractor()
+
+    with pytest.raises(app_main.NcnnInferenceError, match="invalid values"):
+        app_main._upscale_ncnn_tiled(np.zeros((180, 200, 3), np.uint8), Net(), 2, 200)

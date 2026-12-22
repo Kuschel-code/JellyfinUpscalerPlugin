@@ -2361,6 +2361,9 @@ async def load_ncnn_model(model_name: str, model_info: dict, model_path: Path) -
         use_vulkan = state.use_gpu and _vulkan_device_usable(gpu_id)
         if use_vulkan:
             net.set_vulkan_device(gpu_id)
+            # Half-precision arithmetic returns NaN and wrong pixels on an HD Graphics 530,
+            # depending on the tile shape. realesrgan-ncnn-vulkan turns it off for every GPU too.
+            net.opt.use_fp16_arithmetic = False
         net.opt.use_vulkan_compute = use_vulkan
         net.opt.num_threads = 4
         # ncnn reports a bad file through its return code, not an exception.
@@ -2410,7 +2413,7 @@ _NCNN_NORM = [1 / 255.0] * 3
 
 
 class NcnnInferenceError(RuntimeError):
-    """ncnn returned an error code, which on a GPU usually means a tile did not fit."""
+    """ncnn returned an error code (on a GPU usually a tile that did not fit) or invalid values."""
 
 
 def _upscale_ncnn_tiled(img: np.ndarray, upscaler, scale: int, tile_size: int) -> np.ndarray:
@@ -2461,6 +2464,8 @@ def _upscale_ncnn_tiled(img: np.ndarray, upscaler, scale: int, tile_size: int) -
                 raise NcnnInferenceError(f"ncnn inference failed (extract returned {ret})")
             # ncnn outputs planar CHW RGB in 0..1: to HWC, RGB -> BGR, back to 0..255
             raw = np.array(mat_out)
+            if not np.isfinite(raw).all():
+                raise NcnnInferenceError("ncnn returned invalid values, the picture would have black areas")
             result_tile = raw.reshape(3, th * scale, tw * scale).transpose(1, 2, 0)[:, :, ::-1]
             result_tile = result_tile.astype(np.float32) * 255.0
 

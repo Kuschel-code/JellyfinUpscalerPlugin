@@ -3,7 +3,8 @@
 # token is ever pasted anywhere. Manual dispatch only.
 #
 #   execute=false (default) → DRY RUN: logs KEEP/DELETE lists, changes nothing.
-#   execute=true            → re-points latest to v1.7.8 + deletes obsolete tags.
+#   execute=true            → re-points latest to the version in meta.json + deletes obsolete tags.
+#   Kept: the current version and the three releases before it.
 #
 # NOTE: deleting tags needs a Docker Hub access token with the *Delete* scope.
 # If DOCKERHUB_TOKEN only has write scope, the delete calls return 403 — create a

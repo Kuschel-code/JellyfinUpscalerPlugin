@@ -99,10 +99,15 @@ Measured on an HD Graphics 530 (i5-6500) with one 640x360 frame:
 |---|---:|---:|
 | `nomosuni-compact-x2` | 1.7 s | 4.9 s |
 | `anime-compact-x4` | 9.0 s | 11.7 s |
-| `ncnn-animevideo-x2` (Vulkan image) | 2.9 s | 3.1 s |
+| `ncnn-animevideo-x2` (Vulkan image) | 4.5 s | 3.2 s |
 | `fsrcnn-x2` | always CPU | 0.45 s |
 
-Such a GPU relieves the CPU, but it does not make real-time upscaling possible.
+Such a GPU relieves the CPU, but it does not make real-time upscaling possible. Use the Intel
+image for it, because the Vulkan image is slower there than the CPU.
+
+The Vulkan image calculates in full precision (`use_fp16_arithmetic` off, as in
+realesrgan-ncnn-vulkan). With half precision this GPU returned invalid values for some tile
+shapes, which became black areas in the picture.
 
 ## Converter image: RAM guidance
 

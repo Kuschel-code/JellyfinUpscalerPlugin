@@ -14,9 +14,9 @@
 #   pwsh Scripts/cleanup-dockerhub-tags.ps1 -Execute   # actually re-point latest + delete
 #
 # Keep rule (everything else is deleted):
-#   - rolling tags : docker7, docker7-{amd,intel,cpu,apple,vulkan}
-#   - current pin  : v1.7.8* / docker7-v1.7.8*
-#   - rollback pin : v1.7.7* / docker7-v1.7.7*
+#   - rolling tags : docker7, docker7-<backend>
+#   - current pin  : version from meta.json (v<version>*, docker7-v<version>*)
+#   - rollback pin : the three releases before it that are on the registry
 #   - build cache  : buildcache-*
 #   - latest       : kept, re-pointed to $CurrentNvidiaTag (not deleted)
 
