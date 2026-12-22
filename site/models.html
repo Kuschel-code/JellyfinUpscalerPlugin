@@ -12,7 +12,7 @@
 <main class="container">
   <h1>AI model catalog</h1>
   <p>The alpha channel also offers optional StarSample V2 Lite FP32 (2×), Lite NS FP32 (1×) and LiveAction V1 SPAN (2×, noncommercial) imports. See <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.39-alpha.2/README.md#ai-models">sources and licenses</a> or <a href="lab.html">compare sample outputs</a>.</p>
-  <p class="lead" style="color: var(--text-dim);">77 models registered (including one object detector), 17 marked <em>[self-host required]</em>. Weights are pulled on demand - none of them are bundled in the Docker image.</p>
+  <p class="lead" style="color: var(--text-dim);">78 models registered (including one object detector), 17 marked <em>[self-host required]</em>. Weights are pulled on demand - none of them are bundled in the Docker image.</p>
   <p style="color: var(--text-dim); font-size: .95rem;">Looking for more? <a href="models-import.html">660+ importable community models</a> from OpenModelDB, with license and checksum info.</p>
 
   <!-- AUTO-GENERATED FROM docker-ai-service/app/main.py:AVAILABLE_MODELS -->
@@ -149,13 +149,14 @@
     </tbody>
   </table>
 
-  <h2>Vulkan / ncnn <small>(3)</small></h2>
+  <h2>Vulkan / ncnn <small>(4)</small></h2>
   <table>
     <thead><tr><th>Model</th><th>Scale</th><th>Type</th><th>Status</th><th>Description</th></tr></thead>
     <tbody>
+      <tr><td><code>ncnn-animevideo-x2</code></td><td>x2</td><td>ncnn</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Real-ESRGAN AnimeVideo v3 via ncnn-Vulkan (1 MB). The fastest choice for video on Vulkan GPUs, and what the server recommends there.</td></tr>
       <tr><td><code>ncnn-realesrgan-x4</code></td><td>x4</td><td>ncnn</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Real-ESRGAN x4 via ncnn-Vulkan. Works on any Vulkan GPU (AMD RX 5700, Intel Arc, etc.).</td></tr>
       <tr><td><code>ncnn-realesrgan-anime-x4</code></td><td>x4</td><td>ncnn</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Real-ESRGAN Anime optimized via ncnn-Vulkan. Best for anime content on Vulkan GPUs.</td></tr>
-      <tr><td><code>ncnn-realsr-x4</code></td><td>x4</td><td>ncnn</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">RealSR DF2K x4 via ncnn-Vulkan. Photo-realistic super-resolution on Vulkan GPUs.</td></tr>
+      <tr><td><code>ncnn-realsr-x4</code></td><td>x4</td><td>ncnn</td><td><span style="color: var(--text-dim);">own files needed</span></td><td style="font-size: 0.85em; color: var(--text-dim);">RealSR DF2K x4 via ncnn-Vulkan. Photo-realistic super-resolution on Vulkan GPUs.</td></tr>
     </tbody>
   </table>
 

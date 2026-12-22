@@ -12,7 +12,7 @@
    - No pointer / coarse pointer: gentle autonomous drift so it still
      breathes instead of sitting dead.
    - prefers-reduced-motion: a single static render, no loop.
-   Loaded site-wide via nav.js (mirrors the support-bot.js injection).
+   Loaded site-wide via nav.js.
    ==================================================================== */
 (function () {
   if (window.__dotfieldInit) return;          // guard against double-inject

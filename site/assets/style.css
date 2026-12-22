@@ -1567,6 +1567,10 @@ textarea.hc-input {
 .hc-form.hc-multiline,
 .home-hero .hc-form.hc-multiline { border-radius: 22px; align-items: flex-end; }
 
+/* A long spoken or typed question wraps inside the same field. */
+.hc-form.hc-long { border-radius: 22px; align-items: flex-end; }
+.hc-form.hc-long textarea.hc-input { white-space: pre-wrap; overflow-y: auto; max-height: 180px; font-size: 1.1rem; }
+
 /* Keep long identifiers and wide reference tables inside the reading column. */
 main:not(.home-hero) { overflow-wrap: anywhere; }
 @media (max-width: 960px) {

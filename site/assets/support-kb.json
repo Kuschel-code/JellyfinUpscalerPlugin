@@ -1,6 +1,6 @@
 {
-  "version": "1.8.3.42-alpha.5",
-  "updated": "2026-12-19",
+  "version": "1.8.3.43",
+  "updated": "2026-12-22",
   "repo": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin",
   "newIssueUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/issues/new",
   "intro": "Search the project’s support notes, check known issues, or review a filtered excerpt before asking external AI. English and German questions are welcome.",
@@ -90,7 +90,7 @@
         "nicht unterstützt",
         "inkompatibel"
       ],
-      "answer": "Match the plugin to your Jellyfin server.\n1. The current plugin line targets Jellyfin 12 / .NET 10 with minimum ABI 12.0.0.0. Do not install it on 10.11.\n2. v1.8.3.31 is the published 10.11.8-ABI build.\n3. Install the complete six-file release ZIP and restart Jellyfin.\n4. If the plugin is disabled, inspect the server log for ABI, missing assembly or initialization errors."
+      "answer": "Match the plugin to your Jellyfin server.\n1. The current plugin line targets Jellyfin 12 / .NET 10 with minimum ABI 12.0.0.0. Do not install it on 10.11.\n2. v1.8.3.31 is the published 10.11.8-ABI build.\n3. Install every file of the release ZIP and restart Jellyfin.\n4. If the plugin is disabled, inspect the server log for ABI, missing assembly or initialization errors."
     },
     {
       "id": "docker-unreachable",
@@ -142,9 +142,14 @@
         "inference cpu",
         "läuft auf cpu",
         "grafikkarte wird nicht genutzt",
-        "nutzt die cpu"
+        "nutzt die cpu",
+        "gpu runs on cpu",
+        "gpu wird nicht benutzt",
+        "läuft nur auf der cpu",
+        "lädt nur cpu",
+        "fsrcnn cpu"
       ],
-      "answer": "If `/gpu-verify` shows `AzureExecutionProvider`, you're on the wrong/old image (plain onnxruntime, no GPU provider). Step by step:\n1. Choose the right image: `docker7-intel` / `docker7-amd` / `docker7` (NVIDIA).\n2. Force a fresh pull:\n```\ndocker compose pull\ndocker compose up -d --force-recreate\n```\n3. Pass the GPU device: `--gpus all` (NVIDIA), `/dev/dri` (Intel/AMD Linux), or `/dev/dxg` (WSL2).\n4. On native Linux (Intel/AMD) the container must be allowed to open `/dev/dri/renderD128`: pass the HOST's numeric render group ID, not the name. On the host run `stat -c '%g' /dev/dri/renderD128`, then `group_add: [\"<that number>\"]`. `group_add: render` resolves the name inside the container, to a different ID, and the GPU silently stays unused.\n5. Re-check `http://IP:5000/gpu-verify` → `active_providers` should list a non-CPU provider.\n(v1.7.8 also fixed a display bug where `using_gpu:false` showed even with OpenVINO active — trust `active_providers`.)"
+      "answer": "Step by step:\n1. Load an **ONNX model** first, for example `nomosuni-compact-x2`. FSRCNN, ESPCN, LapSRN and EDSR always run on the CPU, in every image. In the **Vulkan** image only the `ncnn-*` models use the GPU.\n2. Choose the right image: `docker7` (NVIDIA), `docker7-intel`, `docker7-amd` or `docker7-vulkan`. The 1.8.3.43 images fix several cases where the service stayed on the CPU, so update first:\n```\ndocker compose pull\ndocker compose up -d --force-recreate\n```\n3. Pass the GPU to the container: `--gpus all` (NVIDIA), `/dev/dri` (Intel, Vulkan), `/dev/dri` and `/dev/kfd` (AMD ROCm).\n4. On Linux with Intel or AMD, run `stat -c '%g' /dev/dri/renderD128` on the host and use that number: `group_add: [\"<number>\"]`. The name `render` points to a different ID inside the container.\n5. Open `http://IP:5000/status`. `using_gpu` should be true. If not, `gpu_unavailable_reason` says why, and `/doctor` names the next step."
     },
     {
       "id": "gpu-device-not-available",
@@ -171,9 +176,21 @@
         "gpu nicht verfügbar",
         "render gruppe",
         "gruppen id",
-        "gid"
+        "gid",
+        "uhd 600",
+        "uhd 630",
+        "uhd graphics",
+        "hd graphics",
+        "hd 530",
+        "j4105",
+        "n5105",
+        "gemini lake",
+        "jasper lake",
+        "intel gpu",
+        "intel grafik",
+        "intel grafikkarte"
       ],
-      "answer": "Typical log: `[OpenVINO] Device GPU is not available`, then `Falling back to ['CPUExecutionProvider']`. Usually the container cannot open the GPU, because `group_add: render` names a group whose ID inside the container differs from the host's render group. Step by step:\n1. On the host run `stat -c '%g' /dev/dri/renderD128` (for example `105`).\n2. Use that NUMBER in your compose and recreate the container:\n```\ngroup_add:\n  - \"105\"\n```\n3. Open `http://IP:5000/doctor`: the `gpu_device_access` check names the exact group ID if the device still cannot be opened; `/status` shows `gpu_unavailable_reason`.\n4. Check `/gpu-verify` -> `active_providers` should list `OpenVINOExecutionProvider` and `using_gpu` should be true.\nThe 1.8.3.36 AI service image adds these checks and runs OpenVINO on its CPU device (reported as `using_gpu: false`) instead of silently falling back. If the GPU is still not used with an accessible device, post your `/doctor` output in a GitHub issue; a driver problem is then possible."
+      "answer": "Typical log: `[OpenVINO] Device GPU is not available`, then `Falling back to ['CPUExecutionProvider']`. Usually the container cannot open the GPU, because `group_add: render` names a group whose ID inside the container differs from the host's render group. Step by step:\n1. On the host run `stat -c '%g' /dev/dri/renderD128` (for example `105`).\n2. Use that NUMBER in your compose and recreate the container:\n```\ngroup_add:\n  - \"105\"\n```\n3. Open `http://IP:5000/doctor`: the `gpu_device_access` check names the exact group ID if the device still cannot be opened; `/status` shows `gpu_unavailable_reason`.\n4. Check `/gpu-verify` -> `active_providers` should list `OpenVINOExecutionProvider` and `using_gpu` should be true.\n**HD and UHD Graphics 5xx/6xx, Gemini Lake, Jasper Lake:** these GPUs need the `docker7-intel` image 1.8.3.43 or newer. Older images had no driver for them. They are about as fast as the CPU next to them, so choose a light model.\nIf the GPU is still not used, post your `/doctor` output in a GitHub issue."
     },
     {
       "id": "intel-arc-wsl2",
@@ -314,7 +331,7 @@
         "rx 6800",
         "rocm-smi"
       ],
-      "answer": "Two AMD paths. **ROCm (`docker7-amd`)** — step by step:\n1. Use a `docker7-amd` image **from v1.8.3.36 on**. Older ones never ran ONNX models on the GPU: the service had no ROCm path at all, and the image's ONNX Runtime did not match its ROCm libraries (issue #98). They fell back to the CPU without an error.\n2. Pass `/dev/kfd` **and** `/dev/dri`, plus the HOST's numeric `--group-add` IDs (`stat -c '%g' /dev/kfd /dev/dri/renderD128` on the host), not the names `video`/`render`.\n3. Load a model, then check `/gpu-verify`: `active_providers` must start with `ROCMExecutionProvider` and `using_gpu` must be `true`. `onnx_providers` lists ROCm even when it does not run, so it proves nothing. If it is still on the CPU, `/status` → `gpu_unavailable_reason` and `/doctor` say why.\n4. Verify your exact card and driver combination. The Docker tag alone cannot prove GPU inference.\n\n**Vulkan** uses the docker7-vulkan image, a Linux render node and an ncnn model. Check GPU activity with a short clip. Native Windows can use DirectML on a supported DirectX 12 device."
+      "answer": "Two AMD paths. **ROCm (`docker7-amd`)** — step by step:\n1. Use the `docker7-amd` image **1.8.3.43 or newer** (`docker compose pull`). Older ones never ran ONNX models on the GPU (issue #98). They fell back to the CPU without an error.\n2. Pass `/dev/kfd` **and** `/dev/dri`, plus the HOST's numeric `--group-add` IDs (`stat -c '%g' /dev/kfd /dev/dri/renderD128` on the host), not the names `video`/`render`.\n3. Load a model, then check `/gpu-verify`: `active_providers` must start with `ROCMExecutionProvider` and `using_gpu` must be `true`. `onnx_providers` lists ROCm even when it does not run, so it proves nothing. If it is still on the CPU, `/status` → `gpu_unavailable_reason` and `/doctor` say why.\n4. Verify your exact card and driver combination. The Docker tag alone cannot prove GPU inference.\n\n**Vulkan** (`docker7-vulkan`) suits older Radeon cards without ROCm. Pass `/dev/dri`, then load `ncnn-animevideo-x2` (small and fast) or `ncnn-realesrgan-x4`. The service downloads them on demand. All other models run on the CPU in this image. Native Windows can use DirectML on a supported DirectX 12 device."
     },
     {
       "id": "nvidia-error",
@@ -423,9 +440,12 @@
         "anime model",
         "models",
         "welches modell",
-        "bestes modell"
+        "bestes modell",
+        "which model should i use",
+        "modell empfehlung",
+        "welches modell soll ich"
       ],
-      "answer": "Pick by goal. Step by step:\n1. **Fast / low-VRAM:** `realesr-general-x4v3` (~5MB), `lsdir-compact-v2-x4`, `spanx2-ch48`.\n2. **Best quality:** `nomos2-dat2-x4`, `drct-l-x4`, `nomos8k-hat-l-x4` (heavy — poster/backdrop).\n3. **Compressed / streaming sources:** `realwebphoto-v4-dat2-x4`.\n4. **Anime:** `real-cugan-x4`, `apisr-anime-x2`.\n5. Download it from the `http://IP:5000` dashboard, then select it in the player overlay or set `DEFAULT_MODEL`."
+      "answer": "Pick by goal. Step by step:\n0. Not sure? Open `http://IP:5000/recommend`. The service names a model for your hardware.\n1. **No GPU:** `fsrcnn-x2`. **Small GPU:** `nomosuni-compact-x2`, `realesr-general-x4v3`, `spanx2-ch48`. **Vulkan image:** `ncnn-animevideo-x2`.\n2. **Best quality:** `nomos2-dat2-x4`, `drct-l-x4`, `nomos8k-hat-l-x4` (heavy — poster/backdrop).\n3. **Compressed / streaming sources:** `realwebphoto-v4-dat2-x4`.\n4. **Anime:** `real-cugan-x4`, `apisr-anime-x2`.\n5. Download it from the `http://IP:5000` dashboard, then select it in the player overlay or set `DEFAULT_MODEL`."
     },
     {
       "id": "nas-setup",
@@ -467,6 +487,35 @@
       "answer": "Implemented in v1.6.1.14+. Step by step:\n1. Update to the **latest version** (feature exists since v1.6.1.14).\n2. Dashboard → Plugins → AI Upscaler → **Settings** tab.\n3. In the **library picker**, tick the libraries you want scanned.\n4. Save. (Leave all unticked = scan everything, the default.)"
     },
     {
+      "id": "docker-images",
+      "title": "Which Docker image and tag do I need?",
+      "issues": [],
+      "keywords": [
+        "docker image",
+        "docker tag",
+        "which tag",
+        "which docker",
+        "which image",
+        "docker images",
+        "docker update",
+        "update docker",
+        "docker pull",
+        "latest image",
+        "docker7",
+        "docker7-amd",
+        "docker7-intel",
+        "docker7-cpu",
+        "docker7-vulkan",
+        "radeon tag",
+        "welches docker",
+        "welcher tag",
+        "welches image",
+        "docker aktualisieren",
+        "docker updaten"
+      ],
+      "answer": "Pick the image for your GPU (`kuscheltier/jellyfin-ai-upscaler:<tag>`):\n- **NVIDIA:** `docker7`\n- **AMD with ROCm** (RX 6000 series and newer): `docker7-amd`, about 7 GB\n- **Older Radeon, or if ROCm fails:** `docker7-vulkan`\n- **Intel graphics and Arc:** `docker7-intel`\n- **No GPU, NAS:** `docker7-cpu`\n- **Apple Silicon:** `docker7-apple` (runs on the CPU)\n- **To convert .pth models:** `docker7-converter`\n\nUpdate with `docker compose pull`, then `docker compose up -d`. Your models and settings stay in their volumes. To stay on one version, pin it, for example `v1.8.3.43-intel`. The plugin itself updates in the Jellyfin catalog."
+    },
+    {
       "id": "old-docker-tag",
       "title": "Old docker5 / docker6 tag missing",
       "issues": [
@@ -482,7 +531,7 @@
         "manifest unknown",
         "not found tag"
       ],
-      "answer": "The old tag families (`docker4/5/6/6.1`) are retired. Step by step:\n1. In your compose/run, change the image tag to **`docker7-<backend>`** (e.g. `docker7-intel`), or pin a specific version tag **`:vX.Y.Z-<backend>`**.\n2. `docker compose pull`.\n3. `docker compose up -d`."
+      "answer": "The old tag families (`docker4/5/6/6.1`) are retired. Step by step:\n1. In your compose/run, change the image tag to **`docker7-<backend>`** (e.g. `docker7-intel`), or pin a specific version tag **`:vX.Y.Z-<backend>`**.\n2. `docker compose pull`.\n3. `docker compose up -d`.\nTo go back after an update, pin the previous image: `v1.8.3.35-<backend>` (NVIDIA: `v1.8.3.35`)."
     },
     {
       "id": "getting-started",
@@ -503,7 +552,7 @@
         "setup guide",
         "how does it work"
       ],
-      "answer": "1. Choose a backend in the Setup advisor. Install the AI service with Docker or try the native launcher in Alpha 5.\n2. Install the Jellyfin plugin separately. Choose a published stable version for regular use.\n3. Set the private service URL and API token in Jellyfin, save and test the connection.\n4. Load a model, check the active provider and test one short clip before scheduling a batch."
+      "answer": "1. Choose a backend in the Setup advisor. Install the AI service with Docker or try the native launcher in the alpha.\n2. Install the Jellyfin plugin separately. Choose a published stable version for regular use.\n3. Set the private service URL and API token in Jellyfin, save and test the connection.\n4. Load a model, check the active provider and test one short clip before scheduling a batch."
     },
     {
       "id": "plugin-wont-enable",
@@ -532,7 +581,7 @@
         "could not load",
         "plugin error"
       ],
-      "answer": "A missing runtime DLL or incompatible server ABI can prevent startup.\n1. Install the official ZIP with JellyfinUpscalerPlugin.dll, FFMpegCore.dll, CliWrap.dll, Instances.dll, SixLabors.ImageSharp.dll and meta.json.\n2. From source, run dotnet publish and Scripts/package-plugin.py; do not ship test binaries, PDBs, Scripts or deps.json.\n3. Use ABI 12.0.0.0 for the 1.8.3.32 release; 1.8.3.31 uses ABI 10.11.8.0.\n4. Re-enable through the admin dashboard or POST /Plugins/{id}/{version}/Enable using Authorization: MediaBrowser Token=\"<admin token>\". Never share that token.\n5. Restart Jellyfin and inspect the plugin load log."
+      "answer": "A missing runtime DLL or incompatible server ABI can prevent startup.\n1. Install the official ZIP with all seven files: JellyfinUpscalerPlugin.dll, FFMpegCore.dll, CliWrap.dll, Instances.dll, SixLabors.ImageSharp.dll, System.IO.Hashing.dll and meta.json.\n2. From source, run dotnet publish and Scripts/package-plugin.py; do not ship test binaries, PDBs, Scripts or deps.json.\n3. Use ABI 12.0.0.0 for 1.8.3.32 and newer; 1.8.3.31 uses ABI 10.11.8.0.\n4. Re-enable through the admin dashboard or POST /Plugins/{id}/{version}/Enable using Authorization: MediaBrowser Token=\"<admin token>\". Never share that token.\n5. Restart Jellyfin and inspect the plugin load log."
     },
     {
       "id": "settings-wont-save",
@@ -711,7 +760,7 @@
         "new jellyfin",
         "compatible 12"
       ],
-      "answer": "The Jellyfin 12 plugin targets .NET 10 with minimum ABI 12.0.0.0. Jellyfin 10.11.8 users can keep v1.8.3.31. Do not mix the builds.\nCheck Project status for the current stable release and the newest alpha. Alpha 5 adds a native AI service setup alongside Docker. Test a short clip and verify your GPU before starting a large job."
+      "answer": "Yes. The current stable plugin needs Jellyfin 12.0 or newer. On Jellyfin 10.11.8 stay on v1.8.3.31. Do not mix the builds.\n1. Update Jellyfin to 12, then install or update the plugin under Dashboard → Plugins → Catalog.\n2. Restart Jellyfin and reload the browser tab with Ctrl+F5.\n3. Update the AI service image as well: `docker compose pull`, then `docker compose up -d`.\n4. Test a short clip before you start a large job."
     },
     {
       "id": "models-self-host",
@@ -886,7 +935,7 @@
     },
     {
       "id": "native-setup",
-      "title": "Native AI service on Windows, macOS or Linux (Alpha 5)",
+      "title": "AI service without Docker on Windows, macOS or Linux (alpha)",
       "issues": [],
       "keywords": [
         "directml",

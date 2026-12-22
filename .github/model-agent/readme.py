@@ -15,7 +15,7 @@ def update(text, tag):
     require(text.count(START) == text.count(END) == 1, 'README markers')
     block = f'''{START}
   <tr>
-    <td><strong>Latest version</strong><br><a href="{ROOT}/releases/tag/{tag}">{tag}</a></td>
+    <td><strong>Alpha for testing</strong><br><a href="{ROOT}/releases/tag/{tag}">{tag}</a></td>
     <td><a href="{ROOT}/releases/download/{tag}/JellyfinUpscalerPlugin-{tag}.zip"><strong>Download ZIP</strong></a> · <a href="{ROOT}/releases/download/{tag}/SHA256SUMS.txt">SHA‑256</a> · <a href="{ROOT}/blob/{tag}/CHANGELOG-alpha.md#install-on-a-test-server">Setup and rollback</a> · <a href="{ROOT}/blob/{tag}/README.md#ai-models">Models</a><br>Alpha {tag.split('.')[-1]} for test servers. Back up your settings before installing.</td>
   </tr>
 {END}'''

@@ -14,7 +14,7 @@ function load() {
   const sandbox = { window: {}, console };
   sandbox.window.window = sandbox.window;
   vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(path.join(root, 'support-diagnose.js'), 'utf8'), sandbox);
+  for (const file of ['log-rules.js', 'support-diagnose.js']) vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), sandbox);
   return sandbox.window.SupportDiagnose;
 }
 const D = load();
@@ -106,6 +106,117 @@ test('each GPU-device phrase is recognised on its own (not only inside the full 
 test('every KB entry id the signatures point at really exists', () => {
   const known = new Set(KB.entries.map(e => e.id));
   for (const id of D.signatureEntryIds()) assert.ok(known.has(id), 'unknown KB id in signatures: ' + id);
+});
+
+// ---- one answer that says what to do ---------------------------------------------------------
+const Rules = (() => {
+  const box = { window: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'log-rules.js'), 'utf8'), box);
+  return box.window.LogRules;
+})();
+
+test('every rule is complete in both languages and points at things that exist', () => {
+  const known = new Set(Rules.rules.map(r => r.id));
+  assert.equal(known.size, Rules.rules.length, 'duplicate id');
+  for (const rule of Rules.rules) {
+    assert.ok(Rules.areas[rule.at], rule.id + ' area');
+    assert.ok(!rule.check || Rules.checks[rule.check], rule.id + ' check');
+    assert.ok(!rule.re.global, rule.id + ' must not keep state between texts');
+    for (const id of rule.hides || []) assert.ok(known.has(id), rule.id + ' hides unknown ' + id);
+    for (const [problem, cause, steps] of [rule.en, rule.de]) {
+      assert.ok(problem && cause, rule.id);
+      assert.ok(rule.ok ? !steps.length : steps.length >= 2, rule.id + ' steps');
+    }
+    assert.equal(rule.en[2].length, rule.de[2].length, rule.id + ' steps differ');
+    // Commands and settings must be the same in both languages, apart from <placeholders>.
+    const code = list => list.join(' ').match(/`[^`]+`/g)?.map(c => c.replace(/<[^>]+>/g, '<>')).sort().join() || '';
+    assert.equal(code(rule.en[2]), code(rule.de[2]), rule.id + ' commands differ');
+  }
+});
+
+// Lines from GitHub issues, Docker, Jellyfin, the service and the plugin -> the rule that must win.
+const LINES = [
+  ['port-in-use', 'Error response from daemon: Bind for 0.0.0.0:5000 failed: port is already allocated'],
+  ['tag-missing', 'Error response from daemon: manifest for kuscheltier/jellyfin-ai-upscaler:docker5-amd not found: manifest unknown'],
+  ['wrong-cpu-arch', 'no matching manifest for linux/arm64/v8 in the manifest list entries'],
+  ['nvidia-toolkit', 'docker: Error response from daemon: could not select device driver "" with capabilities: [[gpu]].'],
+  ['no-dri-windows', 'error gathering device information while adding custom device "/dev/dri": no such file or directory'],
+  ['disk-full', '[ERR] FFmpeg frame extraction failed: exit=228, stderr(tail)=[path]: No space left on device'],
+  ['disk-full', '[ERR] Insufficient disk space. Need ~420GB, have 31GB'],
+  ['gpu-memory', 'CUDA OOM at tile_size=128 and cannot reduce further (min=128). Giving up.'],
+  ['ram', '"OOMKilled": true, "ExitCode": 137'],
+  ['kfd-missing', 'AMD ROCm GPU is not usable: no /dev/kfd in the container - ROCm needs both devices'],
+  ['dri-missing', 'OpenVINO GPU is not usable: no /dev/dri render node in the container - pass `devices`'],
+  ['nvml-mismatch', 'Failed to initialize NVML: Driver/library version mismatch'],
+  ['cuda-library', 'libcuda.so.1: cannot open shared object file: No such file or directory'],
+  ['tensorrt', 'Failed to load library libonnxruntime_providers_tensorrt.so with error: libnvinfer.so.10: cannot open shared object file: No such file or directory\nFalling back to [\'CPUExecutionProvider\'] and retrying.'],
+  ['wrong-image', "UserWarning: Specified provider 'OpenVINOExecutionProvider' is not in available provider names.Available providers: 'CUDAExecutionProvider, CPUExecutionProvider'"],
+  ['intel-old-gpu', '[GPU] ProgramBuilder build failed!'],
+  ['gpu-test-failed', '2026-12-22 | WARNING | GPU inference verification failed: runtime switched to CPU during test inference'],
+  ['token-none', 'No API auth configured (no API_TOKEN env var and no managed tokens) — rejecting request.'],
+  ['token-wrong', 'INFO:     172.17.0.1:53464 - "POST /models/load HTTP/1.1" 403 Forbidden'],
+  ['localhost', '[WRN] AI Upscaler: Docker AI service not reachable at http://localhost:5000, aborting scan.'],
+  ['dns', 'System.Net.Http.HttpRequestException: Name or service not known (jellyfin-ai-upscaler:5000)'],
+  ['connection', '[ERR] HTTP error communicating with AI service at [address] (attempt 3)'],
+  ['plugin-checksum', "The checksums didn't match while installing AI Upscaler, expected: x, got: y"],
+  ['plugin-abi', 'System.MissingMethodException: Method not found: MediaBrowser.Controller.Library'],
+  ['player-script', "[WRN] AI Upscaler: Cannot write to /usr/share/jellyfin/web (read-only): Access to the path '/usr/share/jellyfin/web/index.html' is denied."],
+  ['model-type', 'Warmup failed: [ONNXRuntimeError] : 2 : INVALID_ARGUMENT : Unexpected input data type. Actual: (tensor(float16)) , expected: (tensor(float))'],
+  ['model-size', 'Frame upscale failed: [ONNXRuntimeError] : 2 : INVALID_ARGUMENT : Got invalid dimensions for input: input index: 2 Got: 180 Expected: 256'],
+  ['ncnn-image', 'ncnn is not installed; only the Vulkan image (docker7-vulkan) ships it'],
+  ['no-model', '{"detail":"No model loaded. Please load a model first."}'],
+  ['outside-library', '[WRN] ProcessVideo rejected: input path is outside every media library'],
+  ['ffmpeg-input', '[path]: Invalid data found when processing input'],
+  ['ffmpeg-encoder', 'Cannot load libcuda.so.1\nError while opening encoder for output stream'],
+  ['webgpu', 'AI Upscaler RT/WebGPU: requestAdapter() returned null.'],
+  ['too-slow', 'AI Upscaler RT/WebGPU: 30 consecutive slow frames - hardware too weak. Stopping.'],
+];
+test('each known line gives one main problem with proof, place, steps and a language', () => {
+  for (const [want, line] of LINES) {
+    const de = D.analyze(line, KB, LATEST, 'de'), en = D.analyze(line, KB, LATEST, 'en');
+    assert.ok(de && en, line);
+    assert.equal(de.rules[0], want, line);
+    assert.match(de.markdown, /^\*\*Problem: [\s\S]*\*\*Wo:\*\* [\s\S]*\*\*Ursache:\*\* [\s\S]*Beweis in deinem Log[\s\S]*Das musst du tun:\*\*\n1\. /, want);
+    assert.match(en.markdown, /^\*\*Problem: [\s\S]*\*\*Where:\*\* [\s\S]*\*\*Cause:\*\* [\s\S]*Proof in your log[\s\S]*Do this:\*\*\n1\. /, want);
+    assert.ok(de.known && !/\{gid|undefined/.test(de.markdown + en.markdown), want);
+  }
+});
+
+test('the cause wins over its consequences and harmless lines never become the problem', () => {
+  const log = [
+    '[2026-12-20 20:39:27] [WRN] StaticFileMiddleware: The WebRootPath was not found: "/wwwroot".',
+    '2026-12-20 20:39:28 | WARNING | [entrypoint] /dev/dri/renderD128 exists but this container user cannot open it. The device belongs to GID 992.',
+    '2026-12-20 20:39:29 | ERROR | [OpenVINO] Device GPU is not available',
+    "Falling back to ['CPUExecutionProvider'] and retrying."].join('\n');
+  const r = D.analyze(log, KB, LATEST, 'de');
+  assert.equal(r.rules.filter(id => id !== 'webroot').join(), 'gpu-group');
+  assert.match(r.markdown, /group_add: \["992"\]/);
+  const calm = D.analyze(log.split('\n')[0] + '\n[2026-12-20 20:39:28] [INF] started', KB, LATEST, 'en');
+  assert.match(calm.markdown, /^\*\*No blocking error/);
+});
+
+test('a healthy service start is reported as healthy, with the working GPU', () => {
+  const log = `[entrypoint]  Backend:     vulkan-or-intel
+2026-12-22 00:32:41,198 | INFO | Intel GPU: clinfo platforms:
+2026-12-22 00:32:41,235 | INFO | FP16 auto: no CUDA/TensorRT provider, disabling FP16
+2026-12-22 00:32:41,236 | INFO | ncnn-Vulkan Available: False
+2026-12-22 00:32:41,854 | INFO | GPU device ID: 0, SKIP_TENSORRT: True
+2026-12-22 00:32:45,696 | INFO | Session created with providers: ['OpenVINOExecutionProvider', 'CPUExecutionProvider']
+2026-12-22 00:32:50,696 | INFO | GPU inference verification passed (OpenVINOExecutionProvider) input_shape=[1, 3, 256, 256]
+INFO:     172.17.0.1:53464 - "POST /models/load HTTP/1.1" 200 OK`;
+  const r = D.analyze(log, KB, LATEST, 'de');
+  assert.match(r.markdown, /steht kein Fehler[\s\S]*GPU, OpenVINO/);
+  assert.deepEqual([...r.rules], []);
+});
+
+test('an unknown error is admitted, with the first suspicious line', () => {
+  const r = D.analyze('2026-12-22 10:00:00 | INFO | ok\n2026-12-22 10:00:01 | ERROR | Frobnicator exploded: 17\n2026-12-22 10:00:02 | ERROR | later', KB, LATEST, 'en');
+  assert.equal(r.known, false);
+  assert.match(r.markdown, /not in the list[\s\S]*Frobnicator exploded: 17/);
+});
+
+test('the answer follows the language of the person, not of the log', () => {
+  assert.equal(D.human('Warum geht das nicht?\n[12:00:00] [ERR] Connection refused with error').trim(), 'Warum geht das nicht?');
 });
 
 // ---- /doctor ---------------------------------------------------------------------------------

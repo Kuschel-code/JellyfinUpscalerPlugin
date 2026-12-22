@@ -12,14 +12,14 @@
 <main class="container-narrow">
   <h1>Troubleshooting</h1>
   <p class="lead" style="color: var(--text-dim);">Symptom-first. Scan the headings for what you're seeing, follow the steps in order.</p>
-  <p style="background:#0b1f2e;border:1px solid #164e63;border-radius:8px;padding:12px 14px;color:#a5f3fc;">💬 <strong>In a hurry?</strong> Click the <strong>Support Assistant</strong> button in the bottom-right corner and describe your problem - it answers instantly from every issue we've ever handled.</p>
+  <p style="background:#0b1f2e;border:1px solid #164e63;border-radius:8px;padding:12px 14px;color:#a5f3fc;"><strong>In a hurry?</strong> <a href="index.html" style="color:inherit;">Paste your log on the start page</a>. It names the cause, the line that proves it and the steps to fix it.</p>
 
   <h2>Plugin disappears after restart ("tombstoned")</h2>
   <p><strong>Symptom:</strong> Plugin appears in the list for a second, then vanishes. Jellyfin log shows <code>NotSupportedException</code> or <code>FileNotFoundException</code> for a DLL like <code>FFMpegCore</code>, <code>CliWrap</code>, <code>Instances</code>, or <code>SixLabors.ImageSharp</code>.</p>
   <p><strong>Cause:</strong> <code>dotnet build</code> only emits the main plugin DLL - transitive NuGet dependencies must ship inside the ZIP alongside it.</p>
   <p><strong>Fix:</strong></p>
   <ol>
-    <li>Verify the plugin folder contains <em>all</em> DLLs shipped in the official release ZIP (~15 files, not just one).</li>
+    <li>Verify the plugin folder contains <em>all</em> DLLs shipped in the official release ZIP (seven files, not just one).</li>
     <li>If you built from source, use <code>dotnet publish -c Release</code> and ship the full <code>bin/Release/net10.0/publish</code> contents.</li>
     <li>Re-enable via REST: <code>POST /Plugins/{id}/{version}/Enable</code> with an admin <code>X-Emby-Token</code>.</li>
     <li>Restart Jellyfin. The plugin should stay loaded.</li>
@@ -34,7 +34,7 @@
   <p><strong>Symptom:</strong> The Test Connection button in plugin config shows red.</p>
   <ol>
     <li><strong>Check the URL:</strong> it must be reachable <em>from the Jellyfin container</em>, not from your browser. If Jellyfin runs in Docker, <code>localhost</code> means the Jellyfin container - use the LAN IP or Docker service name.</li>
-    <li><strong>Check the token:</strong> if <code>API_TOKEN</code> is set on the AI container, the plugin must send the same value. Mismatched token → <code>401</code>.</li>
+    <li><strong>Check the token:</strong> if <code>API_TOKEN</code> is set on the AI container, the plugin must send the same value. Mismatched token → <code>403</code>.</li>
     <li><strong>Check that port 5000 is exposed:</strong> <code>curl -f http://ai-host:5000/health</code> from the Jellyfin host.</li>
     <li><strong>CORS / proxy:</strong> if there's a reverse proxy in front, it must not strip the <code>X-Api-Token</code> header.</li>
   </ol>
@@ -43,7 +43,7 @@
   <p><strong>Symptom:</strong> <code>/hardware</code> shows only CPU providers, or the dashboard "Detected Hardware" row is empty.</p>
   <ul>
     <li><strong>NVIDIA:</strong> container must have <code>runtime: nvidia</code> (compose) or <code>--gpus all</code> (docker run). Run <code>docker exec ai-upscaler nvidia-smi</code> - if this fails, the NVIDIA Container Toolkit isn't installed on the host.</li>
-    <li><strong>Intel (OpenVINO):</strong> container needs <code>--device /dev/dri</code>. On Unraid, the Intel GPU Plugin must be installed.</li>
+    <li><strong>Intel (OpenVINO):</strong> container needs <code>--device /dev/dri</code> and <code>--group-add</code> with the number from <code>stat -c '%g' /dev/dri/renderD128</code> on the host. HD and UHD Graphics up to the 10th generation need image 1.8.3.43 or newer. On Unraid, the Intel GPU Plugin must be installed.</li>
     <li><strong>AMD (ROCm):</strong> needs <code>--device /dev/kfd</code> <em>and</em> <code>--device /dev/dri</code>, plus the HOST's numeric <code>--group-add</code> GIDs for <code>/dev/kfd</code> and <code>/dev/dri/renderD128</code> (<code>stat -c '%g' /dev/kfd /dev/dri/renderD128</code>) &mdash; not the names <code>video</code>/<code>render</code>, which resolve to different GIDs inside the container.</li>
     <li><strong>Wrong image tag:</strong> make sure you're pulling <code>:docker7</code> / <code>:docker7-intel</code> / <code>:docker7-amd</code>, not <code>:docker7-cpu</code>.</li>
   </ul>

@@ -76,8 +76,8 @@
     <thead><tr><th>Hardware</th><th>Runtime</th><th>What to check</th></tr></thead>
     <tbody>
       <tr><td>AMD</td><td>ROCm</td><td>Use a supported Linux GPU and matching driver. Check access to both <code>/dev/kfd</code> and the render node.</td></tr>
-      <tr><td>AMD, Intel or other Vulkan hardware</td><td>ncnn</td><td>Use a compatible pair of .param and .bin files. Verify a hardware adapter is selected. Software Vulkan runs on CPU.</td></tr>
-      <tr><td>Intel</td><td>OpenVINO</td><td>Pass the render node and verify the GPU target. OpenVINO can also execute on CPU.</td></tr>
+      <tr><td>AMD, Intel or other Vulkan hardware</td><td>ncnn</td><td>Load <code>ncnn-animevideo-x2</code> first. The service downloads it. Only <code>ncnn-</code> models use the GPU in this image. Verify that a hardware adapter is selected, because software Vulkan runs on the CPU.</td></tr>
+      <tr><td>Intel</td><td>OpenVINO</td><td>Pass the render node and the numeric group ID of the host. HD and UHD Graphics up to the 10th generation need image 1.8.3.43 or newer and suit small models such as <code>nomosuni-compact-x2</code>. OpenVINO can also run on the CPU, so check <code>/status</code>.</td></tr>
       <tr><td>NVIDIA</td><td>CUDA</td><td>Install the NVIDIA Container Toolkit. TensorRT requires compatible libraries and explicit opt-in.</td></tr>
       <tr><td>Apple Silicon</td><td>Core ML</td><td>Run the service natively for acceleration. The Apple Docker image uses CPU.</td></tr>
       <tr><td>Windows</td><td>DirectML</td><td>Use a native service with a compatible DirectX 12 device and DirectML provider.</td></tr>

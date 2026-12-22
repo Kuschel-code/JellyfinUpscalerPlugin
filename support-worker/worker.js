@@ -9,8 +9,8 @@
  *      Add via dashboard → Settings → Bindings → Add → Workers AI, name: AI.
  *
  * If Groq is configured it's used (fast); otherwise / on Groq error it falls back
- * to Workers AI. The website's support-bot calls this Worker only when its local
- * knowledge base can't answer. No API key ever lives in the repo or the browser.
+ * to Workers AI. The website calls this Worker only when the visitor
+ * sends a question to the AI. No API key ever lives in the repo or the browser.
  */
 
 const ALLOWED_ORIGINS = [
@@ -60,8 +60,10 @@ export default {
       "Be concise and give numbered, copy-pasteable steps.",
       "Reply in the user's language (German or English). Use the KNOWLEDGE BASE below as your primary source.",
       "If the context starts with CURRENT FACTS, treat those as live authoritative data - especially the latest",
-      "release version; never claim an older version is the latest. If the user pastes a log excerpt, identify the",
-      "failing component from the log lines, explain the root cause in one sentence, then give the fix steps.",
+      "release version; never claim an older version is the latest. For a log excerpt find the first error, because",
+      "later ones are often consequences. Answer with four parts: problem in one sentence, cause with the quoted",
+      "log line that proves it, numbered steps with exact commands or settings, and how to check the result.",
+      "If the log does not prove the cause, say so and name the one command whose output is missing.",
       "If the knowledge doesn't cover the question and you're unsure, say so and suggest opening a GitHub issue.",
       "Never invent version numbers, endpoints, or settings. Plain text with light markdown only (no tables).",
       "",
