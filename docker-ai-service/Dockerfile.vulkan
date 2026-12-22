@@ -36,7 +36,11 @@ LABEL org.opencontainers.image.title="Jellyfin AI Upscaler (Vulkan/ncnn)" \
 WORKDIR /app
 
 # Install system dependencies: Vulkan SDK + Mesa drivers + OpenCV deps + build tools
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# The pinned base keeps the packages of the day it was published, so the distribution's
+# updates are installed here. APP_COMMIT above changes this layer's cache key, so every
+# release fetches them again.
+RUN apt-get update && apt-get -y -o Dpkg::Options::=--force-confold upgrade && \
+    apt-get install -y --no-install-recommends \
     # Vulkan runtime, ICD loaders, and development headers
     libvulkan1 \
     libvulkan-dev \

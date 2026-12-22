@@ -27,6 +27,7 @@
     <li><strong>Docker, Intel:</strong> HD and UHD Graphics up to the 10th generation work again. The image had only Intel's current driver, which no longer supports them (issue #90).</li>
     <li><strong>Docker, Vulkan:</strong> the service downloads the ncnn models itself, adds the fast <code>ncnn-animevideo-x2</code> and works in small tiles, so a frame no longer fills the memory. It calculates in full precision, because half precision left black areas in the picture on an Intel GPU. Vulkan images pulled on 2026-12-22 before this correction should be pulled again.</li>
     <li><strong>Docker, all:</strong> <code>/recommend</code> names a model that uses your GPU, also before any model is loaded. The AMD image uses ROCm 7.2 (issues #98 and #102).</li>
+    <li><strong>Docker, all:</strong> the images now include the current Debian and Ubuntu security updates, for example for OpenSSL. Pull again to get them.</li>
     <li>To go back, use the previous images: <code>v1.8.3.35</code> or <code>v1.8.3.35-&lt;backend&gt;</code>.</li>
   </ul>
   <p>Alpha testers: this version is newer than v1.8.3.42-alpha.5, so the catalog offers it as an update. It has the fixes but not the alpha's setup wizard, video comparison, library profiles or night mode.</p>
