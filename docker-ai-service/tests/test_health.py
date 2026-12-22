@@ -1,6 +1,40 @@
 """Tests for health and status endpoints — always public, never require auth."""
 
 
+from unittest.mock import Mock
+
+import pytest
+
+
+@pytest.mark.parametrize("kind,provider,ov_cpu,active", [
+    ("onnx", "DmlExecutionProvider", False, True),
+    ("onnx", "ROCMExecutionProvider", False, True),
+    ("onnx", "OpenVINOExecutionProvider", True, False),
+    ("onnx", "OpenVINOExecutionProvider", False, True),
+    ("onnx", "CoreMLExecutionProvider", False, True),
+    ("onnx", "CUDAExecutionProvider", False, True),
+    ("onnx", "CPUExecutionProvider", False, False),
+    ("ncnn", "CPUExecutionProvider", False, False),
+    ("ncnn", "VulkanComputeProvider", False, True),
+    ("opencv", "CPUExecutionProvider", False, False),
+])
+def test_gpu_health_matches_the_loaded_device(client, kind, provider, ov_cpu, active):
+    from app.main import state
+    state.use_gpu = True
+    state.current_model = "test"
+    state.current_model_type = kind
+    state.providers = [provider]
+    state.openvino_on_cpu = ov_cpu
+    backend = Mock()
+    backend.get_providers.return_value = state.providers
+    setattr(state, {"onnx": "onnx_session", "ncnn": "ncnn_upscaler", "opencv": "cv_model"}[kind], backend)
+    for endpoint in ("/health", "/status"):
+        assert client.get(endpoint).json()["using_gpu"] is active
+    gpu = client.get("/health/detailed").json()["gpu"]
+    assert gpu["healthy"] is active
+    assert (gpu["error"] is None) is active
+
+
 def test_health_returns_200(client):
     resp = client.get("/health")
     assert resp.status_code == 200

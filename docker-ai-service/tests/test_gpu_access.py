@@ -215,3 +215,13 @@ def test_status_exposes_why_the_gpu_is_not_used(client, monkeypatch):
     monkeypatch.setattr(main.state, "gpu_unavailable_reason", "render node not accessible (test)")
     body = client.get("/status").json()
     assert body["gpu_unavailable_reason"] == "render node not accessible (test)"
+
+
+def test_render_node_checks_real_access_including_desktop_acls(client, tmp_path, monkeypatch):
+    from app import main
+    node = tmp_path / "renderD128"
+    node.touch(mode=0o600)
+    monkeypatch.setattr(main.os, "access", lambda path, mode: False)
+    assert not main._render_node_access(tmp_path)[0]["accessible"]
+    monkeypatch.setattr(main.os, "access", lambda path, mode: path == node and mode == os.R_OK | os.W_OK)
+    assert main._render_node_access(tmp_path)[0]["accessible"]

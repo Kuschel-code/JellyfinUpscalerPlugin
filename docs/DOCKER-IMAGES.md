@@ -8,7 +8,7 @@ of magnitude larger than the CPU one.
 |---|---:|---|---|
 | `docker7-cpu` | **0.27 GB** | no usable GPU, or a NAS/mini-PC | multi-arch (amd64 + arm64) |
 | `docker7-converter` | **0.53 GB** | you want to convert OpenModelDB `.pth` models to ONNX | CPU image + torch-cpu + spandrel; the CPU-only torch index keeps it small (only +0.26 GB over `docker7-cpu`) |
-| `docker7-intel` | 0.67 GB | Intel Arc / Iris (OpenVINO) | |
+| `docker7-intel` | 0.67 GB | Intel Arc, Iris Xe and older HD/UHD Graphics (OpenVINO) | two GPU drivers, see below |
 | `docker7-apple` | 0.27 GB | macOS Apple Silicon | multi-arch; Docker on macOS cannot pass through the Apple GPU — CPU-only in practice, native run required for GPU |
 | `docker7-vulkan` | 0.53 GB | AMD pre-RDNA2, Intel iGPU (ncnn/Vulkan) | multi-arch |
 | `docker7` (NVIDIA) | 3.38 GB | NVIDIA CUDA + cuDNN 9 | also published as `latest` |
@@ -82,6 +82,27 @@ torch 2.3. There is no torch now, so they can be lifted (opencv 4.12+ also close
 **CVE-2025-53644**, JPEG2000, not reachable here). They are kept for this change on purpose:
 lifting them is a separate, behaviour-changing dependency jump that needs its own full
 dry-run.
+
+## The two Intel GPU drivers
+
+The OpenVINO base ships Intel's OpenCL driver 24.48. That release dropped the graphics of
+Gen8, Gen9 and Gen11: Broadwell to Comet Lake, Apollo, Gemini, Ice, Elkhart and Jasper Lake.
+Up to v1.8.3.42 the image found no GPU on those machines and OpenVINO used the CPU.
+
+`Dockerfile.intel` adds Intel's `intel-opencl-icd-legacy1` 24.35.30872.36 with its compiler
+(IGC 1.0.17537.24), pinned by SHA-256. Both drivers are installed and each one takes its own
+GPUs. The build fails if one of them is not registered or does not resolve its libraries.
+
+Measured on an HD Graphics 530 (i5-6500) with one 640x360 frame:
+
+| Model | GPU | CPU |
+|---|---:|---:|
+| `nomosuni-compact-x2` | 1.7 s | 4.9 s |
+| `anime-compact-x4` | 9.0 s | 11.7 s |
+| `ncnn-animevideo-x2` (Vulkan image) | 2.9 s | 3.1 s |
+| `fsrcnn-x2` | always CPU | 0.45 s |
+
+Such a GPU relieves the CPU, but it does not make real-time upscaling possible.
 
 ## Converter image: RAM guidance
 
