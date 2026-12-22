@@ -32,6 +32,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
+from .runtime_paths import service_path
+
 TOKEN_PREFIX = "upsk_"
 NAME_MAX = 64
 _NAME_RE = re.compile(r"[\w .\-]{1,%d}" % NAME_MAX)
@@ -54,7 +56,7 @@ _cache_key: Optional[tuple] = None
 # --------------------------------------------------------------------------- #
 def _config_path() -> Path:
     """Resolved at call-time (not import) so tests can override CONFIG_DIR."""
-    return Path(os.getenv("CONFIG_DIR", "/app/config")) / "tokens.json"
+    return service_path("config") / "tokens.json"
 
 
 def _now() -> datetime:

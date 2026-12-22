@@ -14,6 +14,7 @@ import logging
 import asyncio
 import collections
 import platform
+import sys
 import shutil
 import subprocess
 import tempfile
@@ -23,6 +24,7 @@ import hmac
 import socket
 import urllib.parse
 import uuid
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Optional, Any
@@ -34,13 +36,14 @@ import httpx
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Request, Body
 from fastapi.responses import Response, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from .runtime_paths import service_path
 from app.hdr_contract import PNG_SIGNATURE, require_pq, require_rgb16_png, reject_realtime_hdr
 
 # Try to import ONNX Runtime (optional)
 try:
     import onnxruntime as ort
     ONNX_AVAILABLE = True
-except ImportError:
+except (ImportError, OSError):
     ONNX_AVAILABLE = False
     ort = None
 
@@ -53,7 +56,7 @@ except ImportError:
 try:
     import ncnn
     NCNN_AVAILABLE = True
-except ImportError:
+except (ImportError, OSError):
     NCNN_AVAILABLE = False
     ncnn = None
 
@@ -113,12 +116,12 @@ def _attach_buffer_to_uvicorn():
             _lg.setLevel(logging.INFO)
 
 # Paths — env-var overrides allow running outside Docker (e.g. CI unit tests)
-MODELS_DIR = Path(os.getenv("MODELS_DIR", "/app/models"))
-CACHE_DIR = Path(os.getenv("CACHE_DIR", "/app/cache"))
-STATIC_DIR = Path(os.getenv("STATIC_DIR", "/app/static"))
+MODELS_DIR = service_path("models")
+CACHE_DIR = service_path("cache")
+STATIC_DIR = service_path("static")
 # CONFIG_DIR — PERSISTENT auth/config state (managed API tokens). Deliberately
 # separate from the wipe-able CACHE_DIR and from MODELS_DIR; mount as its own volume.
-CONFIG_DIR = Path(os.getenv("CONFIG_DIR", "/app/config"))
+CONFIG_DIR = service_path("config")
 
 from . import token_store  # hashed, persistent multi-token store (lazy expiry)
 
@@ -146,12 +149,14 @@ class AppState:
         self.onnx_session = None
         self.onnx_model_name: Optional[str] = None
         self.onnx_model_scale: int = 4
+        self.onnx_even_input: bool = False
 
         # ncnn-Vulkan model (for Vulkan GPU acceleration)
         self.ncnn_upscaler: Any = None
         self.ncnn_model_name: Optional[str] = None
         self.ncnn_model_scale: int = 4
         self.ncnn_gpu_id: int = 0
+        self.ncnn_tile_size: int = 0  # working tile size of the loaded model, 0 = default
 
         self.current_model: Optional[str] = None
         self.current_model_type: str = "opencv"  # "opencv", "onnx", or "ncnn"
@@ -162,6 +167,9 @@ class AppState:
         self.openvino_on_cpu: bool = False
         # Human-readable reason the requested GPU is not in use (None when it is, or none was asked for).
         self.gpu_unavailable_reason: Optional[str] = None
+        # True after a GPU-capable model had to run on the CPU. An OpenCV model does not
+        # count: it never uses the GPU, so it says nothing about the hardware.
+        self.gpu_failed: bool = False
         self.processing_count: int = 0
         self.max_concurrent: int = 4
         self.gpu_device_id: int = 0  # GPU device index for multi-GPU systems
@@ -362,6 +370,10 @@ def _invalidate_models_cache() -> None:
     global _models_cache_expiry
     _models_cache_expiry = 0.0
 
+# Serialize imports and deletions as before, but keep the HTTP loop responsive
+# while ONNX Runtime initializes a session and runs the tile probes.
+_model_io_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="model-io")
+
 # Bounded thread pool for CPU-bound upscaling work.
 # Using None in run_in_executor relies on the default pool which Python sizes to
 # min(32, cpu_count+4) — fine but uncontrolled. An explicit executor lets us cap
@@ -467,6 +479,11 @@ ENABLE_API_DOCS = os.getenv("ENABLE_API_DOCS", "true").lower() == "true"
 
 # Available models with download URLs from PUBLIC sources
 # Note: Real-ESRGAN ONNX models need to be converted, using pre-converted from community
+# The Real-ESRGAN project's own ncnn package. Members are checked against the SHA-256
+# in each catalog entry, so a changed upstream file is refused.
+_REALESRGAN_NCNN_ZIP = ("https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
+                        "realesrgan-ncnn-vulkan-20220424-ubuntu.zip")
+
 AVAILABLE_MODELS = {
     # ============================================================
     # === REAL-ESRGAN Models (Best Quality - Anime & Photo) ===
@@ -979,27 +996,51 @@ AVAILABLE_MODELS = {
     # ============================================================
     # === VULKAN Models (ncnn — for AMD pre-RDNA2, Intel iGPU) ===
     # ============================================================
+    "ncnn-animevideo-x2": {
+        "name": "Real-ESRGAN AnimeVideo v3 x2 (Vulkan GPU)",
+        "url": _REALESRGAN_NCNN_ZIP,
+        "scale": 2,
+        "description": "Small, fast video model for the Vulkan image (1 MB). The best start for video on Vulkan GPUs.",
+        "type": "ncnn",
+        "category": "vulkan",
+        "model_type": "realesrgan",
+        "ncnn_model": "realesr-animevideov3-x2",
+        "ncnn_files": {
+            ".param": ("models/realesr-animevideov3-x2.param", "b88ff4f00ebf019a7fdac17fdd45a7fd3665d37509efc5baf2e4da2e24420a04"),
+            ".bin": ("models/realesr-animevideov3-x2.bin", "548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d"),
+        },
+        "license": "BSD-3-Clause",
+        "available": NCNN_AVAILABLE
+    },
     "ncnn-realesrgan-x4": {
         "name": "Real-ESRGAN x4 (Vulkan GPU)",
-        "url": "",
+        "url": _REALESRGAN_NCNN_ZIP,
         "scale": 4,
         "description": "Real-ESRGAN x4 via ncnn-Vulkan. Works on any Vulkan GPU (AMD RX 5700, Intel Arc, etc.).",
         "type": "ncnn",
         "category": "vulkan",
         "model_type": "realesrgan",
         "ncnn_model": "realesrgan-x4plus",
+        "ncnn_files": {
+            ".param": ("models/realesrgan-x4plus.param", "35330ececcea33b6c397a72548e788d5d53becee4734c50b7fada36e89f10a86"),
+            ".bin": ("models/realesrgan-x4plus.bin", "713ee713b0353afaa27976f0563a64a5043bd70b9bd8936c2e26e25ebcdbcddf"),
+        },
         "license": "BSD-3-Clause",
         "available": NCNN_AVAILABLE
     },
     "ncnn-realesrgan-anime-x4": {
         "name": "Real-ESRGAN Anime x4 (Vulkan GPU)",
-        "url": "",
+        "url": _REALESRGAN_NCNN_ZIP,
         "scale": 4,
         "description": "Real-ESRGAN Anime optimized via ncnn-Vulkan. Best for anime content on Vulkan GPUs.",
         "type": "ncnn",
         "category": "vulkan",
         "model_type": "realesrgan",
         "ncnn_model": "realesrgan-x4plus-anime",
+        "ncnn_files": {
+            ".param": ("models/realesrgan-x4plus-anime.param", "2b8fb6e0ae4d2d85704ca08c119a2f5ea40add4f2ecd512eb7f4cd44b6127ed4"),
+            ".bin": ("models/realesrgan-x4plus-anime.bin", "fe01c269cfd10cdef8e018ab66ebe750cf79c7af4d1f9c16c737e1295229bacc"),
+        },
         "license": "BSD-3-Clause",
         "available": NCNN_AVAILABLE
     },
@@ -1639,6 +1680,7 @@ def _parse_clinfo_intel_name(clinfo_output: str) -> Optional[str]:
 
 def detect_hardware():
     """Detect GPU and CPU hardware information."""
+    state.gpu_list = []
     # Detect CPU
     state.cpu_name = platform.processor() or "Unknown CPU"
     state.cpu_cores = os.cpu_count() or 0
@@ -1831,7 +1873,8 @@ def detect_hardware():
                         "name": gpu_name if i == 0 else f"Intel GPU {i}",
                         "memory": "Shared Memory",
                         "type": "intel",
-                        "render_node": str(rn)
+                        "render_node": str(rn),
+                        "device_id": _pci_device_id(rn.name),
                     })
                 gpu_detected = True
                 logger.info(f"Detected Intel GPU: {state.gpu_name} (render nodes: {[str(r) for r in render_nodes]})")
@@ -1911,11 +1954,18 @@ def detect_hardware():
                     except Exception as e:
                         logger.debug(f"Failed to detect Apple Silicon memory size: {e}")
                         state.gpu_memory = "Unified Memory"
+                    state.gpu_list.append({"index": 0, "name": state.gpu_name, "memory": state.gpu_memory,
+                                           "type": "apple", "driver": "CoreML"})
                     gpu_detected = True
                     logger.info(f"Detected Apple Silicon: {state.gpu_name}")
         except Exception as e:
             logger.debug(f"Apple Silicon not detected: {e}")
     
+    if not gpu_detected and platform.system() == "Windows" and ONNX_AVAILABLE and "DmlExecutionProvider" in ort.get_available_providers():
+        state.gpu_name = f"DirectML adapter {state.gpu_device_id} (unverified)"
+        state.gpu_memory = "Unknown"
+        return
+
     # No GPU detected
     if not gpu_detected:
         state.gpu_name = "No GPU detected (CPU-only mode)"
@@ -1973,6 +2023,7 @@ def _register_custom_models_from_disk(models_dir, available_models) -> int:
                 "scale": scale,
                 "category": category,
                 "input_channels": meta.get("input_channels"),
+                "even_input": meta.get("even_input"),
                 "available": True,
                 "custom": True,
                 "detector": meta.get("detector"),
@@ -2003,18 +2054,6 @@ async def lifespan(app: FastAPI):
     global _LOG_LOOP
     _LOG_LOOP = loop
     _attach_buffer_to_uvicorn()
-    await loop.run_in_executor(None, detect_hardware)
-    logger.info(f"CPU: {state.cpu_name} ({state.cpu_cores} cores)")
-    logger.info(f"GPU: {state.gpu_name} ({state.gpu_memory})")
-    
-    # Detect available ONNX providers
-    if ONNX_AVAILABLE:
-        state.providers = ort.get_available_providers()
-        logger.info(f"ONNX Runtime Providers: {state.providers}")
-    else:
-        state.providers = ["OpenCV-DNN"]
-        logger.warning("ONNX Runtime not available. Install with: pip install onnxruntime-gpu")
-    
     state.use_gpu = os.getenv("USE_GPU", "true").lower() == "true"
     try:
         state.max_concurrent = max(1, int(os.getenv("MAX_CONCURRENT_REQUESTS", "4")))
@@ -2023,9 +2062,22 @@ async def lifespan(app: FastAPI):
         state.max_concurrent = 4
     try:
         state.gpu_device_id = int(os.getenv("GPU_DEVICE_ID", "0"))
+        if not 0 <= state.gpu_device_id <= 99:
+            raise ValueError
     except ValueError:
         logger.warning("Invalid GPU_DEVICE_ID env var, using default 0")
         state.gpu_device_id = 0
+
+    await loop.run_in_executor(None, detect_hardware)
+    logger.info(f"CPU: {state.cpu_name} ({state.cpu_cores} cores)")
+    logger.info(f"GPU: {state.gpu_name} ({state.gpu_memory})")
+
+    # Capabilities do not identify the active model backend.
+    state.providers = []
+    if ONNX_AVAILABLE:
+        logger.info(f"ONNX Runtime Providers: {ort.get_available_providers()}")
+    else:
+        logger.warning("ONNX Runtime not available. Install with: pip install onnxruntime-gpu")
 
     # Re-create semaphore with actual env var value (inside event loop)
     global _upscale_semaphore, _benchmark_lock
@@ -2058,6 +2110,7 @@ async def lifespan(app: FastAPI):
 
     logger.info("Shutting down AI Upscaler Service...")
     _cpu_executor.shutdown(wait=False)
+    _model_io_executor.shutdown(wait=False)
 
 
 app = FastAPI(
@@ -2143,7 +2196,7 @@ def get_model_path(model_name: str) -> Path:
     ext = model_info.get("type", "pb")
     safe_name = Path(model_name).name  # strip directory components
     path = (MODELS_DIR / f"{safe_name}.{ext}").resolve()
-    if not str(path).startswith(str(MODELS_DIR.resolve())):
+    if not path.is_relative_to(MODELS_DIR.resolve()):
         raise ValueError(f"Invalid model path for: {model_name}")
     return path
 
@@ -2180,10 +2233,16 @@ async def load_opencv_model(model_name: str, model_info: dict, model_path: Path)
         
         with _model_lock:
             state.cv_model = sr
+            state.openvino_on_cpu = False
+            state.gpu_unavailable_reason = (
+                "OpenCV .pb models require a CUDA-enabled OpenCV build for GPU inference. Select an ONNX model for other providers."
+                if state.use_gpu and cuda_device_count == 0 else None)
+            state.providers = ["CUDAExecutionProvider" if state.use_gpu and cuda_device_count > 0 else "CPUExecutionProvider"]
             state.cv_model_name = model_name
             state.cv_model_scale = scale
             state.current_model = model_name
             state.current_model_type = "opencv"
+            state.current_model_input_frames = 1
             # Clear competing backends to prevent stale references
             state.onnx_session = None
             state.ncnn_upscaler = None
@@ -2253,21 +2312,30 @@ def ncnn_model_files(model_name: str) -> "tuple[Path, Path]":
 def ncnn_missing_files_message(model_name: str) -> Optional[str]:
     """None when both ncnn files are in place, otherwise what to put where.
 
-    Nothing downloads these files: the catalog has no URL for them. They used to be
-    described as "bundled with realsr-ncnn-vulkan", but that package never installed
-    in any image (see the ncnn import at the top of this file).
+    Entries with "ncnn_files" are downloaded by download_model(); the others have no
+    source this service can verify, so the user has to supply the pair.
     """
     param_path, bin_path = ncnn_model_files(model_name)
     missing = [p.name for p in (param_path, bin_path) if not p.exists()]
     if not missing:
         return None
-    original = AVAILABLE_MODELS.get(model_name, {}).get("ncnn_model", model_name)
+    info = AVAILABLE_MODELS.get(model_name, {})
+    if info.get("ncnn_files"):
+        return f"{model_name} is not downloaded yet (missing: {', '.join(missing)}). Download it first."
+    original = info.get("ncnn_model", model_name)
     return (
         f"{model_name} needs the ncnn files {param_path.name} and {bin_path.name} in "
         f"{param_path.parent} (missing: {', '.join(missing)}). They are not downloaded "
         f"automatically: copy the .param and .bin of the {original} model from its ncnn "
         f"release there under those names."
     )
+
+
+def _vulkan_device_usable(gpu_id: int) -> bool:
+    """True for a real Vulkan GPU. A Vulkan build can also expose a software adapter (e.g.
+    llvmpipe); ncnn classifies discrete, integrated and virtual GPUs as types 0, 1, 2."""
+    return (hasattr(ncnn, "get_gpu_count") and 0 <= gpu_id < ncnn.get_gpu_count()
+            and ncnn.get_gpu_info(gpu_id).type() in (0, 1, 2))
 
 
 async def load_ncnn_model(model_name: str, model_info: dict, model_path: Path) -> bool:
@@ -2290,7 +2358,10 @@ async def load_ncnn_model(model_name: str, model_info: dict, model_path: Path) -
 
     try:
         net = ncnn.Net()
-        net.opt.use_vulkan_compute = True
+        use_vulkan = state.use_gpu and _vulkan_device_usable(gpu_id)
+        if use_vulkan:
+            net.set_vulkan_device(gpu_id)
+        net.opt.use_vulkan_compute = use_vulkan
         net.opt.num_threads = 4
         # ncnn reports a bad file through its return code, not an exception.
         if net.load_param(str(param_path)) != 0:
@@ -2298,18 +2369,26 @@ async def load_ncnn_model(model_name: str, model_info: dict, model_path: Path) -
         if net.load_model(str(bin_path)) != 0:
             raise RuntimeError(f"ncnn could not load the weights in {bin_path.name}")
         upscaler = net
-        logger.info(f"ncnn-Vulkan: Loaded {model_name} (GPU {gpu_id})")
+        logger.info("Loaded %s on %s", model_name, f"Vulkan device {gpu_id}" if use_vulkan else "CPU")
 
         with _model_lock:
+            state.openvino_on_cpu = False
             state.ncnn_upscaler = upscaler
             state.ncnn_model_name = model_name
             state.ncnn_model_scale = scale
             state.ncnn_gpu_id = gpu_id
+            state.ncnn_tile_size = 0
             state.current_model = model_name
             state.current_model_type = "ncnn"
             state.current_model_input_frames = model_info.get("input_frames", 1)
             state.onnx_model_scale = scale  # For compatibility with benchmark
-            state.providers = ["VulkanComputeProvider"]
+            state.providers = ["VulkanComputeProvider" if use_vulkan else "CPUExecutionProvider"]
+            if state.use_gpu:
+                state.gpu_failed = not use_vulkan
+            state.gpu_unavailable_reason = (
+                f"No hardware Vulkan device at index {gpu_id}. Check the driver and render node."
+                if state.use_gpu and not use_vulkan else None
+            )
             # Clear competing backends to prevent stale references
             state.cv_model = None
             state.onnx_session = None
@@ -2330,19 +2409,15 @@ async def load_ncnn_model(model_name: str, model_info: dict, model_path: Path) -
 _NCNN_NORM = [1 / 255.0] * 3
 
 
-def upscale_with_ncnn(img: np.ndarray) -> np.ndarray:
+class NcnnInferenceError(RuntimeError):
+    """ncnn returned an error code, which on a GPU usually means a tile did not fit."""
+
+
+def _upscale_ncnn_tiled(img: np.ndarray, upscaler, scale: int, tile_size: int) -> np.ndarray:
     """Upscale a BGR uint8 frame with the loaded ncnn model, in overlapping tiles that are
     blended back together. The model sees what its reference implementation feeds it:
     RGB scaled to 0..1, and its 0..1 RGB output is scaled back to 0..255 BGR."""
-    with _model_lock:
-        upscaler = state.ncnn_upscaler
-        scale = state.ncnn_model_scale
-
-    if upscaler is None:
-        raise ValueError("No ncnn model loaded")
-
     h, w = img.shape[:2]
-    tile_size = ONNX_TILE_SIZE
     overlap = 32
     step = tile_size - overlap
     out_h, out_w = h * scale, w * scale
@@ -2365,8 +2440,8 @@ def upscale_with_ncnn(img: np.ndarray) -> np.ndarray:
                 wx[-len(ramp_x):] = ramp_x[::-1]
         return wy[:, None] * wx[None, :]
 
-    for y in range(0, h, step):
-        for x in range(0, w, step):
+    for y in _tile_starts(h, tile_size, step):
+        for x in _tile_starts(w, tile_size, step):
             # Clamp tile to image boundaries
             y_end = min(y + tile_size, h)
             x_end = min(x + tile_size, w)
@@ -2383,7 +2458,7 @@ def upscale_with_ncnn(img: np.ndarray) -> np.ndarray:
             ex.input("data", mat_in)
             ret, mat_out = ex.extract("output")
             if ret != 0:
-                raise RuntimeError(f"ncnn inference failed (extract returned {ret})")
+                raise NcnnInferenceError(f"ncnn inference failed (extract returned {ret})")
             # ncnn outputs planar CHW RGB in 0..1: to HWC, RGB -> BGR, back to 0..255
             raw = np.array(mat_out)
             result_tile = raw.reshape(3, th * scale, tw * scale).transpose(1, 2, 0)[:, :, ::-1]
@@ -2400,10 +2475,38 @@ def upscale_with_ncnn(img: np.ndarray) -> np.ndarray:
     return np.clip(np.rint(output / weight), 0, 255).astype(np.uint8)
 
 
+# The reference tools use at most 200 px tiles for the ESRGAN models. A 512 px tile
+# failed on a real Intel GPU, so start small and halve once more if a GPU has less memory.
+NCNN_TILE_SIZE = _safe_int_env("NCNN_TILE_SIZE", 200, min_val=64, max_val=1024)
+
+
+def upscale_with_ncnn(img: np.ndarray) -> np.ndarray:
+    """Upscale a BGR uint8 frame with the loaded ncnn model."""
+    with _model_lock:
+        upscaler = state.ncnn_upscaler
+        scale = state.ncnn_model_scale
+        tile_size = state.ncnn_tile_size or NCNN_TILE_SIZE
+    if upscaler is None:
+        raise ValueError("No ncnn model loaded")
+    while True:
+        try:
+            result = _upscale_ncnn_tiled(img, upscaler, scale, tile_size)
+        except NcnnInferenceError:
+            if tile_size // 2 < 64:
+                raise
+            tile_size //= 2
+            logger.warning(f"ncnn inference failed, retrying with {tile_size} px tiles")
+            continue
+        with _model_lock:
+            if state.ncnn_upscaler is upscaler:
+                state.ncnn_tile_size = tile_size
+        return result
+
+
 def _probe_tensorrt_subprocess(model_path_str: str, device_id: int) -> bool:
     """Test TensorRT in an isolated subprocess to avoid poisoning the CUDA context.
     Returns True if TensorRT works, False otherwise."""
-    if not model_path_str.startswith(str(MODELS_DIR.resolve())):
+    if not Path(model_path_str).resolve().is_relative_to(MODELS_DIR.resolve()):
         raise ValueError("Model path outside allowed directory")
     if not isinstance(device_id, int) or device_id < 0 or device_id > 99:
         logger.warning(f"Invalid device_id {device_id}, using 0")
@@ -2436,7 +2539,7 @@ except Exception as e:
     sys.exit(1)
 """
         result = subprocess.run(
-            ["python3", "-c", probe_code, model_path_str, str(device_id)],
+            [sys.executable or "python3", "-c", probe_code, model_path_str, str(device_id)],
             capture_output=True, text=True, timeout=60
         )
         if result.returncode == 0 and 'OK' in result.stdout:
@@ -2468,6 +2571,8 @@ def _render_node_accessible(st_mode: int, st_uid: int, st_gid: int, uid: int, gr
 
 def _process_identity() -> tuple:
     """(uid, sorted group ids) of this process, primary group included."""
+    if not hasattr(os, "getuid"):
+        return None, []
     groups = set(os.getgroups())
     groups.add(os.getgid())
     return os.getuid(), sorted(groups)
@@ -2482,6 +2587,9 @@ def _render_node_access(dri_dir: Path = Path("/dev/dri"), uid: Optional[int] = N
         return []
     if not nodes:
         return []
+    # Kernel access checks include per-user ACLs. Mode bits alone gave a false
+    # warning on desktops where logind grants access without render membership.
+    current_process = uid is None and groups is None
     if uid is None or groups is None:
         uid, groups = _process_identity()
     result = []
@@ -2495,7 +2603,8 @@ def _render_node_access(dri_dir: Path = Path("/dev/dri"), uid: Optional[int] = N
             "path": str(node),
             "gid": st.st_gid,
             "mode": oct(st.st_mode & 0o777),
-            "accessible": _render_node_accessible(st.st_mode, st.st_uid, st.st_gid, uid, groups),
+            "accessible": (os.access(node, os.R_OK | os.W_OK) if current_process else
+                           _render_node_accessible(st.st_mode, st.st_uid, st.st_gid, uid, groups)),
         })
     return result
 
@@ -2666,6 +2775,84 @@ def _openvino_cpu_session(model_path: Path, sess_options):
     return session
 
 
+class _DirectMLSession:
+    """DirectML permits only one Run call at a time on the same session."""
+
+    def __init__(self, session):
+        self._session = session
+        self._run_lock = threading.Lock()
+
+    def __getattr__(self, name):
+        return getattr(self._session, name)
+
+    def run(self, *args, **kwargs):
+        with self._run_lock:
+            return self._session.run(*args, **kwargs)
+
+
+def _requested_providers():
+    return [p.strip() for p in os.getenv("ONNX_PROVIDERS", "").split(",") if p.strip()]
+
+
+def _provider_requested(ep):
+    order = _requested_providers()
+    return not order or ep in order[:order.index("CPUExecutionProvider") if "CPUExecutionProvider" in order else None]
+
+
+def _native_providers(available):
+    if platform.system() == "Windows" and "DmlExecutionProvider" in available:
+        yield "DmlExecutionProvider", "DirectML"
+    if platform.system() == "Darwin" and "CoreMLExecutionProvider" in available:
+        yield "CoreMLExecutionProvider", "CoreML"
+
+
+def _provider_options(ep, device_id):
+    if ep in ("DmlExecutionProvider", "CUDAExecutionProvider", "ROCMExecutionProvider", "TensorrtExecutionProvider"):
+        return {"device_id": int(device_id)}
+    if ep == "OpenVINOExecutionProvider":
+        return {"device_type": f"GPU.{device_id}" if device_id else "GPU", "precision": "FP32"}
+    # CoreML selects the available compute units itself.
+    return {}
+
+
+def _session_options(providers):
+    options = ort.SessionOptions()
+    options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    if "DmlExecutionProvider" in providers:
+        options.enable_mem_pattern = False
+        options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    return options
+
+
+def _create_session(path, providers, provider_options, options):
+    session = ort.InferenceSession(str(path), options, providers=providers, provider_options=provider_options)
+    return _DirectMLSession(session) if "DmlExecutionProvider" in session.get_providers() else session
+
+
+def _auxiliary_session(path):
+    """Use the same device, native session constraints and probe for auxiliary models."""
+    available = ort.get_available_providers()
+    candidates = []
+    if state.use_gpu:
+        candidates = [ep for ep in ("CUDAExecutionProvider", "OpenVINOExecutionProvider") if ep in available]
+        candidates.extend(ep for ep, _ in _native_providers(available))
+        if _provider_requested("ROCMExecutionProvider") and _rocm_usable_for(path):
+            candidates.append("ROCMExecutionProvider")
+        requested = _requested_providers()
+        if requested:
+            candidates = [ep for ep in requested if ep in candidates and _provider_requested(ep)]
+    for ep in candidates:
+        providers = [ep, "CPUExecutionProvider"]
+        try:
+            session = _create_session(path, providers, [_provider_options(ep, state.gpu_device_id), {}],
+                                      _session_options(providers))
+            if ep in session.get_providers():
+                return session
+        except Exception as exc:
+            logger.warning("Cannot initialize %s for %s: %s", ep, Path(path).name, exc)
+    return ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+
+
 async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -> bool:
     """Load an ONNX model (Real-ESRGAN) into memory with robust GPU fallback.
 
@@ -2673,7 +2860,8 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
     1. CUDA + CPU (reliable, fast to test)
     2. ROCm + CPU (AMD GPUs)
     3. OpenVINO GPU + CPU (Intel GPUs)
-    4. CPU only (always works)
+    4. Native Windows DirectML or macOS CoreML
+    5. CPU only
 
     After CUDA succeeds, optionally probe TensorRT in a subprocess.
     If TensorRT works, reload with TensorRT for better performance.
@@ -2686,29 +2874,6 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
         scale = model_info.get("scale", 4)
         skip_tensorrt = _skip_tensorrt()
         device_id = state.gpu_device_id
-
-        # Check for provider override via environment variable
-        override_providers = os.getenv("ONNX_PROVIDERS")
-        if override_providers:
-            providers = [p.strip() for p in override_providers.split(",")]
-            logger.info(f"Using override providers: {providers}")
-            try:
-                session = ort.InferenceSession(str(model_path), providers=providers)
-                with _model_lock:
-                    state.onnx_session = session
-                    state.current_model = model_name
-                    state.current_model_type = "onnx"
-                    state.onnx_model_scale = model_info.get("scale", 4)
-                    state.current_model_input_frames = model_info.get("input_frames", 1)
-                    state.onnx_model_name = model_name
-                    state.cv_model = None
-                    state.providers = session.get_providers()
-                    state.openvino_on_cpu = False
-                    state.gpu_unavailable_reason = None
-                logger.info(f"ONNX model {model_name} loaded with override providers: {state.providers}")
-                return True
-            except Exception as e:
-                logger.warning(f"Override providers failed: {e}, falling back to auto-detection")
 
         # Detect available providers
         available_providers = ort.get_available_providers()
@@ -2734,7 +2899,7 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
             # unsupported card) onnxruntime-rocm does not raise, it ABORTS the process
             # ("HIP failure 100: no ROCm-capable device is detected"). In-process that would take
             # the whole service down instead of falling back to the CPU.
-            if 'ROCMExecutionProvider' in available_providers:
+            if 'ROCMExecutionProvider' in available_providers and _provider_requested('ROCMExecutionProvider'):
                 rocm_error = await asyncio.get_running_loop().run_in_executor(
                     None, _probe_rocm_subprocess, str(model_path), int(device_id))
                 if rocm_error is None:
@@ -2756,42 +2921,29 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
                     'name': 'OpenVINO GPU'
                 })
 
-        # Chain: CoreML + CPU (macOS with Apple Silicon — M1/M2/M3/M4/M5)
-        if platform.system() == "Darwin" and platform.machine() == "arm64":
-            try:
-                if "CoreMLExecutionProvider" in available_providers:
-                    logger.info("Attempting CoreML (Apple Neural Engine) provider chain...")
-                    coreml_options = {
-                        "coreml_flags": 0  # 0 = default, uses Neural Engine when available
-                    }
-                    providers_to_try = [
-                        ("CoreMLExecutionProvider", coreml_options),
-                        "CPUExecutionProvider"
-                    ]
-                    try:
-                        session = ort.InferenceSession(str(model_path), providers=providers_to_try)
-                        active = session.get_providers()
-                        if "CoreMLExecutionProvider" in active:
-                            logger.info("CoreML provider active — using Apple Neural Engine")
-                            with _model_lock:
-                                state.onnx_session = session
-                                state.current_model = model_name
-                                state.current_model_type = "onnx"
-                                state.onnx_model_scale = model_info.get("scale", 4)
-                                state.current_model_input_frames = model_info.get("input_frames", 1)
-                                state.onnx_model_name = model_name
-                                state.use_gpu = True
-                                state.gpu_name = f"Apple Neural Engine ({platform.processor() or 'Apple Silicon'})"
-                                state.cv_model = None
-                                state.providers = active
-                            logger.info(f"ONNX model {model_name} loaded with CoreML: {active}")
-                            return True
-                    except Exception as e:
-                        logger.warning(f"CoreML provider failed: {e}, falling back...")
-            except Exception as e:
-                logger.debug(f"CoreML detection error: {e}")
+            for ep, name in _native_providers(available_providers):
+                provider_chains.append({"providers": [ep, "CPUExecutionProvider"],
+                                        "options": [_provider_options(ep, device_id), {}], "name": name})
 
-        # Chain 3: CPU only (always works)
+        # An explicit order still goes through device selection, ROCm isolation,
+        # DirectML session options, test inference and the normal state swap.
+        requested = _requested_providers()
+        if requested and state.use_gpu:
+            by_provider = {chain["providers"][0]: chain for chain in provider_chains}
+            provider_chains = []
+            for ep in requested:
+                if ep == "CPUExecutionProvider":
+                    break
+                if ep in by_provider:
+                    provider_chains.append(by_provider[ep])
+                elif ep in available_providers and ep not in ("ROCMExecutionProvider", "DmlExecutionProvider", "CoreMLExecutionProvider"):
+                    provider_chains.append({"providers": [ep, "CPUExecutionProvider"],
+                                            "options": [_provider_options(ep, device_id), {}], "name": ep})
+                else:
+                    gpu_reason = gpu_reason or f"{ep} is unavailable on {platform.system()}. Check your ONNX Runtime package."
+            skip_tensorrt = True
+
+        # Always keep a final CPU fallback.
         provider_chains.append({
             'providers': ['CPUExecutionProvider'],
             'options': [{}],
@@ -2812,13 +2964,8 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
             try:
                 logger.info(f"Trying chain {chain_idx + 1}/{len(provider_chains)}: {chain_name} ({providers})")
 
-                chain_sess_options = ort.SessionOptions()
-                chain_sess_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-
-                session = ort.InferenceSession(
-                    str(model_path), chain_sess_options,
-                    providers=providers, provider_options=provider_options
-                )
+                chain_sess_options = _session_options(providers)
+                session = _create_session(model_path, providers, provider_options, chain_sess_options)
 
                 actual_providers = session.get_providers()
                 logger.info(f"Session created with providers: {actual_providers}")
@@ -2847,7 +2994,7 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
                     continue
 
                 # Verify GPU is actually active
-                gpu_providers = [p for p in actual_providers if p != 'CPUExecutionProvider']
+                gpu_providers = [p for p in actual_providers if p in _NON_CPU_PROVIDERS]
 
                 if state.use_gpu and gpu_providers:
                     # GPU is active — verify with a real inference test
@@ -2859,8 +3006,10 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
                         input_shape = model_input.shape  # e.g. [1, 3, 'height', 'width'] or [1, 5, 3, 'h', 'w']
                         # Replace dynamic dims (strings/None) with small test size 16
                         test_shape = [d if isinstance(d, int) and d > 0 else 16 for d in input_shape]
-                        test_input = np.random.rand(*test_shape).astype(np.float32)
+                        test_input = np.zeros(test_shape, dtype=np.float16 if _session_input_is_fp16(session) else np.float32)
                         session.run(None, {input_name: test_input})
+                        if providers[0] not in session.get_providers():
+                            raise RuntimeError("runtime switched to CPU during test inference")
                         logger.info(f"GPU inference verification passed ({gpu_providers[0]}) input_shape={input_shape}")
                     except Exception as verify_err:
                         logger.warning(f"GPU inference verification failed: {verify_err}")
@@ -2873,7 +3022,8 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
                     break
 
                 elif state.use_gpu and chain_idx < len(provider_chains) - 1:
-                    logger.warning(f"Session created but only CPU active, trying next chain...")
+                    gpu_reason = gpu_reason or f"{chain_name} did not start on device {device_id}. Check the driver and device ID."
+                    logger.warning("Session created but only CPU active, trying next chain...")
                     session = None
                     continue
                 else:
@@ -2882,6 +3032,8 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
 
             except Exception as e:
                 last_error = e
+                if chain_name != "CPU":
+                    gpu_reason = gpu_reason or f"{chain_name} failed on device {device_id}: {e}"
                 logger.warning(f"Chain {chain_idx + 1} ({chain_name}) failed: {e}")
 
                 # OpenVINO GPU failed — try CPU device before giving up
@@ -2942,11 +3094,17 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
             else:
                 logger.info("TensorRT probe failed — keeping CUDA (no context poisoning)")
 
+        even_input = model_info.get("even_input", False)
+        if model_info.get("custom") and model_info.get("even_input") is None:
+            # Sidecars from before the import probe have no alignment information.
+            even_input = _probe_upscaler(session, scale)
+
         with _model_lock:
             # Release old ONNX session before replacing to free GPU memory
             old_session = state.onnx_session
             state.onnx_session = session
             state.onnx_model_name = model_name
+            state.onnx_even_input = even_input
             state.onnx_model_scale = scale
             state.current_model_input_frames = model_info.get("input_frames", 1)
             state.current_model = model_name
@@ -2958,11 +3116,13 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
             # Update providers list inside lock for thread safety
             state.providers = session.get_providers()
             state.openvino_on_cpu = openvino_cpu_fallback
-            gpu_live = (not openvino_cpu_fallback
-                        and any(p in _NON_CPU_PROVIDERS for p in state.providers))
+            gpu_live = gpu_is_active()
             state.gpu_unavailable_reason = gpu_reason if (gpu_wanted and not gpu_live) else None
-            if openvino_cpu_fallback:
-                state.use_gpu = False
+            if gpu_wanted:
+                state.gpu_failed = not gpu_live
+            if "DmlExecutionProvider" in state.providers:
+                state.gpu_name = f"DirectML adapter {device_id}"
+                state.gpu_memory = "Unknown"
         # Explicitly free old session outside lock to avoid holding it during GC
         if old_session is not None and old_session is not session:
             del old_session
@@ -2997,6 +3157,73 @@ def _is_allowed_download_url(url: str) -> bool:
     return parsed.scheme == "https" and parsed.hostname in _ALLOWED_DOWNLOAD_HOSTS
 
 
+async def _stream_to_file(url: str, temp_path: Path, progress_cb=None) -> None:
+    """Stream url into temp_path. The caller has already checked the URL."""
+    async with httpx.AsyncClient(timeout=600.0, follow_redirects=True) as dl_client:
+        async with dl_client.stream("GET", url) as response:
+            response.raise_for_status()
+            try:
+                total = int(response.headers.get("content-length") or 0)
+            except ValueError:
+                total = 0
+            done = 0
+            next_report = 0
+            with open(temp_path, "wb") as f:
+                async for chunk in response.aiter_bytes(chunk_size=65536):
+                    f.write(chunk)
+                    if progress_cb is None:
+                        continue
+                    done += len(chunk)
+                    # Report at most every 2 MB: the callback takes a lock, and
+                    # doing that per 64 KB chunk would cost more than the write.
+                    if done >= next_report:
+                        next_report = done + 2 * 1024 * 1024
+                        progress_cb(done, total)
+            if progress_cb is not None:
+                progress_cb(done, total or done)
+
+
+async def _download_ncnn_model(model_name: str, model_info: dict, progress_cb=None) -> bool:
+    """Fetch the official package and keep only this model's .param/.bin pair.
+
+    Both members are checked against the catalog's SHA-256 before either becomes visible."""
+    with _download_locks_guard:
+        dl_lock = _download_locks.setdefault(model_name, asyncio.Lock())
+    async with dl_lock:
+        if ncnn_missing_files_message(model_name) is None:
+            return True
+        param_path, bin_path = ncnn_model_files(model_name)
+        temp_zip = param_path.with_suffix(f".tmp.{uuid.uuid4().hex[:8]}")
+        try:
+            if not _is_allowed_download_url(model_info["url"]):
+                raise ValueError("Download URL not from allowed domain")
+            await _stream_to_file(model_info["url"], temp_zip, progress_cb)
+
+            def unpack():
+                data = {}
+                with zipfile.ZipFile(temp_zip) as archive:
+                    for suffix, (member, expected) in model_info["ncnn_files"].items():
+                        if archive.getinfo(member).file_size > 256 * 1024 * 1024:
+                            raise ValueError(f"{member} is unexpectedly large")
+                        data[suffix] = archive.read(member)
+                        actual = hashlib.sha256(data[suffix]).hexdigest()
+                        if actual != expected:
+                            raise ValueError(f"sha256 mismatch for {member}: expected {expected}, got {actual}")
+                for path in (bin_path, param_path):
+                    part = path.with_name(f"{path.name}.tmp")
+                    part.write_bytes(data[path.suffix])
+                    part.replace(path)
+
+            await asyncio.get_running_loop().run_in_executor(None, unpack)
+            logger.info(f"Model {model_name} downloaded and sha256 verified")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to download model {model_name}: {e}")
+            return False
+        finally:
+            temp_zip.unlink(missing_ok=True)
+
+
 async def download_model(model_name: str, progress_cb=None) -> bool:
     """Download a model from the repository. Thread-safe per model name.
 
@@ -3015,11 +3242,11 @@ async def download_model(model_name: str, progress_cb=None) -> bool:
         logger.error(f"Model {model_name} is not yet available for download")
         return False
 
-    # ncnn models have no download URL and are not bundled with anything. Report "ready"
-    # only when their .param/.bin pair is really there; this used to answer "bundled, no
-    # download needed" and let the load fail afterwards.
+    # Report an ncnn model "ready" only when its .param/.bin pair is really there.
     if model_info.get("type") == "ncnn":
         problem = ncnn_missing_files_message(model_name)
+        if problem and model_info.get("ncnn_files"):
+            return await _download_ncnn_model(model_name, model_info, progress_cb)
         if problem:
             logger.error(problem)
             return False
@@ -3061,28 +3288,7 @@ async def download_model(model_name: str, progress_cb=None) -> bool:
 
             logger.info(f"Downloading model {model_name} from {download_url}")
 
-            async with httpx.AsyncClient(timeout=600.0, follow_redirects=True) as dl_client:
-                async with dl_client.stream("GET", download_url) as response:
-                    response.raise_for_status()
-                    try:
-                        total = int(response.headers.get("content-length") or 0)
-                    except ValueError:
-                        total = 0
-                    done = 0
-                    next_report = 0
-                    with open(temp_path, "wb") as f:
-                        async for chunk in response.aiter_bytes(chunk_size=65536):
-                            f.write(chunk)
-                            if progress_cb is None:
-                                continue
-                            done += len(chunk)
-                            # Report at most every 2 MB: the callback takes a lock, and
-                            # doing that per 64 KB chunk would cost more than the write.
-                            if done >= next_report:
-                                next_report = done + 2 * 1024 * 1024
-                                progress_cb(done, total)
-                    if progress_cb is not None:
-                        progress_cb(done, total or done)
+            await _stream_to_file(download_url, temp_path, progress_cb)
 
             # Integrity gate — catalog entries may pin a sha256; verify BEFORE the
             # file becomes visible as a valid model (supply-chain / corruption guard).
@@ -3113,6 +3319,16 @@ async def download_model(model_name: str, progress_cb=None) -> bool:
             if temp_path.exists():
                 temp_path.unlink()
             return False
+
+
+# DnnSuperResImpl mutates its input and intermediate buffers during forward().
+# Snapshotting the model pointer does not isolate simultaneous frame requests.
+_opencv_inference_lock = threading.Lock()
+
+
+def _opencv_upsample(model, image):
+    with _opencv_inference_lock:
+        return model.upsample(image)
 
 
 def _alpha_channel(image_bytes: bytes, height: int, width: int) -> Optional[np.ndarray]:
@@ -3160,7 +3376,7 @@ def upscale_image(image_bytes: bytes) -> bytes:
 
     if model_type == "opencv" and cv_model is not None:
         # Upscale using OpenCV DNN Super Resolution
-        result = cv_model.upsample(img)
+        result = _opencv_upsample(cv_model, img)
     elif model_type == "onnx" and has_onnx:
         # Upscale using ONNX Runtime (Real-ESRGAN)
         result = upscale_with_onnx(img)
@@ -3404,14 +3620,50 @@ def _is_cuda_oom(exc: Exception) -> bool:
     return "out of memory" in msg or "cuda" in msg and ("oom" in msg or "alloc" in msg)
 
 
+def _fixed_input_size(session) -> "Optional[tuple[int, int]]":
+    """(height, width) when the model accepts only one input size, e.g. realesrgan-x4-256."""
+    shape = session.get_inputs()[0].shape
+    if len(shape) == 4 and all(isinstance(d, int) and d > 1 for d in shape[2:]):
+        return shape[2], shape[3]
+    return None
+
+
+def _tile_starts(length: int, tile_size: int, step: int) -> list:
+    """Start offsets that cover length once, with the last tile moved back inside."""
+    starts = list(range(0, max(length - tile_size, 0), step))
+    return starts + [max(length - tile_size, 0)]
+
+
+def _onnx_infer_even(tile: np.ndarray, session, input_name: str, output_name: str,
+                     scale: int, even_input: bool) -> np.ndarray:
+    """Infer one tile, padding it for models with a fixed input size and odd sides for
+    models that start with a pixel-unshuffle."""
+    th, tw = tile.shape[:2]
+    fixed = _fixed_input_size(session)
+    if fixed is not None and fixed != (th, tw):
+        padded = np.pad(tile, ((0, fixed[0] - th), (0, fixed[1] - tw), (0, 0)), mode="edge")
+        return _onnx_infer_tile(padded, session, input_name, output_name)[:th * scale, :tw * scale]
+    if even_input and (th % 2 or tw % 2):
+        # Pixel-unshuffle requires both axes to be even. Discard the extra
+        # output before blending so the neighbouring tile stays aligned.
+        padded = np.pad(tile, ((0, th % 2), (0, tw % 2), (0, 0)), mode="reflect")
+        result = _onnx_infer_tile(padded, session, input_name, output_name)
+        return result[:th * scale, :tw * scale]
+    return _onnx_infer_tile(tile, session, input_name, output_name)
+
+
 def _run_onnx_tiled(img_rgb: np.ndarray, tile_size: int, overlap: int,
-                     session, input_name: str, output_name: str, scale: int) -> np.ndarray:
+                     session, input_name: str, output_name: str, scale: int,
+                     *, even_input: bool = False) -> np.ndarray:
     """Run tile-based ONNX upscaling with the given tile size. Returns float32 RGB output."""
     h, w = img_rgb.shape[:2]
 
+    def infer(tile):
+        return _onnx_infer_even(tile, session, input_name, output_name, scale, even_input)
+
     # Small image: skip tiling, process directly
     if w <= tile_size and h <= tile_size:
-        return _onnx_infer_tile(img_rgb, session, input_name, output_name)
+        return infer(img_rgb)
 
     # Tile-based processing for large images
     step = tile_size - overlap
@@ -3438,8 +3690,8 @@ def _run_onnx_tiled(img_rgb: np.ndarray, tile_size: int, overlap: int,
                 wx[-ramp_x:] = ramp[::-1]
         return wy[:, None] * wx[None, :]  # (th, tw)
 
-    for y in range(0, h, step):
-        for x in range(0, w, step):
+    for y in _tile_starts(h, tile_size, step):
+        for x in _tile_starts(w, tile_size, step):
             # Clamp tile to image boundaries
             y_end = min(y + tile_size, h)
             x_end = min(x + tile_size, w)
@@ -3449,7 +3701,7 @@ def _run_onnx_tiled(img_rgb: np.ndarray, tile_size: int, overlap: int,
             tile = img_rgb[y_start:y_end, x_start:x_end]
 
             # Inference using captured session (no lock needed — snapshot is consistent)
-            out_tile = _onnx_infer_tile(tile, session, input_name, output_name)
+            out_tile = infer(tile)
 
             # Compute output coordinates
             oy_start = y_start * scale
@@ -3503,13 +3755,19 @@ def upscale_with_onnx(img: np.ndarray) -> np.ndarray:
         input_name = session.get_inputs()[0].name
         output_name = session.get_outputs()[0].name
         scale = state.onnx_model_scale or 4
+        even_input = state.onnx_even_input
+
+    fixed = _fixed_input_size(session)
+    if fixed is not None:
+        tile_size = min(tile_size, *fixed)
+    requested_tile_size = tile_size
 
     for attempt in range(max_retries + 1):
         try:
             result = _run_onnx_tiled(img_rgb, tile_size, overlap, session,
-                                     input_name, output_name, scale)
+                                     input_name, output_name, scale, even_input=even_input)
             # Success — persist working tile size for future requests
-            if tile_size != ONNX_TILE_SIZE:
+            if tile_size != requested_tile_size:
                 with _model_lock:
                     logger.info(f"Updating global ONNX_TILE_SIZE from {ONNX_TILE_SIZE} to {tile_size} after OOM recovery")
                     ONNX_TILE_SIZE = tile_size
@@ -3678,18 +3936,7 @@ def load_rife_model(model_name: str = "rife-v4.9") -> bool:
         return False
 
     try:
-        # Build provider list — prefer GPU, fall back to CPU
-        available_providers = ort.get_available_providers()
-        providers = []
-        if 'CUDAExecutionProvider' in available_providers and state.use_gpu:
-            providers.append('CUDAExecutionProvider')
-        if 'OpenVINOExecutionProvider' in available_providers and state.use_gpu:
-            providers.append('OpenVINOExecutionProvider')
-        if not providers and _rocm_usable_for(model_path):   # issue #98
-            providers.append('ROCMExecutionProvider')
-        providers.append('CPUExecutionProvider')
-
-        session = ort.InferenceSession(str(model_path), providers=providers)
+        session = _auxiliary_session(model_path)
         active_providers = session.get_providers()
 
         with _model_lock:
@@ -3845,15 +4092,7 @@ def load_face_restore_model(model_name: str) -> dict:
             f"Run POST /download-model?model_name={model_name} first."
         )
 
-    available_providers = ort.get_available_providers()
-    providers = []
-    if 'CUDAExecutionProvider' in available_providers and state.use_gpu:
-        providers.append('CUDAExecutionProvider')
-    elif _rocm_usable_for(model_path):   # issue #98
-        providers.append('ROCMExecutionProvider')
-    providers.append('CPUExecutionProvider')
-
-    sess = ort.InferenceSession(str(model_path), providers=providers)
+    sess = _auxiliary_session(model_path)
     with _model_lock:
         state.face_restore_session = sess
         state.face_restore_model_name = model_name
@@ -4004,7 +4243,7 @@ def upscale_image_array(img: np.ndarray) -> np.ndarray:
         has_ncnn = state.ncnn_upscaler is not None
 
     if model_type == "opencv" and cv_model is not None:
-        return cv_model.upsample(img)
+        return _opencv_upsample(cv_model, img)
     elif model_type == "onnx" and has_onnx:
         return upscale_with_onnx(img)
     elif model_type == "ncnn" and has_ncnn:
@@ -4026,7 +4265,7 @@ async def upscale_frame_realtime(frame: np.ndarray, session, local_state) -> np.
         if cv_model is None:
             raise ModelNotReadyError("No OpenCV model loaded")
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(_cpu_executor, cv_model.upsample, frame)
+        return await loop.run_in_executor(_cpu_executor, _opencv_upsample, cv_model, frame)
 
     # ncnn: delegate to existing function
     if model_type == "ncnn":
@@ -4046,9 +4285,12 @@ async def upscale_frame_realtime(frame: np.ndarray, session, local_state) -> np.
     img_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
 
     max_pixels = 512 * 512  # Threshold for full-frame inference
+    fixed = _fixed_input_size(session)
+    fits_in_one_run = h * w <= max_pixels if fixed is None else h <= fixed[0] and w <= fixed[1]
 
     def infer(tile):
-        return _onnx_infer_tile(tile, session, input_name, output_name)
+        return _onnx_infer_even(tile, session, input_name, output_name, scale,
+                                local_state.get("even_input", False))
 
     def _infer_full():
         """Full-frame inference without tiling."""
@@ -4057,7 +4299,7 @@ async def upscale_frame_realtime(frame: np.ndarray, session, local_state) -> np.
 
     def _infer_tiled():
         """Minimal-overlap tiling without blend weighting for speed."""
-        tile_size = min(ONNX_TILE_SIZE, 512)
+        tile_size = min(ONNX_TILE_SIZE, 512, *(fixed or ()))
         overlap = 8  # Minimal overlap for speed
         step = max(tile_size - overlap, 1)
         out_h, out_w = h * scale, w * scale
@@ -4083,7 +4325,7 @@ async def upscale_frame_realtime(frame: np.ndarray, session, local_state) -> np.
         return cv2.cvtColor(output, cv2.COLOR_RGB2BGR)
 
     loop = asyncio.get_running_loop()
-    if h * w <= max_pixels:
+    if fits_in_one_run:
         return await loop.run_in_executor(_cpu_executor, _infer_full)
     else:
         return await loop.run_in_executor(_cpu_executor, _infer_tiled)
@@ -4233,20 +4475,18 @@ _NON_CPU_PROVIDERS = frozenset({
     "CUDAExecutionProvider", "TensorrtExecutionProvider",
     "OpenVINOExecutionProvider", "ROCMExecutionProvider",
     "MIGraphXExecutionProvider", "CoreMLExecutionProvider",
-    "DmlExecutionProvider",
+    "DmlExecutionProvider", "VulkanComputeProvider",
 })
 
 
 def gpu_is_active() -> bool:
-    """True when a non-CPU execution provider is active. Before any model is
-    loaded (provider list still empty) fall back to the requested USE_GPU
-    intent so a freshly started GPU box doesn't read 'no GPU'."""
+    """Report the active backend only after a provider has been selected."""
     if state.providers:
         # OpenVINO stays in the provider list when it runs on its CPU device (issue #90),
         # which is not a GPU.
         return any(p in _NON_CPU_PROVIDERS and not (p == "OpenVINOExecutionProvider" and state.openvino_on_cpu)
                    for p in state.providers)
-    return state.use_gpu
+    return False
 
 
 @app.get("/health")
@@ -4293,7 +4533,12 @@ async def status():
         "version": VERSION,
         "current_model": state.current_model,
         "model_type": state.current_model_type,
-        "available_providers": state.providers,
+        "available_providers": state.providers,  # legacy active-provider field
+        "active_providers": state.providers,
+        "installed_onnx_providers": list(ort.get_available_providers()) if ONNX_AVAILABLE else [],
+        "gpu_device_id": state.gpu_device_id,
+        "gpu_requested": state.use_gpu,
+        "platform": platform.system(),
         "using_gpu": gpu_is_active(),
         "gpu_unavailable_reason": state.gpu_unavailable_reason,
         "loaded_models": [state.current_model] if state.current_model else [],
@@ -4340,6 +4585,42 @@ async def hardware_info():
     }
 
 
+def _pci_device_id(render_node: str) -> str:
+    try:
+        return (Path("/sys/class/drm") / render_node / "device" / "device").read_text().strip().lower()
+    except OSError:
+        return ""
+
+
+# PCI device id prefixes of Intel's integrated graphics before Xe: Gen8 (Broadwell, Cherry
+# Trail), Gen9 (Skylake to Comet Lake, Apollo and Gemini Lake), Gen11 (Ice, Elkhart, Jasper Lake).
+_INTEL_PRE_XE = ("0x16", "0x22", "0x0a8", "0x19", "0x1a8", "0x31", "0x3e", "0x59", "0x5a",
+                 "0x87c", "0x9b", "0x45", "0x4e", "0x8a")
+
+
+def _intel_is_pre_xe() -> bool:
+    ids = [g.get("device_id") or "" for g in state.gpu_list if g.get("type") == "intel"]
+    return bool(ids) and all(i.startswith(_INTEL_PRE_XE) for i in ids)
+
+
+def _expected_gpu_providers() -> list:
+    """GPU providers this image and hardware should be able to use, judged without a model.
+
+    The recommendation picks the first model, so waiting for an active provider would name
+    a CPU model on every fresh GPU server - and an OpenCV model never activates one."""
+    if not state.use_gpu or state.gpu_failed or not state.gpu_list:
+        return []
+    if NCNN_AVAILABLE and _vulkan_device_usable(state.gpu_device_id):
+        return ["VulkanComputeProvider"]
+    installed = ort.get_available_providers() if ONNX_AVAILABLE else []
+    vendors = {str(g.get("type", "")).split("-")[0] for g in state.gpu_list}
+    for vendor, provider in (("nvidia", "CUDAExecutionProvider"), ("amd", "ROCMExecutionProvider"),
+                             ("intel", "OpenVINOExecutionProvider"), ("apple", "CoreMLExecutionProvider")):
+        if vendor in vendors and provider in installed and _provider_requested(provider):
+            return [provider]
+    return []
+
+
 def recommend_model():
     """Hardware-aware model recommendation.
 
@@ -4349,11 +4630,13 @@ def recommend_model():
     detected state (providers / gpu_list / vram / cpu_cores), so it is unit-testable.
     """
     providers = state.providers or []
+    active_providers, gpu_active = providers, gpu_is_active()
+    if not gpu_active and state.current_model_type == "opencv":
+        providers = _expected_gpu_providers() or providers
+    gpu_usable = gpu_active or providers is not active_providers and bool(providers)
     has_cuda = any(("CUDA" in p) or ("Tensorrt" in p) for p in providers)
     has_rocm = any(("ROCM" in p) or ("MIGraphX" in p) for p in providers)
     has_ov = any("OpenVINO" in p for p in providers)
-    gpu_present = bool(state.gpu_list)
-    gpu_active = gpu_present and (has_cuda or has_rocm or has_ov)
 
     vram = 0
     try:
@@ -4362,18 +4645,38 @@ def recommend_model():
         vram = 0
     cores = state.cpu_cores or 0
 
-    if gpu_active and (has_cuda or has_rocm) and vram >= 6000:
+    if "Unified" in str(state.gpu_memory):
+        vram = 0  # Unified system memory is not dedicated VRAM.
+
+    # The plugin's automatic mode caps the weight of the ONNX models it picks by this tier
+    # (Services/HardwareBudget.cs), so the tier has to describe the hardware ONNX runs on.
+    cpu_tier = "strong-cpu" if cores >= 8 else "weak-cpu"
+
+    if gpu_usable and "VulkanComputeProvider" in providers:
+        # Only ncnn models use Vulkan. ONNX models stay on this server's CPU.
+        model_id, scale, tier = "ncnn-animevideo-x2", 2, cpu_tier
+        reason = "This server uses Vulkan. Use an ncnn model to keep this backend."
+        alts = ["ncnn-realesrgan-x4", "ncnn-realesrgan-anime-x4"]
+    elif gpu_usable and ("DmlExecutionProvider" in providers or "CoreMLExecutionProvider" in providers):
+        model_id, scale, tier = "realesrgan-x4-256", 4, "igpu"
+        backend = "CoreML" if "CoreMLExecutionProvider" in providers else "DirectML"
+        reason = f"{backend} is available. Start with a tiled ONNX model to limit memory use."
+        alts = ["anime-compact-x4", "fsrcnn-x2"]
+    elif gpu_usable and (has_cuda or has_rocm) and vram >= 6000:
         model_id, scale, tier = "realesrgan-x4", 4, "strong-gpu"
         reason = "Dedicated GPU with %d MB VRAM — best quality (Real-ESRGAN x4)." % vram
         alts = ["realesrgan-x4-256", "fsrcnn-x2"]
-    elif gpu_active and (has_cuda or has_rocm):
+    elif gpu_usable and (has_cuda or has_rocm):
         model_id, scale, tier = "realesrgan-x4-256", 4, "mid-gpu"
         reason = "GPU with limited VRAM (%d MB) — 256px-tiled Real-ESRGAN keeps memory in check." % vram
         alts = ["realesrgan-x4", "fsrcnn-x2"]
-    elif gpu_active and has_ov:
-        model_id, scale, tier = "realesrgan-x4-256", 4, "igpu"
-        reason = "Intel iGPU via OpenVINO — tiled Real-ESRGAN; switch to fsrcnn-x2 if it's too slow."
-        alts = ["fsrcnn-x2", "fsrcnn-x3"]
+    elif gpu_usable and has_ov:
+        # Before Xe these GPUs are about as fast as the CPU next to them: one 640x360 frame
+        # takes 1.7 s with this model on an HD 530. Keep the automatic mode on light models.
+        model_id, scale = "nomosuni-compact-x2", 2
+        tier = "weak-cpu" if _intel_is_pre_xe() else "igpu"
+        reason = "Intel GPU via OpenVINO — a compact 2x model. It runs on the GPU; the FSRCNN models always use the CPU."
+        alts = ["spanx2-ch48", "realesrgan-x4-256"]
     elif cores >= 8:
         model_id, scale, tier = "fsrcnn-x2", 2, "strong-cpu"
         reason = "CPU only (%d cores) — a lightweight model at 2x; heavy ONNX models will saturate the host." % cores
@@ -4398,10 +4701,11 @@ def recommend_model():
         "hardware": {
             "gpu": state.gpu_name,
             "gpu_active": gpu_active,
+            "gpu_usable": gpu_usable,
             "vram_mb": vram,
             "cpu": state.cpu_name,
             "cpu_cores": cores,
-            "providers": providers,
+            "providers": active_providers,
         },
     }
 
@@ -4453,6 +4757,15 @@ def _amd_gpus_from_sysfs(drm_path: Path, start_index: int = 0) -> list:
 async def list_gpus():
     """Enumerate available GPUs for multi-GPU selection."""
     gpus = []
+    if platform.system() == "Darwin":
+        gpus = [dict(gpu, memory_total_mb=0, memory_free_mb=0)
+                for gpu in state.gpu_list if gpu.get("type") == "apple"]
+        return {"gpus": gpus, "total": len(gpus), "current_device_id": 0}
+    if platform.system() == "Windows" and "DmlExecutionProvider" in state.providers:
+        # A CUDA or WMI index need not match DXGI. Only publish the verified adapter.
+        gpu = {"index": state.gpu_device_id, "name": state.gpu_name, "memory_total_mb": 0,
+               "memory_free_mb": 0, "driver": "DirectML", "type": "directml"}
+        return {"gpus": [gpu], "total": 1, "current_device_id": state.gpu_device_id}
 
     # Try NVIDIA GPUs via nvidia-smi
     try:
@@ -4527,6 +4840,23 @@ async def gpu_verify():
         "gpu_unavailable_reason": state.gpu_unavailable_reason,
     }
 
+    diagnostics["platform"] = platform.system()
+    diagnostics["backend"] = _detect_backend()
+    if platform.system() in ("Windows", "Darwin"):
+        # Native providers use DXGI or CoreML. Linux device node and Docker
+        # passthrough advice would incorrectly report a broken installation.
+        diagnostics["troubleshooting_tips"] = ([state.gpu_unavailable_reason] if state.gpu_unavailable_reason else [])
+        diagnostics["render_nodes"] = []
+        if state.onnx_session is not None:
+            try:
+                smoke = await asyncio.wait_for(asyncio.to_thread(_model_smoke_sync), timeout=8)
+                diagnostics["inference_test"] = {"status": "ok", "time_ms": smoke["ms"], "input_shape": smoke["shape"]}
+            except Exception as exc:
+                diagnostics["inference_test"] = {"status": "failed", "error": str(exc) or "Timed out"}
+        else:
+            diagnostics["inference_test"] = {"status": "no_model_loaded"}
+        return diagnostics
+
     # clinfo for OpenCL/Intel
     try:
         result = subprocess.run(["clinfo", "--list"], capture_output=True, text=True, timeout=10)
@@ -4576,15 +4906,16 @@ async def gpu_verify():
     diagnostics["skip_tensorrt"] = _skip_tensorrt()
 
     # ONNX inference test — build test tensor from actual model input shape
-    if ONNX_AVAILABLE and state.onnx_session is not None:
+    session = state.onnx_session
+    if ONNX_AVAILABLE and session is not None:
         try:
-            model_input = state.onnx_session.get_inputs()[0]
+            model_input = session.get_inputs()[0]
             input_name = model_input.name
             input_shape = model_input.shape
             test_shape = [d if isinstance(d, int) and d > 0 else 16 for d in input_shape]
-            test_input = np.random.rand(*test_shape).astype(np.float32)
+            test_input = np.zeros(test_shape, dtype=np.float16 if _session_input_is_fp16(session) else np.float32)
             start = time.time()
-            state.onnx_session.run(None, {input_name: test_input})
+            session.run(None, {input_name: test_input})
             elapsed = time.time() - start
             diagnostics["inference_test"] = {"status": "ok", "time_ms": round(elapsed * 1000, 2), "input_shape": str(input_shape)}
         except Exception as e:
@@ -4599,11 +4930,13 @@ async def gpu_verify():
         tips.append(access_hint)
     if not state.use_gpu:
         tips.append("GPU disabled. Set USE_GPU=true environment variable to enable.")
-    if diagnostics.get("clinfo", "").startswith("error") or "not available" in diagnostics.get("clinfo", ""):
+    if state.gpu_unavailable_reason:
+        tips.append(state.gpu_unavailable_reason)
+    if diagnostics["backend"] in ("intel", "intel-wsl2") and (diagnostics.get("clinfo", "").startswith("error") or "not available" in diagnostics.get("clinfo", "")):
         tips.append("OpenCL not working. For Intel GPUs: ensure intel-compute-runtime is installed and /dev/dri is mapped.")
-    if "nvidia_smi" in diagnostics and "not available" in diagnostics["nvidia_smi"]:
+    if diagnostics["backend"] == "nvidia" and "not available" in diagnostics.get("nvidia_smi", ""):
         tips.append("NVIDIA GPU not detected. Ensure Docker has --gpus all or --runtime=nvidia.")
-    if diagnostics.get("skip_tensorrt"):
+    if diagnostics["backend"] == "nvidia" and diagnostics.get("skip_tensorrt"):
         tips.append("TensorRT is skipped. Set SKIP_TENSORRT=false only when the image includes the compatible TensorRT runtime libraries.")
     diagnostics["troubleshooting_tips"] = tips
 
@@ -4620,10 +4953,12 @@ def _detect_backend() -> str:
     """Best-effort backend label. There is no single stored backend value, so
     derive it from the live ONNX provider list, falling back to device hints
     when no model is loaded yet. Returns one clean key:
-    nvidia | amd | intel | intel-wsl2 | apple | directml | cpu."""
+    nvidia | amd | vulkan | intel | intel-wsl2 | apple | directml | cpu."""
     providers = state.providers or []
     if any("Tensorrt" in p or "CUDA" in p for p in providers):
         return "nvidia"
+    if "VulkanComputeProvider" in providers:
+        return "vulkan"
     if any("ROCM" in p or "MIGraphX" in p for p in providers):
         return "amd"
     if any("OpenVINO" in p for p in providers):
@@ -4632,6 +4967,16 @@ def _detect_backend() -> str:
         return "apple"
     if any("Dml" in p for p in providers):
         return "directml"
+    if not state.use_gpu:
+        return "cpu"
+    if state.current_model_type == "ncnn":
+        return "vulkan"
+    # Without a model, report native intent separately from the active provider.
+    available = ort.get_available_providers() if ONNX_AVAILABLE else []
+    for system, ep, backend in (("Windows", "DmlExecutionProvider", "directml"),
+                                ("Darwin", "CoreMLExecutionProvider", "apple")):
+        if platform.system() == system and (ep in available or ep in _requested_providers()) and _provider_requested(ep):
+            return backend
     # No GPU provider active yet → derive from device hints / requested intent.
     if Path("/dev/dxg").exists():
         return "intel-wsl2"
@@ -4650,14 +4995,15 @@ def _model_smoke_sync() -> dict:
     real run() built from their declared input shape (same probe as /gpu-verify);
     non-ONNX (ncnn/opencv) models report 'loaded' (no cheap isolated inference
     path). Runs in a worker thread under a timeout in the route."""
-    if ONNX_AVAILABLE and state.onnx_session is not None:
-        model_input = state.onnx_session.get_inputs()[0]
+    session = state.onnx_session
+    if ONNX_AVAILABLE and session is not None:
+        model_input = session.get_inputs()[0]
         input_name = model_input.name
         input_shape = model_input.shape
         test_shape = [d if isinstance(d, int) and d > 0 else 16 for d in input_shape]
-        test_input = np.random.rand(*test_shape).astype(np.float32)
+        test_input = np.zeros(test_shape, dtype=np.float16 if _session_input_is_fp16(session) else np.float32)
         t = time.time()
-        state.onnx_session.run(None, {input_name: test_input})
+        session.run(None, {input_name: test_input})
         return {"ok": True, "ms": round((time.time() - t) * 1000, 2),
                 "shape": str(input_shape), "kind": "onnx"}
     return {"ok": True, "ms": None, "shape": None,
@@ -4692,12 +5038,17 @@ async def doctor():
         pt_detail += f", /dev/kfd={has_kfd}"
     avail = set(ort.get_available_providers()) if ONNX_AVAILABLE else set()
     gpu_eps = avail & set(_NON_CPU_PROVIDERS)
+    native = platform.system() in ("Windows", "Darwin")
+    if native:
+        passthrough_ok = gpu_active
+        pt_detail = f"Native {platform.system()} runtime. Container device mapping does not apply."
 
     # Per-backend device-passthrough fix line (reused by checks 2 & 3).
     device_fix = {
         "nvidia": "Grant the GPU: compose `deploy.resources.reservations.devices: "
                   "[{driver: nvidia, count: all, capabilities: [gpu]}]` "
                   "(older Docker: `runtime: nvidia`; CLI: `docker run --gpus all`).",
+        "vulkan": "Expose /dev/dri and its render group. Check vulkaninfo and use an ncnn model.",
         "amd": "Pass ROCm devices: `--device=/dev/kfd --device=/dev/dri` + the HOST's "
                "numeric video/render GIDs (`group_add: [\"<gid>\"]`, `stat -c '%g' /dev/dri/renderD128`).",
         "intel": "Pass the render node: `--device=/dev/dri` + the HOST's numeric render GID "
@@ -4708,7 +5059,7 @@ async def doctor():
                       "`environment: [LD_LIBRARY_PATH=/usr/lib/wsl/lib]`.",
         "apple": "Apple Silicon runs natively (install-native-macos.sh); "
                  "Docker cannot pass the Apple GPU.",
-        "directml": "DirectML needs a Windows host with a DX12-capable GPU.",
+        "directml": "Use onnxruntime-directml on Windows with a DX12 driver and a valid DXGI adapter index.",
     }
 
     # 1) backend — info only.
@@ -4724,6 +5075,17 @@ async def doctor():
     if gpu_active:
         checks.append({"check": "gpu_provider_active", "status": "ok",
                        "detail": f"active providers: {providers}", "fix": None})
+    elif not state.use_gpu:
+        checks.append({"check": "gpu_provider_active", "status": "ok",
+                       "detail": "CPU explicitly selected.", "fix": None})
+    elif not providers:
+        checks.append({"check": "gpu_provider_active", "status": "warn",
+                       "detail": "No active provider reported yet.",
+                       "fix": "Load a compatible upscaler and rerun diagnostics."})
+    elif native or backend == "vulkan" or (state.current_model_type == "opencv" and state.current_model):
+        checks.append({"check": "gpu_provider_active", "status": "warn",
+                       "detail": f"Current model uses CPU ({platform.system()}).",
+                       "fix": state.gpu_unavailable_reason or device_fix.get(backend) or "Load an ONNX model with a compatible accelerator."})
     elif gpu_eps and passthrough_ok:
         # WS2: the onnxruntime build HAS GPU EPs and a GPU device is passed, but none
         # is active -> the GPU runtime failed to initialise (the image is correct).
@@ -4751,7 +5113,9 @@ async def doctor():
                               f"(see device_passthrough)."})
 
     # 3) device_passthrough — the GPU device reaches the container.
-    if backend == "cpu":
+    if native:
+        checks.append({"check": "device_passthrough", "status": "ok", "detail": pt_detail, "fix": None})
+    elif backend == "cpu":
         checks.append({"check": "device_passthrough", "status": "ok",
                        "detail": "CPU image — no GPU device required. " + pt_detail,
                        "fix": None})
@@ -4783,7 +5147,14 @@ async def doctor():
     # 4) onnx_provider_pkg — the right onnxruntime build (no vendor shadowing).
     avail = set(ort.get_available_providers()) if ONNX_AVAILABLE else set()
     gpu_eps = avail & set(_NON_CPU_PROVIDERS)
-    if not ONNX_AVAILABLE:
+    if backend == "vulkan":
+        checks.append({"check": "onnx_provider_pkg", "status": "ok",
+                       "detail": "ncnn uses Vulkan independently of ONNX Runtime.", "fix": None})
+    elif native and backend in ("apple", "directml"):
+        ep = "DmlExecutionProvider" if backend == "directml" else "CoreMLExecutionProvider"
+        checks.append({"check": "onnx_provider_pkg", "status": "ok" if ep in avail else "fail",
+                       "detail": f"{ep} installed: {ep in avail}", "fix": None if ep in avail else device_fix[backend]})
+    elif not ONNX_AVAILABLE:
         checks.append({"check": "onnx_provider_pkg", "status": "warn",
                        "detail": "onnxruntime not importable in this image",
                        "fix": "Use an image that ships onnxruntime (docker7 variants do)."})
@@ -4971,6 +5342,12 @@ async def list_models():
     return result
 
 
+def _model_size_mb(model_name: str) -> float:
+    paths = (ncnn_model_files(model_name) if AVAILABLE_MODELS[model_name].get("type") == "ncnn"
+             else (get_model_path(model_name),))
+    return sum(p.stat().st_size for p in paths if p.exists()) / 1024 / 1024
+
+
 @app.post("/models/download")
 async def download_model_endpoint(model_name: str = Form(...), request: Request = None):
     """Download a model."""
@@ -4983,7 +5360,7 @@ async def download_model_endpoint(model_name: str = Form(...), request: Request 
     if not model_info.get("available", True):
         raise HTTPException(status_code=400, detail=f"Model {model_name} is not yet available. Real-ESRGAN ONNX support coming soon!")
     
-    if model_info.get("type") == "ncnn":
+    if model_info.get("type") == "ncnn" and not model_info.get("ncnn_files"):
         problem = ncnn_missing_files_message(model_name)
         if problem:
             raise HTTPException(status_code=409, detail=problem)
@@ -4991,9 +5368,8 @@ async def download_model_endpoint(model_name: str = Form(...), request: Request 
     if not success:
         raise HTTPException(status_code=500, detail="Failed to download model")
     
-    model_path = get_model_path(model_name)
-    size_mb = model_path.stat().st_size / 1024 / 1024 if model_path.exists() else 0
-    
+    size_mb = _model_size_mb(model_name)
+
     _invalidate_models_cache()
     return {"status": "success", "model": model_name, "size_mb": round(size_mb, 2)}
 
@@ -5016,8 +5392,7 @@ async def _run_download_job(job_id: str, model_name: str):
 
     try:
         ok = await download_model(model_name, progress_cb=_record_progress)
-        model_path = get_model_path(model_name)
-        size_mb = model_path.stat().st_size / 1024 / 1024 if model_path.exists() else 0
+        size_mb = _model_size_mb(model_name)
         with _download_jobs_guard:
             job = _download_jobs.get(job_id)
             if job is not None:
@@ -5106,14 +5481,16 @@ async def load_model_endpoint(
 
     model_path = get_model_path(model_name)
 
-    # Auto-download model if not present. An ncnn model is a .param/.bin pair that nothing
-    # downloads, so name the missing file instead of failing with a generic 500 below.
-    model_type = model_info.get("type", "pb")
-    if model_type == "ncnn":
+    # Auto-download the model if it is not present. An ncnn model without a verified source
+    # has to be supplied by hand, so name the missing files.
+    if model_info.get("type") == "ncnn":
         problem = ncnn_missing_files_message(model_name)
-        if problem:
+        if problem and not model_info.get("ncnn_files"):
             raise HTTPException(status_code=409, detail=problem)
-    elif not model_path.exists():
+        missing = bool(problem)
+    else:
+        missing = not model_path.exists()
+    if missing:
         logger.info(f"Model {model_name} not downloaded — auto-downloading...")
         dl_success = await download_model(model_name)
         if not dl_success:
@@ -5629,6 +6006,7 @@ async def upscale_stream(request: Request):
             "scale": (state.onnx_model_scale if state.current_model_type == "onnx"
                       else state.ncnn_model_scale if state.current_model_type == "ncnn"
                       else state.cv_model_scale),
+            "even_input": state.onnx_even_input,
         }
         onnx_session = state.onnx_session
 
@@ -5981,37 +6359,18 @@ def _check_circuit_breaker(request: Request):
 @app.get("/health/detailed")
 async def health_detailed():
     """Detailed health status including circuit breaker, GPU, and model state."""
-    gpu_healthy = None  # None = not applicable (GPU disabled)
-    gpu_error = None
-
-    # Quick GPU check — covers ONNX, ncnn, and OpenVINO backends
-    if not state.use_gpu:
-        gpu_healthy = None
-        gpu_error = "GPU disabled (CPU mode)"
-    elif state.use_gpu:
-        if state.current_model_type == "ncnn":
-            gpu_healthy = state.ncnn_upscaler is not None
-            if not gpu_healthy:
-                gpu_error = "ncnn-Vulkan upscaler not loaded"
-        elif state.onnx_session:
-            try:
-                providers = state.onnx_session.get_providers()
-                gpu_healthy = any(
-                    "CUDA" in p or "Tensorrt" in p or "CoreML" in p
-                    or "DirectML" in p or "OpenVINO" in p
-                    for p in providers
-                )
-                if not gpu_healthy:
-                    gpu_error = f"Only CPU providers active: {providers}"
-            except Exception as e:
-                gpu_healthy = False
-                gpu_error = str(e)
-        elif state.cv_model is not None:
-            # OpenCV DNN — GPU status is best-effort (no provider list)
-            gpu_healthy = True
-        else:
-            gpu_healthy = False
+    # Use the same selected backend as /health and /status. A loaded model
+    # (including OpenVINO, ncnn or OpenCV) can still be running on the CPU.
+    with _model_lock:
+        gpu_healthy = gpu_is_active() if state.use_gpu else None
+        if not state.use_gpu:
+            gpu_error = "GPU disabled (CPU mode)"
+        elif state.current_model is None:
             gpu_error = "No model loaded"
+        elif not gpu_healthy:
+            gpu_error = state.gpu_unavailable_reason or "Model is running on the CPU"
+        else:
+            gpu_error = None
 
     return {
         "status": "healthy" if not state.circuit_open else "degraded",
@@ -6417,22 +6776,8 @@ async def load_detector_endpoint(request: Request, model_name: str = Form(...), 
     if not 64 <= input_size <= 1920:
         raise HTTPException(status_code=400, detail="input_size must be between 64 and 1920")
 
-    # Same provider selection the face-restore loader uses. There is no shared helper
-    # for this in the service, and inventing a call to one that does not exist is how
-    # this endpoint shipped dead in the first place.
-    available = ort.get_available_providers()
-    providers = []
     loop = asyncio.get_running_loop()
-    if 'CUDAExecutionProvider' in available and state.use_gpu:
-        providers.append('CUDAExecutionProvider')
-    elif await loop.run_in_executor(None, _rocm_usable_for, path):   # issue #98 (AMD detectors)
-        providers.append('ROCMExecutionProvider')
-    providers.append('CPUExecutionProvider')
-
-    def _load():
-        return ort.InferenceSession(str(path), providers=providers)
-
-    sess = await loop.run_in_executor(_cpu_executor, _load)
+    sess = await loop.run_in_executor(_cpu_executor, _auxiliary_session, path)
 
     # Ask the model how it wants to be driven instead of assuming one shape. A
     # mismatch here is not an exception - it is boxes painted over the wrong part of
@@ -6992,12 +7337,7 @@ async def upload_face_enhance_model(request: Request, file: UploadFile = File(..
     # Load into session
     with _face_enhance_lock:
         try:
-            providers = ["CPUExecutionProvider"]
-            if ONNX_AVAILABLE:
-                avail = ort.get_available_providers()
-                if "CUDAExecutionProvider" in avail and state.use_gpu:
-                    providers.insert(0, "CUDAExecutionProvider")
-            _face_enhance_session = ort.InferenceSession(str(model_path), providers=providers)
+            _face_enhance_session = _auxiliary_session(model_path)
             logger.info(f"Face enhance model loaded: {model_path}")
         except Exception as e:
             _face_enhance_session = None
@@ -7066,6 +7406,45 @@ def _classify_onnx_model(session) -> dict:
     }
 
 
+def _probe_upscaler(session, scale: int) -> bool:
+    """Exercise the RGB tile path before registration. Return whether odd edges need padding."""
+    inputs, outputs = session.get_inputs(), session.get_outputs()
+    if len(inputs) != 1 or len(outputs) != 1:
+        raise ValueError("An upscaler must take one image and produce one image.")
+    inp, out = inputs[0], outputs[0]
+    for node in (inp, out):
+        shape = node.shape
+        if (len(shape) != 4 or node.type not in ("tensor(float)", "tensor(float16)")
+                or any(isinstance(d, int) and d != required for d, required in zip(shape, (1, 3)))):
+            raise ValueError("Expected a float RGB upscaler with NCHW layout and batch size 1.")
+        if any(isinstance(d, int) for d in shape[2:]):
+            raise ValueError("The upscaler must support variable tile widths and heights.")
+
+    def check(h, w):
+        image = np.linspace(0, 1, h * w * 3, dtype=np.float32).reshape(h, w, 3)
+        try:
+            result = _onnx_infer_tile(image, session, inp.name, out.name)
+        except Exception as exc:
+            raise ValueError(f"Upscaler inference failed on a {w}x{h} RGB tile.") from exc
+        if result.shape != (h * scale, w * scale, 3) or not np.isfinite(result).all():
+            raise ValueError(f"Expected finite RGB upscaler output at {scale}x scale.")
+
+    check(24, 32)
+    try:
+        check(25, 33)
+    except ValueError:
+        # Some 2x networks start with pixel-unshuffle. Verify a second even
+        # size before enabling the one-pixel pad/crop path for this model.
+        check(26, 34)
+        return True
+    return False
+
+
+async def _import_onnx(data: bytes, model_name: str, scale: int, description: str) -> dict:
+    return await asyncio.get_running_loop().run_in_executor(
+        _model_io_executor, _ingest_onnx_bytes, data, model_name, scale, description)
+
+
 def _ingest_onnx_bytes(data: bytes, model_name: str, scale: int, description: str) -> dict:
     """Validate, persist and register ONNX model bytes.
 
@@ -7089,6 +7468,7 @@ def _ingest_onnx_bytes(data: bytes, model_name: str, scale: int, description: st
     try:
         test_session = ort.InferenceSession(tmp_path, providers=["CPUExecutionProvider"])
         kind = _classify_onnx_model(test_session)
+        even_input = _probe_upscaler(test_session, scale) if kind["category"] == "super-resolution" else False
         input_channels = kind["input_channels"]
         output_channels = kind["output_channels"]
 
@@ -7130,6 +7510,7 @@ def _ingest_onnx_bytes(data: bytes, model_name: str, scale: int, description: st
                 "description": description or f"Custom uploaded model ({scale}x)",
                 "input_channels": input_channels,
                 "output_channels": output_channels,
+                "even_input": even_input,
                 # v1.8.3.25 - without these a detector comes back as a
                 # super-resolution model after a restart and the model list offers it
                 # for upscaling.
@@ -7152,6 +7533,7 @@ def _ingest_onnx_bytes(data: bytes, model_name: str, scale: int, description: st
             "scale": scale if kind["category"] == "super-resolution" else 0,
             "category": kind["category"],
             "input_channels": input_channels,
+            "even_input": even_input,
             "available": True,
             "custom": True,
             "detector": kind["detector"],
@@ -7257,7 +7639,7 @@ async def import_model_from_catalog(request: Request, body: dict = Body(...)):
 
     model_name = _to_import_model_name(entry.get("id") or "")
     desc = f"{entry.get('name')} (OpenModelDB import, license: {entry.get('license') or 'unclear'})"
-    result = _ingest_onnx_bytes(data, model_name, _catalog_scale(entry), desc)
+    result = await _import_onnx(data, model_name, _catalog_scale(entry), desc)
     return {**result, "imported_as": model_name,
             "license": entry.get("license"),
             "non_commercial": "NC" in (entry.get("license") or "").upper()}
@@ -7291,7 +7673,7 @@ async def convert_model_from_catalog(request: Request, body: dict = Body(...)):
 
     model_name = _to_import_model_name(entry.get("id") or "")
     desc = f"{entry.get('name')} (OpenModelDB, converted pth->onnx, license: {entry.get('license') or 'unclear'})"
-    result = _ingest_onnx_bytes(onnx_bytes, model_name, scale or _catalog_scale(entry), desc)
+    result = await _import_onnx(onnx_bytes, model_name, scale or _catalog_scale(entry), desc)
     return {**result, "imported_as": model_name, "converted": True,
             "license": entry.get("license"),
             "non_commercial": "NC" in (entry.get("license") or "").upper()}
@@ -7329,7 +7711,7 @@ async def _run_import_job(job_id: str, kind: str, entry: dict):
             onnx_bytes, scale, _in_ch = await loop.run_in_executor(None, _convert_pth_bytes_to_onnx, data, entry['download_url'])
             desc = f"{entry.get('name')} (OpenModelDB, converted pth->onnx, license: {entry.get('license') or 'unclear'})"
             _import_job_set(job_id, status="validating")
-            result = _ingest_onnx_bytes(onnx_bytes, model_name, scale or _catalog_scale(entry), desc)
+            result = await _import_onnx(onnx_bytes, model_name, scale or _catalog_scale(entry), desc)
         else:
             if is_zip:
                 _import_job_set(job_id, status="extracting")
@@ -7340,7 +7722,7 @@ async def _run_import_job(job_id: str, kind: str, entry: dict):
                     raise HTTPException(status_code=502, detail="sha256 mismatch - the upstream file changed since the catalog was generated. Import refused.")
             desc = f"{entry.get('name')} (OpenModelDB import, license: {entry.get('license') or 'unclear'})"
             _import_job_set(job_id, status="validating")
-            result = _ingest_onnx_bytes(data, model_name, _catalog_scale(entry), desc)
+            result = await _import_onnx(data, model_name, _catalog_scale(entry), desc)
         _import_job_set(job_id, status="completed", imported_as=model_name,
                         converted=(kind == "convert"),
                         license=entry.get("license"),
@@ -7424,7 +7806,7 @@ async def convert_uploaded_model(
         raise HTTPException(status_code=413, detail=f"Model too large (max {MAX_MODEL_UPLOAD_BYTES // (1024*1024)} MB)")
     loop = asyncio.get_running_loop()
     onnx_bytes, scale, _in_ch = await loop.run_in_executor(None, _convert_pth_bytes_to_onnx, pth_data, file.filename or '')
-    result = _ingest_onnx_bytes(onnx_bytes, model_name, scale, description or f"Converted upload ({scale}x)")
+    result = await _import_onnx(onnx_bytes, model_name, scale, description or f"Converted upload ({scale}x)")
     return {**result, "converted": True}
 
 
@@ -7439,7 +7821,7 @@ async def upload_custom_model(
     """Upload a custom ONNX super-resolution model.
 
     The model is validated (input/output shape check), saved to MODELS_DIR
-    (default /app/models, overridable via MODELS_DIR env var),
+    (/app/models in containers or per-user data on native hosts, overridable via MODELS_DIR),
     and registered in AVAILABLE_MODELS so it appears in the model list.
 
     Args:
@@ -7457,7 +7839,7 @@ async def upload_custom_model(
     # v1.8.3.8: gates + persistence live in _ingest_onnx_bytes (shared with the
     # catalog importer and the pth converter)
     data = await file.read()
-    return _ingest_onnx_bytes(data, model_name, scale, description)
+    return await _import_onnx(data, model_name, scale, description)
 
 
 @app.delete("/models/upload/{model_name}", tags=["Models"])
@@ -7469,6 +7851,11 @@ async def delete_custom_model(request: Request, model_name: str):
     if not ENABLE_MODEL_UPLOAD:
         raise HTTPException(status_code=403, detail="Model upload disabled")
 
+    return await asyncio.get_running_loop().run_in_executor(
+        _model_io_executor, _delete_custom_model, model_name)
+
+
+def _delete_custom_model(model_name: str):
     # All checks and mutations under lock to prevent TOCTOU races
     with _model_lock:
         if model_name not in AVAILABLE_MODELS:
@@ -7501,6 +7888,11 @@ async def delete_custom_model(request: Request, model_name: str):
         if state.current_model == model_name:
             state.current_model = None
             state.onnx_session = None
+            state.onnx_model_name = None
+            state.onnx_even_input = False
+            state.providers = []
+            state.openvino_on_cpu = False
+            state.gpu_unavailable_reason = None
             logger.info(f"Unloaded active model: {model_name}")
 
     _invalidate_models_cache()

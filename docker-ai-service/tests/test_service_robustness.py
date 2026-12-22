@@ -160,7 +160,7 @@ class _Session:
         self.kind, self.seen = kind, []
 
     def get_inputs(self):
-        return [SimpleNamespace(name="x", type=self.kind)]
+        return [SimpleNamespace(name="x", type=self.kind, shape=[1, 3, "h", "w"])]
 
     def get_outputs(self):
         return [SimpleNamespace(name="y")]
@@ -178,6 +178,6 @@ def test_the_stream_path_follows_the_model_not_the_gpu(main, monkeypatch, kind, 
     session = _Session(kind)
     frame = np.zeros((5, 7, 3), np.uint8)
     out = asyncio.run(main.upscale_frame_realtime(
-        frame, session, {"model_type": "onnx", "scale": 2}))
-    assert session.seen == [(dtype, (1, 3, 5, 7))]
+        frame, session, {"model_type": "onnx", "scale": 2, "even_input": True}))
+    assert session.seen == [(dtype, (1, 3, 6, 8))]
     assert out.shape == (10, 14, 3)
