@@ -32,14 +32,8 @@
     });
   }
   function currentFacts() {
-    var out = "CURRENT FACTS (live, authoritative - always prefer these over anything below):\n";
-    out += "- Stable release: " + (LATEST ? "v" + LATEST.version : "unknown") + "\n";
-    out += "- Alpha prerelease for testing: " + (ALPHA ? "v" + ALPHA.version : "unknown") + "\n";
-    out += "- Never infer missing versions. Refer to GitHub Releases for updates.\n";
-    out += "- Alpha 5 native AI service: Windows x64 DirectML or CPU, Apple Silicon CoreML with arm64 Python, Linux CPU. Native launchers bind only to loopback. See advisor.html.\n";
-    out += "- Docker images: docker.io/kuscheltier/jellyfin-ai-upscaler - rolling tags docker7 (NVIDIA), docker7-cpu, docker7-intel, docker7-amd, docker7-vulkan, docker7-apple; ':latest' = NVIDIA variant. AI service port 5000; the plugin updates via the Jellyfin catalog, the Docker image via docker pull.\n";
-    out += "- Importable community models: the 'Importable models' page (models-import.html) lists OpenModelDB models usable with the plugin (ready ONNX + convertible; refreshed weekly). Import directly on the plugin config page (card 'Import Community Model', v1.8.3.6+; whole catalog incl. .pth conversion with the docker7-converter image since v1.8.3.8) - or via the :5000 dashboard, or manually via POST /models/upload (validated, then listed in the plugin).\n";
-    return out + "\n";
+    return tools.facts(LATEST, ALPHA) +
+      "- Importable community models: models-import.html lists OpenModelDB models. Import them on the plugin config page, card 'Import Community Model'.\n\n";
   }
 
   // Optional Claude Haiku fallback. Leave "" to keep the bot fully client-side
@@ -50,7 +44,7 @@
   var HAIKU_ENDPOINT = "https://upscaler-support-chat.weltraumaffe02.workers.dev";
 
   var DOC_MAP = {
-    "native-setup": "advisor.html",
+    "native-setup": "advisor.html", "docker-images": "deployment.html", "gpu-device-not-available": "hardware.html",
     "hdr-support": "features.html", "service-busy": "troubleshooting.html", "object-masking": "features.html",
     "face-restore": "features.html", "video-filters": "features.html",
     "install-checksum": "installation.html", "no-newer-version": "installation.html",
@@ -91,7 +85,10 @@
       var x = esc(parts[i]);
       x = x.replace(/`([^`]+)`/g, "<code>$1</code>");
       x = x.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-      x = x.replace(/(https?:\/\/[^\s)]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+      x = x.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s)<]*[^\s)<.,;:!?])/g, function (_, label, url, bare) {
+        return '<a href="' + (url || bare) + '" target="_blank" rel="noopener">' + (label || bare) + "</a>";
+      });
+      x = x.replace(/^#{1,4} +(.+)$/gm, "<strong>$1</strong>").replace(/^[*-] +/gm, "• ");
       x = x.replace(/\n/g, "<br>");
       out += x;
     }
@@ -182,7 +179,7 @@
     var raw = query.toLowerCase(), tokens = tokenize(query);
     if (!KB || !tokens.length) return [];
     return KB.entries.map(function (e) { return { e: e, s: scoreEntry(e, tokens, raw) }; })
-      .filter(function (r) { return r.s > 0; }).sort(function (a, b) { return b.s - a.s; }).map(function (r) { return r.e; });
+      .filter(function (r) { return r.s > 0; }).sort(function (a, b) { return b.s - a.s; }).map(function (r) { return { e: r.e, score: r.s }; });
   }
 
   // --- GitHub live search (public, CORS, no token) ---
@@ -262,7 +259,9 @@
     if (!KB || !KB.entries) return out.slice(0, 5900);
     var ranked = KB.entries.map(function (e) { return { e: e, s: scoreEntry(e, tokenize(query), query.toLowerCase()) }; })
       .sort(function (a, b) { return b.s - a.s; });
-    out += "All support topics: " + KB.entries.map(function (e) { return e.title; }).join("; ") + "\n\n";
+    // The excerpt is capped. Matching answers help the AI more than a list of every title.
+    if (!ranked[0].s) out += "Support topics: " + KB.entries.map(function (e) { return e.title; }).join("; ") + "\n\n";
+    else ranked = ranked.filter(function (r) { return r.s > 0; });
     for (var i = 0; i < ranked.length && out.length < 5300; i++) {
       out += "## " + ranked[i].e.title + "\n" + ranked[i].e.answer + "\n\n";
     }
@@ -277,6 +276,14 @@
       .then(function (d) { cb(d && d.answer ? String(d.answer) : null); })
       .catch(function () { cb(null); });
   }
+  function offerAi(el, query, label) {
+    var more = document.createElement("div"), b = document.createElement("button");
+    more.className = "chat-more";
+    b.type = "button"; b.className = "sb-ghsearch sb-ask";
+    b.textContent = label || (tools.language(query, LANG) === "de" ? "KI fragen, Antwort auf Deutsch" : "Not it? Ask the AI");
+    b.addEventListener("click", function () { b.remove(); doHaiku(query); });
+    more.appendChild(b); el.appendChild(more);
+  }
   function doHaiku(query) {
     var typing = addMsg('<span class="sb-typing">' + esc(t("aiThinking")) + "</span>", "bot", true);
     askHaiku(query, function (answer, reason) {
@@ -284,7 +291,9 @@
         typing.innerHTML = '<span class="sb-aibadge">' + esc(t("aiBadge")) + "</span> " + md(answer) + sources + ghSearchChip();
         msgs.scrollTop = msgs.scrollHeight;
       } else {
-        typing.innerHTML = (reason === "local" ? "Your message stayed local." : esc(t("aiError"))) + sources + ghSearchChip(); msgs.scrollTop = msgs.scrollHeight;
+        typing.innerHTML = (reason === "local" ? "Your message stayed local." : esc(t("aiError"))) + sources + ghSearchChip();
+        offerAi(typing, query, reason === "local" ? "Ask the AI after all" : "Try again");
+        msgs.scrollTop = msgs.scrollHeight;
       }
     });
   }
@@ -316,7 +325,12 @@
     var dx = window.SupportDiagnose && window.SupportDiagnose.analyze(query, KB, LATEST);
     if (dx) { showDiagnosis(dx); return; }
     var hits = search(query);
-    if (hits.length) { addMsg(answerFor(hits[0], hits.slice(1, 3)), "bot"); return; }
+    // A single shared word is not an answer. Weak matches go to the AI, as on the homepage.
+    if (hits.length && (hits[0].score >= 6 || !HAIKU_ENDPOINT)) {
+      var el = addMsg(answerFor(hits[0].e, hits.slice(1, 3).map(function (h) { return h.e; })), "bot");
+      if (HAIKU_ENDPOINT) offerAi(el, query);
+      return;
+    }
     if (HAIKU_ENDPOINT) { doHaiku(query); return; }
     addMsg(esc(t("noMatch")), "bot");
     addMsg(sources + ghSearchChip(), "bot");
@@ -361,7 +375,7 @@
       + ".sb-foot{display:flex;gap:8px;padding:10px;border-top:1px solid #1f2430;background:#161a23}"
       + ".sb-foot textarea{flex:1;background:#0c0f16;border:1px solid #2a3040;color:#e6e9ef;border-radius:8px;padding:9px 10px;font-size:14px}"
       + ".sb-foot textarea:focus{outline:0;border-color:#3b82f6}"
-      + ".sb-foot button{background:#3b82f6;color:#ffffff;border:0;border-radius:8px;padding:0 14px;font-weight:600;cursor:pointer}";
+      + ".sb-foot .sb-send{background:#3b82f6;color:#ffffff;border:0;border-radius:8px;padding:0 14px;font-weight:600;cursor:pointer}";
     var st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
   }
 
@@ -369,7 +383,7 @@
     head.querySelector("b").textContent = t("title");
     head.querySelector(".sb-sub").textContent = t("sub");
     input.placeholder = t("placeholder");
-    panel.querySelector(".sb-foot button").textContent = t("ask");
+    panel.querySelector(".sb-send").textContent = t("ask");
   }
   function enableResize(grip) {
     var sx, sy, sw, sh, active = false;
@@ -398,13 +412,13 @@
       + '<select class="sb-lang" aria-label="Language">' + opts + "</select>"
       + '<button class="sb-x" aria-label="Close">&times;</button></div>'
       + '<div class="sb-msgs"></div>'
-      + '<div class="sb-foot"><textarea rows="1" aria-label="Your question"></textarea><button type="button"></button></div>';
+      + '<div class="sb-foot"><textarea rows="1" aria-label="Your question"></textarea><button type="button" class="sb-send"></button></div>';
     document.body.appendChild(panel);
 
     head = panel.querySelector(".sb-head");
     msgs = panel.querySelector(".sb-msgs");
     input = panel.querySelector(".sb-foot textarea");
-    prepare = tools.attach(panel, input, panel.querySelector(".sb-foot"));
+    prepare = tools.attach(panel, input, panel.querySelector(".sb-foot"), function () { return navigator.language.indexOf(LANG) === 0 ? navigator.language : LANG; });
     langSel = panel.querySelector(".sb-lang");
     applyLangChrome();
 
@@ -430,7 +444,7 @@
 
     fab.addEventListener("click", function () { panel.classList.contains("open") ? close() : open(); });
     panel.querySelector(".sb-x").addEventListener("click", close);
-    panel.querySelector(".sb-foot button").addEventListener("click", send);
+    panel.querySelector(".sb-send").addEventListener("click", send);
     input.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
     langSel.addEventListener("change", function () { LANG = I18N[langSel.value] ? langSel.value : "en"; try { localStorage.setItem("sb-lang", LANG); } catch (e) {} applyLangChrome(); });
 
@@ -442,7 +456,7 @@
         if (entry) { addMsg(esc(entry.title), "user"); setTimeout(function () { addMsg(answerFor(entry, []), "bot"); }, 100); }
         return;
       }
-      if (e.target.closest && e.target.closest(".sb-ghsearch")) { if (lastQuery) doGitHub(lastQuery); return; }
+      if (e.target.closest && e.target.closest(".sb-ghsearch:not(.sb-ask)")) { if (lastQuery) doGitHub(lastQuery); return; }
       var cp = e.target.closest && e.target.closest(".sb-copy");
       if (cp) {
         var pre = cp.closest("pre"); var code = pre && pre.querySelector("code");
@@ -476,10 +490,10 @@
   }
   var css = document.createElement("link");
   css.rel = "stylesheet";
-  css.href = "assets/chat-tools.css";
+  css.href = "assets/chat-tools.css?v=2";
   document.head.appendChild(css);
   var helper = document.createElement("script");
-  helper.src = "assets/chat-tools.js";
+  helper.src = "assets/chat-tools.js?v=2";
   helper.onload = start;
   document.head.appendChild(helper);
 })();

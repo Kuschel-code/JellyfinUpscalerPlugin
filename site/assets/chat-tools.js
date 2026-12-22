@@ -44,7 +44,7 @@
     return String(fallback || 'en').split('-')[0].replace(/[^a-z]/gi, '').slice(0, 3) || 'en';
   }
   function diagnostic(text) {
-    return /[\r\n]|^\s*[\[{]|\b(?:traceback|exception|stacktrace|error:|warn:|fatal:|stdout|stderr)\b|\[(?:private|ip|path|email|secret|address|host|err|inf|wrn|error|debug|warn)\]/i.test(text) || text.length > 500;
+    return /[\r\n]|^\s*[\[{]|\b(?:traceback|exception|stacktrace|error:|warn:|fatal:|stdout|stderr)\b|\[(?:private|ip|path|email|secret|address|host|err|inf|wrn|error|debug|warn)\]/i.test(text) || text.length > 1500;
   }
   async function read(file) {
     if (!file || !/\.(?:txt|log|json)$/i.test(file.name) || !file.size || file.size > limit)
@@ -57,7 +57,70 @@
     return 'Problem\n' + redact(text).slice(0, 3500) +
       '\n\nSteps to reproduce\n1. \n\nExpected result\n\nActual result\n\nPlugin and Jellyfin versions\n\nDocker tag, GPU and driver\n';
   }
-  const api = { redact, diagnostic, language, read, draft };
+  // Public facts every AI question carries. Both chats use this one copy.
+  function facts(stable, alpha) {
+    return 'CURRENT FACTS (live, authoritative - always prefer these over anything below):\n' +
+      '- Stable plugin release: ' + (stable ? 'v' + stable.version : 'unknown') + ' (Jellyfin 12). Alpha prerelease for testing: ' + (alpha ? 'v' + alpha.version : 'unknown') + '.\n' +
+      '- Never infer missing versions. Refer to GitHub Releases for updates.\n' +
+      '- Docker images: kuscheltier/jellyfin-ai-upscaler, tags docker7 (NVIDIA CUDA, same as latest), docker7-amd (ROCm), docker7-intel (OpenVINO), docker7-vulkan (ncnn), docker7-cpu, docker7-apple (CPU), docker7-converter. Pins look like v1.8.3.43-intel. Port 5000. The plugin updates in the Jellyfin catalog, the image with docker compose pull.\n' +
+      '- GPU: FSRCNN, ESPCN, LapSRN and EDSR models always run on the CPU. ONNX models use CUDA, ROCm or OpenVINO. In the Vulkan image only ncnn-* models use the GPU. HD/UHD Graphics 5xx-6xx need the 1.8.3.43 Intel image or newer. Load a model, then check /status (using_gpu, gpu_unavailable_reason) and /doctor.\n' +
+      '- Linux GPU access: pass /dev/dri (AMD also /dev/kfd) and the numeric group ID from: stat -c %g /dev/dri/renderD128. NVIDIA: --gpus all.\n' +
+      '- Native AI service without Docker (alpha channel only): Windows DirectML or CPU, Apple Silicon CoreML, Linux CPU. See advisor.html.\n\n';
+  }
+
+  // --- speech input ---
+  function spoken(results, lang) {
+    const gap = /^(zh|ja|th)/i.test(lang) ? '' : ' ';
+    return Array.from(results, r => r[0].transcript.trim()).filter(Boolean).join(gap);
+  }
+  const micErrors = {
+    'not-allowed': 'The microphone is blocked. Allow it for this site in your browser, then try again.',
+    'service-not-allowed': 'This browser does not allow speech input here. Type your question instead.',
+    'audio-capture': 'No microphone found. Connect one, then try again.',
+    'no-speech': 'Nothing heard. Click the microphone and try again.',
+    network: 'The browser could not reach its speech service. Type your question instead.',
+    'language-not-supported': 'Your browser has no speech input for this language.'
+  };
+  // Writes what it hears behind the text that is already in the field. The handlers ignore a
+  // session that was cancelled: browsers still deliver results after a stop.
+  function dictation(Speech, ui) {
+    let session = null;
+    function start() {
+      const run = new Speech(), before = ui.read().trimEnd();
+      let error = '', heard = '';
+      run.lang = ui.lang();
+      run.interimResults = true;
+      run.continuous = ui.continuous;
+      run.onresult = e => {
+        if (session !== run) return;
+        heard = spoken(e.results, run.lang);
+        ui.write(before + (before && heard ? ' ' : '') + heard);
+      };
+      run.onerror = e => { error = e.error; };
+      run.onend = () => {
+        if (session !== run) return;
+        session = null;
+        ui.state(false);
+        ui.done(heard, heard || error === 'aborted' ? '' : micErrors[error || 'no-speech'] || micErrors.network);
+      };
+      session = run;
+      try { run.start(); ui.state(true); }
+      catch { session = null; ui.done('', micErrors['service-not-allowed']); }
+    }
+    return {
+      active: () => !!session,
+      start,
+      stop() { if (session) session.stop(); },          // the last words still arrive
+      cancel() {
+        const run = session;
+        if (!run) return;
+        session = null;
+        ui.state(false);
+        run.abort();
+      }
+    };
+  }
+  const api = { redact, diagnostic, language, read, draft, facts, spoken, dictation };
   if (typeof module !== 'undefined') { module.exports = api; return; }
 
   function button(label, click) {
@@ -115,7 +178,71 @@
       dialog.showModal();
     });
   }
-  function attach(root, input, before) {
+  function microphone(input, say, lang, filter) {
+    const Speech = window.isSecureContext && (window.SpeechRecognition || window.webkitSpeechRecognition);
+    const mic = button('', () => {});
+    mic.className = 'chat-mic';
+    mic.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+    function show(on) {
+      mic.classList.toggle('is-on', on);
+      mic.title = on ? 'Stop dictation' : 'Speak your question';
+      mic.setAttribute('aria-label', mic.title);
+      mic.setAttribute('aria-pressed', String(on));
+    }
+    function write(value) {
+      input.value = value.slice(0, limit);
+      input.dispatchEvent(new Event('input'));
+      input.scrollTop = input.scrollHeight;
+      input.scrollLeft = input.scrollWidth;
+    }
+    show(false);
+    input.after(mic);
+    if (!Speech) {
+      mic.addEventListener('click', () => say('This browser has no speech input. Use Chrome, Edge or Safari, or the microphone key of your keyboard.'));
+      return { cancel() {} };
+    }
+    const voice = dictation(Speech, {
+      lang, write,
+      read: () => input.value,
+      // Android repeats earlier words in continuous mode. There it stops after each sentence.
+      continuous: !/Android/i.test(navigator.userAgent),
+      state(on) { show(on); if (on) say('Listening. Click the microphone again to stop.'); },
+      done(heard, problem) {
+        if (heard) write(filter(input.value));
+        say(problem || (heard ? 'Check the text, then send it.' : ''));
+        input.focus();
+      }
+    });
+    function agreed() { try { return localStorage.getItem('chat-mic') === 'ok'; } catch { return false; } }
+    function ask() {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'chat-review notranslate';
+      const heading = document.createElement('h2'), note = document.createElement('p'), actions = document.createElement('div');
+      heading.textContent = 'Speak your question?';
+      dialog.setAttribute('aria-label', heading.textContent);
+      note.textContent = 'Your browser turns speech into text. Most browsers send the audio to their own speech service, for example Google or Apple. This site receives only the text, and nothing is sent until you press Send. Do not say passwords or private names.';
+      actions.className = 'chat-actions';
+      actions.append(button('Cancel', () => dialog.close()), button('Start microphone', () => {
+        try { localStorage.setItem('chat-mic', 'ok'); } catch { /* Ask again next time. */ }
+        dialog.close();
+        voice.start();             // inside the click: Safari needs the user gesture
+      }));
+      dialog.append(heading, note, actions);
+      dialog.addEventListener('close', () => dialog.remove(), { once: true });
+      document.body.append(dialog);
+      dialog.showModal();
+    }
+    mic.addEventListener('click', () => {
+      if (voice.active()) voice.stop();
+      else if (agreed()) voice.start();
+      else ask();
+    });
+    // Typing takes over. Otherwise the next words would overwrite the correction.
+    input.addEventListener('input', e => { if (e.isTrusted) voice.cancel(); });
+    input.addEventListener('keydown', e => { if (e.key === 'Escape') voice.stop(); });
+    return voice;
+  }
+  function attach(root, input, before, lang) {
     root.classList.add('notranslate');
     root.setAttribute('translate', 'no');
     input.maxLength = limit;
@@ -158,29 +285,14 @@
     const choose = button('Add log', () => files.click());
     choose.title = 'Choose or drop one local .txt, .log or .json file up to 96 KiB';
     bar.append(files, choose, button('Issue draft', () => review(input.value || last, 'draft')));
-    const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (Speech) {
-      const speak = button('Dictate', () => {
-        if (!window.confirm('Your browser may send audio to its speech provider. Avoid private information. Start microphone dictation?')) return;
-        try {
-          const speech = new Speech();
-          speech.lang = navigator.language;
-          speech.onresult = e => fill(redact(e.results[0][0].transcript), false);
-          speech.onerror = () => { status.textContent = 'Dictation unavailable. Type your question instead.'; };
-          speech.onend = () => { speak.disabled = false; speak.textContent = 'Dictate'; };
-          speech.start();
-          speak.disabled = true;
-          speak.textContent = 'Listening…';
-        } catch { status.textContent = 'Dictation unavailable.'; }
-      });
-      bar.append(speak);
-    }
+    const voice = microphone(input, text => { status.textContent = text; }, lang || (() => navigator.language || 'en-US'), redact);
     const advisor = document.createElement('a');
     advisor.href = 'advisor.html';
     advisor.textContent = 'Setup advisor';
     bar.append(advisor, status);
     before.before(bar);
     return value => {
+      voice.cancel();
       const text = redact(value).trim();
       const local = fromFile || diagnostic(value) || diagnostic(text);
       fromFile = false;

@@ -5,6 +5,23 @@
 }
 .chat-actions button:hover, .chat-actions a:hover { color: var(--accent-ink); border-color: var(--accent); }
 .chat-actions small:not(:empty) { flex-basis: 100%; color: var(--ink-soft); text-align: center; }
+/* microphone next to Send, in both chats */
+.chat-mic {
+  flex: none; width: 42px; height: 42px; padding: 0; border: 1px solid transparent; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center; background: transparent; color: var(--ink-dim); cursor: pointer;
+}
+.chat-mic svg { width: 20px; height: 20px; }
+.chat-mic:hover { color: var(--accent-ink); border-color: var(--rule-strong); }
+.chat-mic:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chat-mic.is-on { color: var(--accent-ink); background: var(--accent-soft); border-color: var(--accent); animation: chat-listen 1.6s ease-in-out infinite; }
+.hc-hero .chat-mic { width: 56px; height: 56px; }
+.hc-hero .chat-mic svg { width: 24px; height: 24px; }
+@keyframes chat-listen { 50% { box-shadow: 0 0 0 6px var(--accent-soft); } }
+@media (prefers-reduced-motion: reduce) { .chat-mic.is-on { animation: none; } }
+/* next steps under a knowledge base answer */
+.hc-msg { scroll-margin-top: 5.5rem; }
+.chat-more { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
+.sb-panel .chat-more { gap: .35rem; margin-top: .5rem; }
 .chat-review {
   max-width: min(94vw, 38rem); width: 100%; max-height: 90vh; padding: 1.4rem; border-radius: 1rem;
   background: var(--paper-tint); border: 1px solid var(--rule-strong); color: var(--ink-soft); font: 1rem/1.5 var(--sans);
@@ -34,4 +51,5 @@
   .chat-actions { gap: .4rem; font-size: .79rem; }
   .chat-actions button, .chat-actions a { padding: .45rem .65rem; }
   .chat-review { padding: 1rem; }
+  .hc-hero .chat-mic { width: 44px; height: 44px; }
 }

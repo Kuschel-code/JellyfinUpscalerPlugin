@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { redact, diagnostic, language, read, draft } = require('../site/assets/chat-tools.js');
+const { redact, diagnostic, language, read, draft, facts, spoken, dictation } = require('../site/assets/chat-tools.js');
 const { suggest } = require('../site/assets/advisor.js');
 
 test('redacts private values without destroying diagnostic JSON or public issue references', () => {
@@ -70,4 +70,74 @@ test('native service and Jellyfin installation are independent', () => {
     assert.match(settings.network, /protected connection/);
     assert.match(suggest({ ...input, os, install:'native' }).settings.network, /127\.0\.0\.1/);
   }
+});
+
+function microphone(text = '') {
+  const field = { value: text, on: [], done: [] };
+  class Speech {
+    start() { Speech.last = this; }
+    stop() { this.onend(); }
+    abort() { this.aborted = true; this.onend(); }
+    hear(...parts) { this.onresult({ results: parts.map(transcript => [{ transcript }]) }); }
+  }
+  const voice = dictation(Speech, {
+    lang: () => 'de-DE', continuous: true, read: () => field.value,
+    write: value => { field.value = value; }, state: on => field.on.push(on),
+    done: (heard, problem) => field.done.push([heard, problem])
+  });
+  return { field, voice, Speech };
+}
+
+test('dictation shows words live and adds them behind the typed text', () => {
+  const { field, voice, Speech } = microphone('Hallo. ');
+  voice.start();
+  assert.equal(Speech.last.lang, 'de-DE');
+  assert.ok(Speech.last.interimResults && Speech.last.continuous && voice.active());
+  Speech.last.hear('meine');
+  assert.equal(field.value, 'Hallo. meine');
+  Speech.last.hear('meine Grafikkarte', ' läuft nicht');
+  assert.equal(field.value, 'Hallo. meine Grafikkarte läuft nicht');
+  voice.stop();
+  assert.ok(!voice.active());
+  assert.deepEqual(field.on, [true, false]);
+  assert.deepEqual(field.done, [['meine Grafikkarte läuft nicht', '']]);
+  assert.equal(spoken([[{ transcript: '你好' }], [{ transcript: '世界' }]], 'zh-CN'), '你好世界');
+});
+
+test('late words from a cancelled dictation do not refill the field', () => {
+  const { field, voice, Speech } = microphone();
+  voice.start();
+  Speech.last.hear('eins');
+  field.value = '';                       // the question was sent
+  voice.cancel();
+  Speech.last.hear('eins zwei');
+  assert.equal(field.value, '');
+  assert.ok(Speech.last.aborted && !voice.active());
+  assert.deepEqual(field.done, []);
+  assert.deepEqual(field.on, [true, false]);
+});
+
+test('dictation problems name the next step and keep the text', () => {
+  for (const [code, hint] of [['not-allowed', /blocked/], ['audio-capture', /No microphone/], ['network', /speech service/], ['no-speech', /Nothing heard/], ['new-code', /Type your question/]]) {
+    const { field, voice, Speech } = microphone('getippt');
+    voice.start();
+    Speech.last.onerror({ error: code });
+    Speech.last.onend();
+    assert.match(field.done[0][1], hint);
+    assert.equal(field.value, 'getippt');
+    assert.ok(!voice.active());
+  }
+});
+
+test('a spoken question stays a question, a log stays a log', () => {
+  const memo = 'Meine Grafikkarte wird vom Dienst nicht erkannt und ich weiss nicht warum. '.repeat(10);
+  assert.ok(memo.length > 500 && !diagnostic(memo));
+  assert.ok(diagnostic('[ERR] boom') && diagnostic('a\nb'));
+});
+
+test('the AI gets the live versions and leaves room for the matching notes', () => {
+  const text = facts({ version: '1.8.3.43' }, { version: '1.8.3.42-alpha.5' });
+  assert.match(text, /v1\.8\.3\.43 .*v1\.8\.3\.42-alpha\.5/);
+  assert.match(facts(null, null), /unknown/);
+  assert.ok(text.length < 2000);
 });

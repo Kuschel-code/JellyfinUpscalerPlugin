@@ -25,7 +25,7 @@
 
   // Maps KB entry id -> deep-link doc page (mirrors support-bot.js DOC_MAP).
   var DOC_MAP = {
-    "native-setup": "advisor.html",
+    "native-setup": "advisor.html", "docker-images": "deployment.html", "gpu-device-not-available": "hardware.html",
     "hdr-support": "features.html", "service-busy": "troubleshooting.html", "object-masking": "features.html",
     "face-restore": "features.html", "video-filters": "features.html",
     "install-checksum": "installation.html", "no-newer-version": "installation.html",
@@ -52,7 +52,10 @@
       var x = esc(parts[i]);
       x = x.replace(/`([^`]+)`/g, "<code>$1</code>");
       x = x.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-      x = x.replace(/(https?:\/\/[^\s)]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+      x = x.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s)<]*[^\s)<.,;:!?])/g, function (_, label, url, bare) {
+        return '<a href="' + (url || bare) + '" target="_blank" rel="noopener">' + (label || bare) + "</a>";
+      });
+      x = x.replace(/^#{1,4} +(.+)$/gm, "<strong>$1</strong>").replace(/^[*-] +/gm, "• ");
       x = x.replace(/\n/g, "<br>");
       out += x;
     }
@@ -234,13 +237,7 @@
 
   // authoritative live facts, prepended to every Worker prompt
   function currentFacts() {
-    var out = "CURRENT FACTS (live, authoritative - always prefer these over anything below):\n";
-    out += "- Stable release: " + (LATEST ? "v" + LATEST.version : "unknown") + "\n";
-    out += "- Alpha prerelease for testing: " + (ALPHA ? "v" + ALPHA.version : "unknown") + "\n";
-    out += "- Never infer missing versions. Refer to GitHub Releases for updates.\n";
-    out += "- Alpha 5 native AI service: Windows x64 DirectML or CPU, Apple Silicon CoreML with arm64 Python, Linux CPU. Native launchers bind only to loopback. See advisor.html.\n";
-    out += "- Docker images: docker.io/kuscheltier/jellyfin-ai-upscaler - rolling tags docker7 (NVIDIA), docker7-cpu, docker7-intel, docker7-amd, docker7-vulkan, docker7-apple (auto-update targets); ':latest' = NVIDIA variant; version pins vX.Y.Z-<variant>. The AI service listens on port 5000. The PLUGIN updates through the Jellyfin catalog; the DOCKER image updates via docker pull.\n";
-    return out + "\n";
+    return tools.facts(LATEST, ALPHA);
   }
 
   // Keep previous messages out of requests, including follow-up prompts.
@@ -249,7 +246,9 @@
     if (!KB || !KB.entries) return out.slice(0, 5900);
     var ranked = KB.entries.map(function (e) { return { e: e, s: scoreEntry(e, tokenize(query), query.toLowerCase()) }; })
       .sort(function (a, b) { return b.s - a.s; });
-    out += "All support topics: " + KB.entries.map(function (e) { return e.title; }).join("; ") + "\n\n";
+    // The excerpt is capped. Matching answers help the AI more than a list of every title.
+    if (!ranked[0].s) out += "Support topics: " + KB.entries.map(function (e) { return e.title; }).join("; ") + "\n\n";
+    else ranked = ranked.filter(function (r) { return r.s > 0; });
     for (var i = 0; i < ranked.length && out.length < 5300; i++) {
       out += "## " + ranked[i].e.title + "\n" + ranked[i].e.answer + "\n\n";
     }
@@ -278,7 +277,7 @@
   function looksLikeLog(q) {
     var lines = q.split("\n");
     if (lines.length >= 3 && /\[(WRN|ERR|INF|WARN|ERROR|FTL)\]|\d{2}:\d{2}:\d{2}|Exception|Traceback/i.test(q)) return true;
-    return q.length > 350 && /error|exception|failed|denied|refused/i.test(q);
+    return q.length > 350 && /[\n{}[\]]/.test(q) && /error|exception|failed|denied|refused/i.test(q);
   }
   function matchLogPatterns(q) {
     var hits = [];
@@ -356,8 +355,12 @@
     d.className = "hc-msg hc-msg-" + who;
     d.innerHTML = html;
     convo.appendChild(d);
-    d.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    reveal(d);
     return d;
+  }
+  // Start reading a long answer at its first line, not at its last one.
+  function reveal(el) {
+    el.scrollIntoView({ behavior: "smooth", block: el.offsetHeight > window.innerHeight * .6 ? "start" : "nearest" });
   }
 
   function srcLabel(kind, text) {
@@ -386,6 +389,36 @@
     return srcLabel("err", reason === "local" ? "Local only" : "Offline") +
       (reason === "local" ? "Your message stayed local. " : "The AI provider could not answer. ") +
       "Use Issue draft to review and copy a report, or check similar issues." + sources;
+  }
+
+  // A keyword match can miss the point, and the notes are in English. Offer the next step.
+  function offer(el, query, label, others) {
+    var more = document.createElement("div");
+    more.className = "chat-more";
+    function add(text, run) {
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "hc-chip"; b.textContent = text;
+      b.addEventListener("click", function () { if (!busy) run(b); });
+      more.appendChild(b);
+    }
+    add(label || (tools.language(query, "en") === "de" ? "KI fragen, Antwort auf Deutsch" : "Not it? Ask the AI"), function (b) {
+      b.remove();
+      askAi(query);
+    });
+    (others || []).forEach(function (e) {
+      add(e.title, function () { addEl(esc(e.title), "user"); addEl(renderKb(e), "bot"); });
+    });
+    el.appendChild(more);
+  }
+  function askAi(query) {
+    busy = true; sendBtn.disabled = true;
+    var t = typingEl();
+    askWorker(query, function (answer, reason) {
+      t.innerHTML = answer ? renderAi(answer) : renderError(reason);
+      if (!answer) offer(t, query, reason === "local" ? "Ask the AI after all" : "Try again");
+      reveal(t);
+      finish();
+    });
   }
 
   function typingEl() {
@@ -452,7 +485,7 @@
         askWorker(q2, function (answer, reason) {
           if (answer) { t2.innerHTML = renderAi(answer); }
           else { t2.innerHTML = renderError(reason); }
-          t2.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          reveal(t2);
           finish();
         });
       });
@@ -481,11 +514,11 @@
       }
       // unknown log -> distill the interesting lines and let the AI analyze it
       var tl = typingEl();
-      var distilled = "Analyze this Jellyfin AI Upscaler log excerpt. Identify the problem and give a concrete fix:\n" + distillLog(query);
+      var distilled = !looksLikeLog(query) && !/[\n{}[\]]/.test(query) ? query.slice(0, 3900) : "Analyze this Jellyfin AI Upscaler log excerpt. Identify the problem and give a concrete fix:\n" + distillLog(query);
       askWorker(distilled, function (answer, reason) {
         if (answer) { tl.innerHTML = renderAi(answer); }
         else { tl.innerHTML = renderError(reason); }
-        tl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        reveal(tl);
         finish();
       });
       return;
@@ -493,7 +526,8 @@
     // 4) confident KB hit -> answer immediately from the knowledge base.
     var hits = search(query);
     if (hits.length && (hits[0].s >= KB_MIN_SCORE || hits[0].e.id === "native-setup") && KB) {
-      addEl(renderKb(hits[0].e), "bot");
+      var others = hits.slice(1, 3).filter(function (h) { return h.s >= KB_MIN_SCORE; }).map(function (h) { return h.e; });
+      offer(addEl(renderKb(hits[0].e), "bot"), query, "", others);
       finish();
       return;
     }
@@ -508,13 +542,7 @@
       return;
     }
     // 5) otherwise ask the Worker (LLM), graceful fallback on failure.
-    var t = typingEl();
-    askWorker(query, function (answer, reason) {
-      if (answer) { t.innerHTML = renderAi(answer); }
-      else { t.innerHTML = renderError(reason); }
-      t.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      finish();
-    });
+    askAi(query);
   }
 
   function finish() { busy = false; sendBtn.disabled = false; }
@@ -528,7 +556,7 @@
     addEl(esc(q.length > 400 ? q.slice(0, 400) + "\u2026 (" + q.length + " characters pasted)" : q), "user");
     input.value = "";
     input.style.height = "";                    // collapse an expanded log box
-    form.classList.remove("hc-multiline");      // regardless of send path
+    form.classList.remove("hc-multiline", "hc-long");      // regardless of send path
     setTimeout(function () { respond(q, request.local); }, 120);
   }
 
@@ -545,8 +573,11 @@
   // avoids feedback loops (style changes -> new height -> class flips back).
   function autoGrow() {
     var multi = input.value.indexOf("\n") !== -1;
+    // A dictated or long question wraps. The form width does not change with the class.
+    var long = !multi && input.value.length > form.clientWidth / 16;
     form.classList.toggle("hc-multiline", multi);
-    if (multi) {
+    form.classList.toggle("hc-long", long);
+    if (multi || long) {
       input.style.height = "auto";
       input.style.height = Math.min(input.scrollHeight, 180) + "px";
     } else {
@@ -559,7 +590,7 @@
       e.preventDefault();
       submit(input.value);
       input.style.height = "";
-      form.classList.remove("hc-multiline");
+      form.classList.remove("hc-multiline", "hc-long");
     }
   });
 
