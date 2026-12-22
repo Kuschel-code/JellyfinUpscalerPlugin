@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-11-10",
+  "generated_at": "2026-12-22",
   "source": "docker-ai-service/app/main.py:AVAILABLE_MODELS",
   "generator": "Scripts/sync-fallback-models.ps1",
   "notice": "AUTO-GENERATED - DO NOT EDIT BY HAND. Regenerate via the script when main.py changes.",
-  "total": 77,
+  "total": 78,
   "models": [
     {
       "id": "realesrgan-x4",
@@ -548,6 +548,20 @@
       "type": "onnx",
       "license": "Apache-2.0",
       "available": false,
+      "downloaded": false,
+      "loaded": false
+    },
+    {
+      "id": "ncnn-animevideo-x2",
+      "name": "Real-ESRGAN AnimeVideo v3 x2 (Vulkan GPU)",
+      "description": "Small, fast video model for the Vulkan image (1 MB). The best start for video on Vulkan GPUs.",
+      "scale": [
+        2
+      ],
+      "category": "vulkan",
+      "type": "ncnn",
+      "license": "BSD-3-Clause",
+      "available": true,
       "downloaded": false,
       "loaded": false
     },

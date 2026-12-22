@@ -71,6 +71,23 @@ RUN groupadd -f render && groupadd -f video && \
     usermod -aG render openvino 2>/dev/null || true && \
     usermod -aG video openvino 2>/dev/null || true
 
+# The base image's OpenCL driver (24.48) dropped Intel's older GPUs: Gen8, Gen9 and Gen11,
+# i.e. HD/UHD Graphics 5xx-6xx (6th-10th gen Core, Gemini Lake) and Jasper/Elkhart Lake.
+# OpenVINO then sees only the CPU. Intel ships their driver separately as "legacy1"; it
+# installs next to the current one, and each driver picks up its own GPUs.
+RUN set -e; mkdir /tmp/neo; cd /tmp/neo; \
+    NEO=https://github.com/intel/compute-runtime/releases/download/24.35.30872.36; \
+    IGC=https://github.com/intel/intel-graphics-compiler/releases/download/igc-1.0.17537.24; \
+    curl -fsSL --retry 3 -O "$NEO/intel-opencl-icd-legacy1_24.35.30872.36_amd64.deb" \
+      -O "$IGC/intel-igc-core_1.0.17537.24_amd64.deb" \
+      -O "$IGC/intel-igc-opencl_1.0.17537.24_amd64.deb"; \
+    { echo "bbe71e4f414259e06a10cde72c29a2bd78d41b2bb2f6f8463b1806797fe66e85  intel-opencl-icd-legacy1_24.35.30872.36_amd64.deb"; \
+      echo "c1e1ecdfe2064c047c552651cfdcdafc504f2033afafba65654338b880048b67  intel-igc-core_1.0.17537.24_amd64.deb"; \
+      echo "dd016400f87fa2b6a9fa9fbcca7eb4a2629174a29de679709f9bec5cede88b0e  intel-igc-opencl_1.0.17537.24_amd64.deb"; } | sha256sum -c -; \
+    dpkg -i ./*.deb; \
+    ldconfig; \
+    rm -rf /tmp/neo
+
 # Copy requirements first for better caching
 # v1.8.3.20 - installs the LOCK, not the .txt.
 # The .txt carries human-readable ranges; the .lock is the resolved, hash-pinned
@@ -99,9 +116,15 @@ RUN set -e; \
       if [ ! -f "$CAPI/$lib" ]; then echo "BUILD FAIL: $CAPI/$lib missing"; exit 1; fi; \
       if ldd "$CAPI/$lib" | grep "not found"; then echo "BUILD FAIL: $lib does not resolve its libraries"; exit 1; fi; \
     done; \
-    ICD="$(cat /etc/OpenCL/vendors/intel.icd 2>/dev/null || true)"; \
-    if [ -z "$ICD" ] || [ ! -f "$ICD" ]; then echo "BUILD FAIL: no Intel OpenCL driver registered (/etc/OpenCL/vendors/intel.icd -> '$ICD') - the OpenVINO GPU plugin would see no GPU"; exit 1; fi; \
-    echo "OK: OpenVINO EP and GPU plugin resolve, Intel OpenCL driver: $ICD"
+    for icd in intel intel_legacy1; do \
+      LIB="$(cat "/etc/OpenCL/vendors/$icd.icd" 2>/dev/null || true)"; \
+      if [ -z "$LIB" ] || [ ! -f "$LIB" ]; then echo "BUILD FAIL: no $icd OpenCL driver registered ('$LIB') - the OpenVINO GPU plugin would miss GPUs"; exit 1; fi; \
+      if ldd "$LIB" | grep "not found"; then echo "BUILD FAIL: $LIB does not resolve its libraries"; exit 1; fi; \
+    done; \
+    for lib in libigdfcl.so.1 libigdfcl.so.2; do \
+      if ldd "/usr/local/lib/$lib" | grep "not found"; then echo "BUILD FAIL: the OpenCL compiler $lib does not resolve its libraries"; exit 1; fi; \
+    done; \
+    echo "OK: OpenVINO EP and GPU plugin resolve, both Intel OpenCL drivers are registered"
 
 # Copy application code
 COPY app/ ./app/

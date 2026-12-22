@@ -8,27 +8,32 @@
 
 ---
 
-[Download Jellyfin 12 release v1.8.3.32](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.32) (requires Jellyfin 12.0+, five runtime DLLs plus meta.json).
+[Plugin release v1.8.3.43](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.43) (requires Jellyfin 12.0 or newer). The service itself does not depend on Jellyfin or .NET.
 
-## Jellyfin 12 release
+## New in the 1.8.3.43 images
 
-v1.8.3.32 supports the native Jellyfin 12 / .NET 10 plugin. All seven regular Docker variants are published and registry-verified. Stable docker7 and latest now point to 1.8.3.32. The Python HTTP service has no Jellyfin or .NET runtime dependency. [Digests and release verification](../docs/RELEASE-v1.8.3.32-PUBLICATION.md).
+- **GPU models are recommended from the start.** A fresh GPU server used to recommend FSRCNN, and FSRCNN always runs on the CPU.
+- **Intel:** older graphics work again, from Broadwell to Comet Lake, Gemini Lake, Ice Lake and Jasper Lake (HD/UHD 5xx, 6xx). The image now contains Intel's separate driver for them. Without it OpenVINO only saw the CPU.
+- **Vulkan:** the Real-ESRGAN ncnn models download on demand with a checksum check, including the new small video model `ncnn-animevideo-x2`. Tiles are smaller, and a tile that does not fit into GPU memory is retried at half the size.
+- `realesrgan-x4-256` works for frames larger than 256x256.
+- Half-precision (fp16) models no longer fall back to the CPU, and frame interpolation, face and detection models use OpenVINO on Intel.
+- `/status` and `/doctor` say why a GPU is not used.
 
-## Docker tags and backend updates
+Tested on an Intel HD Graphics 530 with the Intel and Vulkan images. NVIDIA, AMD and Intel Arc were not tested on real hardware for this release.
 
-v1.8.3.32 retains the AI service changes introduced in v1.8.3.31 and updates the image version alongside the native Jellyfin 12 plugin. Target-hardware playback, GPU and HDR acceptance remain unverified; see the [release plan](../docs/RELEASE-PLAN-v1.8.3.32.md).
+## Docker tags
 
-| Backend | Stable tag (1.8.3.32) | Version pin | Architectures |
+| Backend | Stable tag (1.8.3.43) | Version pin | Architectures |
 |---|---|---|---|
-| NVIDIA CUDA | `docker7` | `v1.8.3.32` | amd64 |
-| AMD ROCm | `docker7-amd` | `v1.8.3.32-amd` | amd64 |
-| Intel OpenVINO | `docker7-intel` | `v1.8.3.32-intel` | amd64 |
-| Apple Docker (CPU) | `docker7-apple` | `v1.8.3.32-apple` | amd64, arm64 |
-| Vulkan/ncnn | `docker7-vulkan` | `v1.8.3.32-vulkan` | amd64, arm64 |
-| CPU | `docker7-cpu` | `v1.8.3.32-cpu` | amd64, arm64 |
-| Converter (CPU + Torch/Spandrel) | `docker7-converter` | `v1.8.3.32-converter` | amd64 |
+| NVIDIA CUDA | `docker7` | `v1.8.3.43` | amd64 |
+| AMD ROCm | `docker7-amd` | `v1.8.3.43-amd` | amd64 |
+| Intel OpenVINO | `docker7-intel` | `v1.8.3.43-intel` | amd64 |
+| Apple Docker (CPU) | `docker7-apple` | `v1.8.3.43-apple` | amd64, arm64 |
+| Vulkan/ncnn | `docker7-vulkan` | `v1.8.3.43-vulkan` | amd64, arm64 |
+| CPU | `docker7-cpu` | `v1.8.3.43-cpu` | amd64, arm64 |
+| Converter (CPU + Torch/Spandrel) | `docker7-converter` | `v1.8.3.43-converter` | amd64 |
 
-All tags belong to `kuscheltier/jellyfin-ai-upscaler`. Candidate jobs also publish `rc-v1.8.3.32-2dabc6d[-backend]` for reproducible tests. A candidate does not update `docker7`, `latest` or final version pins. Check the [workflow result](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/actions/workflows/docker-publish.yml) for each backend before pulling.
+All tags belong to `kuscheltier/jellyfin-ai-upscaler`. To go back, use the previous images: `v1.8.3.35` with the same suffix, for example `v1.8.3.35-intel`. Tags that start with `rc-` are test builds.
 
 ## 🌟 Features
 
@@ -37,7 +42,7 @@ All tags belong to `kuscheltier/jellyfin-ai-upscaler`. Candidate jobs also publi
 - **AMD GPU Support** - ROCm 7.2.4 base; actual acceleration depends on host drivers, device access and the loaded model.
 - **Intel GPU Support** - OpenVINO 2025.4 acceleration (Arc, iGPU)
 - **Apple Silicon** - Docker runs CPU inference. CoreML requires a native macOS installation.
-- **Vulkan GPU Support** - ncnn for AMD pre-RDNA2, Intel iGPU, any Vulkan GPU
+- **Vulkan GPU Support** - ncnn for AMD pre-RDNA2, Intel iGPU, any Vulkan GPU. Only the `ncnn-*` models use the GPU in this image; all other models run on the CPU.
 - **Web UI Dashboard** - Model management at port 5000
 - **REST API** - Easy integration with `/upscale`, `/models`, `/benchmark`
 - **Multi-scale** - 2x, 3x, 4x, 8x upscaling options
@@ -229,7 +234,7 @@ Support for Intel iGPU and Arc discrete GPUs via OpenVINO 2025.4.
 
 ```bash
 # Build Intel version
-docker build -f Dockerfile.intel --build-arg APP_VERSION=1.8.3.32 --build-arg APP_COMMIT="$(git rev-parse --short HEAD)" -t jellyfin-ai-upscaler:rc-intel .
+docker build -f Dockerfile.intel --build-arg APP_VERSION=1.8.3.43 --build-arg APP_COMMIT="$(git rev-parse --short HEAD)" -t jellyfin-ai-upscaler:rc-intel .
 
 # Run with Intel GPU access (replace 105 with: stat -c '%g' /dev/dri/renderD128 on the HOST)
 docker run -d \
@@ -245,7 +250,7 @@ docker run -d \
 ```
 
 **Requirements:**
-- Intel iGPU (6th gen+) or Intel Arc GPU
+- Intel integrated graphics from Broadwell (5th gen Core) on, or an Intel Arc GPU. Graphics before Iris Xe are slow: expect about the speed of the CPU next to them.
 - Linux host with `/dev/dri` device access
 - Intel GPU drivers installed on host
 - The container user must be able to **open** `/dev/dri/renderD128`: pass the host's **numeric** render GID (`--group-add 105` / compose `group_add: ["105"]`, from `stat -c '%g' /dev/dri/renderD128`). `group_add: render` does **not** work - the name is resolved inside the container, where `render` is a different GID.
@@ -266,7 +271,7 @@ docker compose ps
 
 Use the existing dashboard credentials to check `/health/detailed`, `/gpu-verify`, model loading and actual inference. Confirm the expected version and active provider. Then test the Jellyfin player for at least five minutes, retry/recovery, driver-upscaling guard and masking. A healthy container alone does not verify these player paths or GPU/HDR quality. Restore the saved image/configuration if acceptance fails.
 
-For maintainers: dispatch `docker-publish.yml` on `update/v1.8.3.32` with version `1.8.3.32`, `push=true`, `channel=candidate`. It builds all seven variants. Use `channel=release` after server acceptance or an explicitly documented owner waiver (recorded for v1.8.3.31). Plugin ZIP publication remains manual.
+For maintainers: dispatch `docker-publish.yml` on `main` with `push=true` and `channel=candidate`. It builds all seven variants. Test them, then run it again with `channel=release`. Plugin ZIP publication remains manual.
 
 ## 🔄 Automatic Updates (Watchtower)
 

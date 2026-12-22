@@ -38,6 +38,7 @@ def client():
     mock_cv2 = _make_mock_cv2()
     mock_onnx = MagicMock()
     mock_ncnn = MagicMock()
+    mock_ncnn.get_gpu_count.return_value = 0
     mock_torch = MagicMock()
 
     # Remove cached imports to avoid stale state

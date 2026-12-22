@@ -42,13 +42,11 @@ def _no_gpu_run():
 
 # ---------------------------------------------------------------- gpu_is_active
 
-def test_gpu_active_empty_providers_follows_intent(client):
-    """Before any model loads (empty provider list) we must trust USE_GPU intent
-    so a freshly-booted GPU box doesn't mis-report 'no GPU'."""
+def test_empty_providers_do_not_confirm_gpu_intent(client):
     from app import main
     main.state.providers = []
     main.state.use_gpu = True
-    assert main.gpu_is_active() is True
+    assert main.gpu_is_active() is False
     main.state.use_gpu = False
     assert main.gpu_is_active() is False
 
@@ -65,7 +63,7 @@ def test_gpu_active_true_for_each_accelerated_provider(client):
         "CUDAExecutionProvider", "TensorrtExecutionProvider",
         "OpenVINOExecutionProvider", "ROCMExecutionProvider",
         "MIGraphXExecutionProvider", "CoreMLExecutionProvider",
-        "DmlExecutionProvider",
+        "DmlExecutionProvider", "VulkanComputeProvider",
     ):
         main.state.providers = [prov, "CPUExecutionProvider"]
         assert main.gpu_is_active() is True, f"{prov} should count as GPU"
@@ -154,3 +152,24 @@ def test_hardware_info_endpoint_shape(client):
     for key in ("name", "memory", "cuda_available"):
         assert key in d["gpu"]
     assert "cores" in d["cpu"]
+
+def test_doctor_distinguishes_vulkan_from_rocm(client, monkeypatch):
+    from app import main
+    for provider, backend in (("VulkanComputeProvider", "vulkan"), ("ROCMExecutionProvider", "amd"),
+                              ("MIGraphXExecutionProvider", "amd")):
+        monkeypatch.setattr(main.state, "providers", [provider])
+        assert main._detect_backend() == backend
+        assert main.gpu_is_active()
+
+
+def test_opencv_cpu_load_replaces_stale_amd_provider(client, monkeypatch, tmp_path):
+    import asyncio
+    from unittest.mock import MagicMock
+    from app import main
+    monkeypatch.setattr(main, "cv2", MagicMock())
+    main.cv2.cuda.getCudaEnabledDeviceCount.return_value = 0
+    monkeypatch.setattr(main.state, "use_gpu", True)
+    monkeypatch.setattr(main.state, "providers", ["ROCMExecutionProvider"])
+    assert asyncio.run(main.load_opencv_model("fsrcnn-x2", {}, tmp_path / "test.pb"))
+    assert main.state.providers == ["CPUExecutionProvider"]
+    assert not main.gpu_is_active()
