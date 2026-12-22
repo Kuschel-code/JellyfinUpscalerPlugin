@@ -9,6 +9,14 @@
     "category": "Video Enhancement",
     "versions": [
       {
+        "version": "1.8.3.43",
+        "changelog": "v1.8.3.43: Fixes for upscaled videos, the queue and access rights. Upscaled videos keep their colours (they were converted with the wrong matrix and not tagged, so HD looked shifted), their audio sync, aspect ratio, rotation, all audio tracks and subtitles. A failed or cancelled job no longer deletes an earlier result. With Persist queue across restarts turned on (it is off by default), the queue now really continues after a server restart. Security: starting and cancelling jobs, listing jobs and reading frames from library items now require an administrator; any signed-in user could do that before. API scripts that use a viewer account need an administrator's key. Saving while the AI service is offline keeps the selected model, settings export and import are complete, and the copy output codec, which stored PNG frames, is replaced by libx264. The plugin works with the current AI service container; fixes in the service itself come with the 1.8.3.43 Docker images, which are published separately. Alpha testers: this update replaces the alpha and does not contain its setup wizard, video comparison, library profiles or night mode. Requires Jellyfin 12.0 or newer. GPU, HDR and TV app playback remain unverified.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.8.3.43/JellyfinUpscalerPlugin-1.8.3.43.zip",
+        "checksum": "bb00075f0f97c7406cf5a7cf290d447c",
+        "timestamp": "2026-12-21T23:42:15Z"
+      },
+      {
         "version": "1.8.3.37",
         "changelog": "v1.8.3.37: Real-time upscaling now starts for users who are not Jellyfin administrators; the player read its settings through the admin-only plugin configuration and got a 403. Three security fixes: a library file name could run script in the admin dashboard, the library list and the job queue were open to every signed-in user, and the WebGPU AI mode sent the viewer's Jellyfin token to HuggingFace with its model downloads. New Pre-upscaled tab (from tumo07's PR #101). ImageSharp 4.1.3 replaces 3.x, which had open security advisories. In the AI service: AMD runs on ROCm, the NVIDIA and Intel images check at build time that their GPU provider loads, the Vulkan/ncnn path upscales correctly, and the model catalog names each model's licence (SPAN x2, Remacri x4 and CodeFormer are non-commercial upstream and are now marked so). Those parts need the 1.8.3.37 Docker image, which is not published as a release yet. Requires Jellyfin 12.0 or newer. Target-hardware playback, GPU and HDR acceptance remain unverified.",
         "targetAbi": "12.0.0.0",
