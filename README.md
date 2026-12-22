@@ -26,22 +26,22 @@
 Enhance video while you watch in Jellyfin Web, or save a higher-resolution copy for your TV, phone or tablet. Library jobs keep the original file and write the new version alongside it.
 
 > [!TIP]
-> **Have a question?** [Ask the support assistant](https://kuschel-code.github.io/JellyfinUpscalerPlugin/). Try “Why isn’t my GPU being used?” Open the site menu to browse all guides.
+> **Something not working?** [Paste your log on the website](https://kuschel-code.github.io/JellyfinUpscalerPlugin/). It names the cause, the log line that proves it and the steps to fix it, in English or German. You can also ask questions, by keyboard or microphone.
 
 ## Choose a release
 
 <table>
   <tr><th align="left">Version</th><th align="left">Installation</th></tr>
+  <tr>
+    <td><strong>Latest version</strong><br><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/latest">v1.8.3.43</a></td>
+    <td><a href="#installation"><strong>Installation guide</strong></a> · <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/latest">Release notes</a><br>For everyday use on Jellyfin 12. Install it from the Jellyfin catalog to get updates.</td>
+  </tr>
 <!-- latest-plugin:start -->
   <tr>
-    <td><strong>Latest version</strong><br><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.42-alpha.5">v1.8.3.42-alpha.5</a></td>
+    <td><strong>Alpha for testing</strong><br><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.42-alpha.5">v1.8.3.42-alpha.5</a></td>
     <td><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.8.3.42-alpha.5/JellyfinUpscalerPlugin-v1.8.3.42-alpha.5.zip"><strong>Download ZIP</strong></a> · <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.8.3.42-alpha.5/SHA256SUMS.txt">SHA‑256</a> · <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.42-alpha.5/CHANGELOG-alpha.md#install-on-a-test-server">Setup and rollback</a> · <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.42-alpha.5/README.md#ai-models">Models</a><br>Alpha 5 for test servers. Back up your settings before installing.</td>
   </tr>
 <!-- latest-plugin:end -->
-  <tr>
-    <td><strong>Stable</strong><br><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/latest">v1.8.3.43</a></td>
-    <td><a href="#installation"><strong>Installation guide</strong></a> · <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/latest">Release notes</a><br>For everyday use. Install from the Jellyfin catalog for stable updates.</td>
-  </tr>
 </table>
 
 ## Try Alpha 5
@@ -52,7 +52,7 @@ Use a **separate Jellyfin 12 test server**. The plugin ZIP and the AI service ar
 2. For Docker, select **Alpha 5** in the [command generator](https://kuschel-code.github.io/JellyfinUpscalerPlugin/hardware.html#configurator). It uses separate `rc-v1.8.3.42` images, including AMD ROCm and Vulkan, and keeps test data separate. Apple Silicon containers use CPU.
 3. Run the setup wizard, check the active provider and [compare two models on a short SDR clip](https://kuschel-code.github.io/JellyfinUpscalerPlugin/configuration.html#alpha-setup) before scheduling a library. See [measurements](https://kuschel-code.github.io/JellyfinUpscalerPlugin/lab.html) and [open reports](https://kuschel-code.github.io/JellyfinUpscalerPlugin/status.html#known-issues).
 
-**Support and automation** · [Ask AI](https://kuschel-code.github.io/JellyfinUpscalerPlugin/) can check a log locally and prepare an issue draft. Review redacted text before sharing it. [Five GitHub Actions reports](docs/ASSISTANTS.md) cover support, bug triage, model discovery, platform checks and release verification. They work on GitHub Free in this public repository. Optional Copilot profiles require access to a compatible client.
+**Support and automation** · The [log analysis](https://kuschel-code.github.io/JellyfinUpscalerPlugin/) runs in your browser. Your log stays there until you choose to send an excerpt to the AI, and you see the filtered text first. [Five GitHub Actions reports](docs/ASSISTANTS.md) cover support, bug triage, model discovery, platform checks and release verification. They work on GitHub Free in this public repository. Optional Copilot profiles require access to a compatible client.
 
 ## What you can do
 
@@ -190,7 +190,7 @@ To batch-upscale your low-resolution content:
 
 ## Features
 
-- **76 Curated AI Models**: Real-ESRGAN, SPAN, SwinIR, DAT2, EDVR-M, RealBasicVSR, AnimeSR, APISR, EDSR, FSRCNN, ESPCN, LapSRN (2x–8x)
+- **78 catalogued AI models**: Real-ESRGAN, SPAN, SwinIR, DAT2, EDVR-M, RealBasicVSR, AnimeSR, APISR, EDSR, FSRCNN, ESPCN, LapSRN (2x–8x)
 - **OpenModelDB Importer (v1.8.3.8+)**: browse 660+ community entries from the config page or the `:5000` dashboard — sha256-pinned, ZIP-aware; the opt-in `docker7-converter` image converts `.pth` models to ONNX with output verification; installs land in the ★ Favorites card
 - **Multi-Frame VSR**: 5-frame sliding window for temporal consistency (EDVR-M, RealBasicVSR, AnimeSR v2)
 - **Auto-Model Selection**: Picks best model per video based on genre (anime/live-action), resolution, and mode
@@ -219,7 +219,7 @@ To batch-upscale your low-resolution content:
 
 ## AI Models
 
-The service has 76 enhancement models and one object detector. Some models need separately downloaded weights. Check the [service catalog](https://kuschel-code.github.io/JellyfinUpscalerPlugin/models.html) before selecting a backend.
+The catalog has 78 models, one of them an object detector. Some models need separately downloaded weights. Check the [service catalog](https://kuschel-code.github.io/JellyfinUpscalerPlugin/models.html) before selecting a backend.
 
 | Category | Models | Scale | Speed | Best For |
 |----------|--------|-------|-------|----------|
@@ -233,7 +233,7 @@ The service has 76 enhancement models and one object detector. Some models need 
 | **Anime** | anime-compact-x4 | 4x | Fast | Lightweight anime |
 | **Multi-Frame VSR** | edvr-m-x4, realbasicvsr-x4, animesr-v2-x4 | 4x | Slow | Temporal consistency (5 frames) |
 | **OpenCV Classic** | edsr-x2/x3/x4, lapsrn-x2/x4/x8, fsrcnn-x2/x3/x4, espcn-x2/x3/x4 | 2-8x | Fast-Medium | CPU-only, lightweight |
-| **Vulkan/ncnn** | realesrgan-x4-vulkan, realesrgan-anime-x4-vulkan, span-x4-vulkan | 4x | Fast | AMD pre-RDNA2, Intel iGPU |
+| **Vulkan/ncnn** | ncnn-animevideo-x2, ncnn-realesrgan-x4, ncnn-realesrgan-anime-x4 | 2-4x | Fast (x2), slow (x4) | AMD pre-RDNA2, Intel iGPU. Only in the Vulkan image |
 
 The [community catalog](https://kuschel-code.github.io/JellyfinUpscalerPlugin/models-import.html) lists ONNX downloads and PyTorch conversion candidates. PyTorch files require the optional converter image. Check the license and architecture before importing.
 
@@ -284,7 +284,7 @@ The plugin and the AI service have separate release schedules. Check [Docker Hub
 |-----|-----|----------|
 | `:docker7` | NVIDIA CUDA 12.8 (TensorRT opt-in) | RTX 50/40/30/20, GTX 16/10 |
 | `:docker7-amd` | AMD ROCm 7.2 | RX 9000, RX 7000, RX 6000 (RDNA2+) |
-| `:docker7-intel` | Intel OpenVINO 2025.4 | Arc A-Series, Iris Xe, iGPU |
+| `:docker7-intel` | Intel OpenVINO 2025.4 | Arc, Iris Xe, UHD/HD Graphics from the 5th generation on |
 | `:docker7-apple` | ARM64 Optimized (multi-arch) | Apple M1–M5 (Docker=CPU, native=CoreML) |
 | `:docker7-vulkan` | Vulkan (ncnn) | AMD pre-RDNA2, Intel iGPU, any Vulkan GPU |
 | `:docker7-cpu` | Multi-threaded CPU (multi-arch) | Any platform (amd64/arm64) |
@@ -292,8 +292,9 @@ The plugin and the AI service have separate release schedules. Check [Docker Hub
 
 Choose a rolling tag or pin an image version.
 - `:docker7` — rolling tag family (Watchtower auto-updates)
-- `:docker7-v1.8.3.35` — example NVIDIA version pin
-- `:v1.8.3.35-<backend>` — published backend pin (e.g. `:v1.8.3.35-cpu`)
+- `:docker7-v1.8.3.43` — example NVIDIA version pin
+- `:v1.8.3.43-<backend>` — published backend pin (e.g. `:v1.8.3.43-intel`)
+- To go back, use the previous images: `:v1.8.3.35` for NVIDIA, `:v1.8.3.35-<backend>` for the others
 - `:rc-v<version>[-backend]` — release-candidate images, published ahead of a release when one is wanted; `:rc-v<version>-<commit>[-backend]` pins the exact build. Check which commit a candidate was built from (the container log's `Commit:` line, or `APP_COMMIT` in `docker inspect`). The first `:rc-v1.8.3.36…` build, from commit `0c22b85`, predates the AMD fix for issue #98: its AMD image still has the ROCm 6.2 base and runs on the CPU (issue #102). v1.8.3.33 to v1.8.3.35 went straight to release.
 
 CUDA is the default: keep `SKIP_TENSORRT=true`. Enable TensorRT only with compatible libraries in the image. See [Docker setup and controlled updates](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/main/docker-ai-service/README.md).
@@ -419,7 +420,7 @@ curl -X POST "$BASE/detect-mask?classes=animals&mode=box&pad=12" \
 
 ### Player Integration
 The in-player button lets you:
-- Select from **76 curated models** (+ hundreds importable from OpenModelDB) across 12 categories (Real-ESRGAN, SPAN, SwinIR, DAT2, EDVR-M, RealBasicVSR, AnimeSR, APISR, EDSR, LapSRN, FSRCNN, ESPCN, ncnn-Vulkan)
+- Select from **78 catalogued models** (+ hundreds importable from OpenModelDB) across 12 categories (Real-ESRGAN, SPAN, SwinIR, DAT2, EDVR-M, RealBasicVSR, AnimeSR, APISR, EDSR, LapSRN, FSRCNN, ESPCN, ncnn-Vulkan)
 - Choose scale factor (2x, 3x, 4x, 8x)
 - Toggle real-time upscaling and switch modes
 - Quick access via keyboard shortcuts (Alt+U, Alt+M)
@@ -438,6 +439,7 @@ The in-player button lets you:
 - A failed or cancelled job no longer deletes an earlier upscaled file, and with **Persist queue across restarts** turned on (off by default) the queue now really continues after a server restart.
 - Security: fourteen routes that start, list or cancel jobs or return frames from library items now require an administrator.
 - Saving while the AI service is offline keeps the selected model. Settings export and import are complete.
+- AI service (Docker images 1.8.3.43): the Intel image runs on HD and UHD Graphics up to the 10th generation again, the Vulkan image downloads its models and processes them in small tiles, and the recommendation names a model that uses your GPU. The AMD image uses ROCm 7.2 (issues #98, #102).
 
 **Fixed in v1.8.3.37:**
 - Real-time upscaling never started for users who are not administrators: the player read its settings through Jellyfin's admin-only plugin configuration (HTTP 403). It now reads `GET /Upscaler/config`, which carries only the player's settings and never the AI service URL, its token or the webhooks. Changing settings from the player menu still needs an administrator.
@@ -508,8 +510,8 @@ docker run --rm --gpus all nvidia/cuda:12.2.2-base-ubuntu22.04 nvidia-smi
 ### GPU not detected
 - **NVIDIA RTX 5000 (Blackwell)**: Requires CUDA 12.8+ — use latest `:docker7` image. Compute capability sm_120 auto-detected.
 - **NVIDIA RTX 4000/3000/2000**: Install `nvidia-container-toolkit`, use `--gpus all`. TensorRT is skipped by default — set `SKIP_TENSORRT=false` only when the image includes compatible TensorRT libraries. CUDA remains the default.
-- **Intel**: Use `:docker7-intel` tag with `--device=/dev/dri --group-add=render`. Check diagnostics: `curl http://YOUR_SERVER_IP:5000/gpu-verify`
-- **AMD**: Use `:docker7-amd` tag with `--device=/dev/kfd --device=/dev/dri`
+- **Intel**: Use `:docker7-intel` tag with `--device=/dev/dri --group-add <number>`. Get the number on the host with `stat -c '%g' /dev/dri/renderD128`; the name `render` stands for another ID inside the container. HD and UHD Graphics up to the 10th generation need image 1.8.3.43 or newer. Check diagnostics: `curl http://YOUR_SERVER_IP:5000/gpu-verify`
+- **AMD**: Use `:docker7-amd` tag with `--device=/dev/kfd --device=/dev/dri` and the numeric group IDs of both devices. Cards before RDNA2: use `:docker7-vulkan` with `ncnn-animevideo-x2`
 - **Apple Silicon** runs the Docker image on CPU. For Core ML, follow the [native Alpha 5 guide](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.42-alpha.5/docker-ai-service/NATIVE.md).
 - **Windows** users can start with Docker CPU or test NVIDIA CUDA on supported WSL2 setups. For compatible AMD, Intel and NVIDIA DirectX 12 devices, try the Alpha 5 native DirectML installer. The Linux ROCm and render-node instructions require a suitable Linux host.
 

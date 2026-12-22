@@ -13,7 +13,7 @@
   <h1>Deployment scenarios</h1>
   <p class="lead" style="color: var(--text-dim);">Copy-pasteable recipes for the four platforms this plugin is used on most.</p>
 
-  <div class="callout">v1.8.3.32 requires Jellyfin 12.0+. All seven Docker variants are available as <code>v1.8.3.32[-backend]</code> and <code>docker7[-backend]</code>. Back up configuration and retain the old image before updating. Target-server acceptance was waived; live-player, GPU and HDR behavior remain unverified. <a href="changelog.html">Release details</a>.</div>
+  <div class="callout">v1.8.3.43 requires Jellyfin 12.0+. All seven Docker variants are available as <code>v1.8.3.43[-backend]</code> and <code>docker7[-backend]</code>. Back up your configuration before updating. To go back, use <code>v1.8.3.35[-backend]</code>. NVIDIA, AMD, Intel Arc and HDR output remain unverified on real hardware. <a href="changelog.html">Release details</a>.</div>
 
   <h2>TrueNAS SCALE (25.x)</h2>
   <p>Runs Jellyfin as a custom app. The AI service goes in a second app.</p>
@@ -57,7 +57,7 @@
         <li><strong>Extra params:</strong> <code>--gpus all</code> (requires the nvidia-driver plugin)</li>
       </ul>
     </li>
-    <li>Install all six files from the published plugin ZIP in <code>/mnt/user/appdata/jellyfin/plugins/AI Upscaler Plugin_&lt;version&gt;/</code> (matches the LinuxServer.io container's plugin path).</li>
+    <li>Install all seven files from the published plugin ZIP in <code>/mnt/user/appdata/jellyfin/plugins/AI Upscaler Plugin_&lt;version&gt;/</code> (matches the LinuxServer.io container's plugin path).</li>
     <li><code>chown 99:100 -R</code> the plugin folder (Unraid's standard <code>nobody/users</code> UID).</li>
   </ol>
 

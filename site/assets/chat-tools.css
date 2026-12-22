@@ -49,3 +49,7 @@
   .chat-review { padding: 1rem; }
   .hc-hero .chat-mic { width: 44px; height: 44px; }
 }
+/* log lines in an answer wrap, pasted lines keep their breaks */
+.hc-msg pre { white-space: pre-wrap; margin: .5rem 0; }
+.hc-msg-user { white-space: pre-wrap; }
+.hc-msg .hc-srclabel { margin-right: .5rem; }

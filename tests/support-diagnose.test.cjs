@@ -162,6 +162,7 @@ const LINES = [
   ['plugin-abi', 'System.MissingMethodException: Method not found: MediaBrowser.Controller.Library'],
   ['player-script', "[WRN] AI Upscaler: Cannot write to /usr/share/jellyfin/web (read-only): Access to the path '/usr/share/jellyfin/web/index.html' is denied."],
   ['model-type', 'Warmup failed: [ONNXRuntimeError] : 2 : INVALID_ARGUMENT : Unexpected input data type. Actual: (tensor(float16)) , expected: (tensor(float))'],
+  ['model-size', 'Frame upscale failed: [ONNXRuntimeError] : 2 : INVALID_ARGUMENT : Got invalid dimensions for input: input index: 2 Got: 180 Expected: 256'],
   ['ncnn-image', 'ncnn is not installed; only the Vulkan image (docker7-vulkan) ships it'],
   ['no-model', '{"detail":"No model loaded. Please load a model first."}'],
   ['outside-library', '[WRN] ProcessVideo rejected: input path is outside every media library'],

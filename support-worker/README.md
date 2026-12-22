@@ -1,6 +1,6 @@
 # Support-chat Worker (free AI fallback via Cloudflare Workers AI)
 
-The website's support bot (`site/assets/support-bot.js`) answers from the local
+The website's chat (`site/assets/home-chat.js`) answers from the local
 knowledge base (`support-kb.json`) and live GitHub-issue search — no key, no
 backend, works offline. This Cloudflare Worker is an **optional** add-on: when the
 KB can't answer a question, the bot asks an LLM through this Worker.
@@ -19,7 +19,7 @@ bot. Model: `@cf/meta/llama-3.1-8b-instruct` (swap in `worker.js` if you like).
 3. **Settings → Bindings → Add → Workers AI** → variable name exactly **`AI`** →
    Save/Deploy. *(No secret, no key.)*
 4. Copy the Worker URL and put it into
-   [`site/assets/support-bot.js`](../site/assets/support-bot.js) at `HAIKU_ENDPOINT`,
+   [`site/assets/home-chat.js`](../site/assets/home-chat.js) at `WORKER`,
    then push. (Leave it `""` to keep the bot KB-only.)
 
 ## How it behaves

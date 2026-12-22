@@ -88,8 +88,8 @@
   }
   // The question for the AI. The excerpt comes last, so that a cut never removes the instructions.
   function logPrompt(text, note, lang) {
-    const head = 'Analyze this log of the Jellyfin AI Upscaler. Answer in ' + ({ de: 'German', fr: 'French', es: 'Spanish' }[lang] || 'English') + ' with exactly these parts:\n' +
-      '1. Problem: one sentence.\n2. Cause: why it happens. Quote the log line that proves it.\n3. Steps: numbered, with the exact command or setting for each step.\n4. Check: how the user sees that it works.\n' +
+    const head = 'Analyze this log of the Jellyfin AI Upscaler. Answer in ' + ({ de: 'German', fr: 'French', es: 'Spanish' }[lang] || 'English') + ' with exactly these four parts, each with a bold heading in that language:\n' +
+      'Problem: one sentence.\nCause: why it happens. Quote the log line that proves it.\nSteps: numbered, each with the exact command or setting. Every step must fix or narrow down this error. No general advice such as "check the logs".\nCheck: how the user sees that it works.\n' +
       'Look for the first error, later ones are often only consequences. If the log does not prove the cause, say so and name the one command whose output is missing. Do not invent settings, commands or versions.\n';
     const known = note ? 'The website already told the user: ' + note.replace(/\s+/g, ' ').slice(0, 300) + '\n' : '';
     return head + known + '\nLOG:\n' + condense(text, 3900 - head.length - known.length);

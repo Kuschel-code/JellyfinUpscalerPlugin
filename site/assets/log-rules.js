@@ -346,6 +346,12 @@
         UPDATE.en, "Model you added yourself: export it with float32 input and dynamic picture size."]],
       de: ["Das Modell bekommt Daten in einem Format, das es nicht annimmt.", "Ältere Images schickten halbe Genauigkeit (FP16) an Modelle, die volle Genauigkeit brauchen.", [
         UPDATE.de, "Selbst hinzugefügtes Modell: mit float32-Eingabe und variabler Bildgröße exportieren."]] },
+    { id: "model-size", kb: "onnx-reshape-fp16", at: "image", check: "clip", hides: ["model-type", "busy"],
+      re: /got invalid dimensions for input[^\n]*/i,
+      en: ["The model accepts only one fixed picture size, but gets another one.", "Images before 1.8.3.43 do not split the picture for such models. With a model of your own, the picture size was fixed during export.", [
+        UPDATE.en, "Still there? Choose a model with a free picture size: `nomosuni-compact-x2` or `realesrgan-x4`.", "Your own model: export it again with dynamic height and width (`dynamic_axes`)."]],
+      de: ["Das Modell nimmt nur eine feste Bildgröße an, bekommt aber eine andere.", "Images vor 1.8.3.43 zerlegen das Bild für solche Modelle nicht. Bei einem eigenen Modell wurde die Bildgröße beim Export festgelegt.", [
+        UPDATE.de, "Immer noch da? Ein Modell mit freier Bildgröße wählen: `nomosuni-compact-x2` oder `realesrgan-x4`.", "Eigenes Modell: mit variabler Höhe und Breite neu exportieren (`dynamic_axes`)."]] },
     { id: "model-broken", kb: "models-self-host", at: "service", check: "clip",
       re: /invalid_?graph[^\n]*|invalid or corrupt onnx[^\n]*|protobuf parsing failed[^\n]*/i,
       en: ["The model file is damaged or not a valid ONNX model.", "The download is incomplete, or the file was exported incorrectly.", [

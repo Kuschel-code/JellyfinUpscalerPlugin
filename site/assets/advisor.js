@@ -32,10 +32,11 @@
     const vulkan = backend === 'vulkan';
     if (backend === 'amd') notes.push('Confirm a supported ROCm runtime and ROCMExecutionProvider after loading an ONNX model. Try Vulkan with an ncnn model if the runtime fails.');
     if (backend === 'intel') notes.push('Check the OpenVINO device after loading the model. Shared memory does not guarantee GPU inference.');
-    if (vulkan) notes.push('Load an ncnn model with both model files and verify Vulkan activity. These options use a fixed 4× scale.');
+    if (vulkan) notes.push('The service downloads the model. Only ncnn models use the GPU in the Vulkan image. Check /status after loading.');
     const constrained = cpu || memory < 6 || height >= 1080;
-    const scale = vulkan ? 4 : 2;
-    const quality = vulkan ? (anime ? 'ncnn-realesrgan-anime-x4' : 'ncnn-realesrgan-x4') :
+    const small = vulkan && constrained;
+    const scale = vulkan && !small ? 4 : 2;
+    const quality = small ? 'ncnn-animevideo-x2' : vulkan ? (anime ? 'ncnn-realesrgan-anime-x4' : 'ncnn-realesrgan-x4') :
       (anime ? 'apisr-anime-x2' : 'realesrgan-x2-plus');
     const lighter = cpu ? 'fsrcnn-x2' : 'nomosuni-compact-x2';
     const primary = vulkan || !constrained ? quality : lighter;
@@ -51,7 +52,7 @@
       reasoning: notes,
       comparison: { backend: vulkan ? 'cpu' : backend, model: alternative, scale: vulkan ? 2 : scale,
         dockerTag: vulkan ? prefix + '-cpu' : tag,
-        tradeoff: vulkan ? 'A CPU fallback with less enlargement. Switch images for this test.' :
+        tradeoff: vulkan ? 'A fallback on the CPU. Switch images for this test.' :
           primary === quality ? 'Try the compact model if processing time or memory use is too high.' :
           anime ? 'Try a model trained for animation. Compare line edges and motion on the same clip.' :
             'Try a heavier model for texture detail. Watch for ringing and longer processing times.' }
