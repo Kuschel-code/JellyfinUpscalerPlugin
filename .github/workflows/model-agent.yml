@@ -42,8 +42,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 "$AGENT/test_agent.py"
-          tag=$(python3 "$AGENT/prepare.py" base)
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          python3 "$AGENT/prepare.py" base > base.txt
+          cat base.txt >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         id: source
         with:
@@ -58,10 +58,14 @@ jobs:
       - id: run
         name: Discover, verify and compare models
         working-directory: candidate
+        env:
+          PAUSED: ${{ steps.base.outputs.paused }}
         run: |
           python3 "$AGENT/scan.py" ../omdb "$MODE"
           cat report.md >> "$GITHUB_STEP_SUMMARY"
-          if jq -e 'type == "object"' decision.json > /dev/null; then
+          if [ "$PAUSED" = yes ]; then
+            echo "Publishing is paused: the stable release is newer than the newest alpha. This run only compared models. Publish a reviewed alpha to continue." >> "$GITHUB_STEP_SUMMARY"
+          elif jq -e 'type == "object"' decision.json > /dev/null; then
             echo "selected=yes" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
