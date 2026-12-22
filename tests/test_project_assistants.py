@@ -1,3 +1,4 @@
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -28,6 +29,23 @@ class Reports(unittest.TestCase):
 
     def test_newest_numeric_alpha(self):
         items = [dict(prerelease=True, draft=False, tag_name=f"v1.8.3.{i}-alpha.4") for i in [9, 41, 12]]
-        with patch.object(assistants, "api", return_value=items), patch.object(assistants, "verify_alpha") as verify:
+        with patch.object(assistants, "api", return_value=items), patch.object(assistants, "verify_alpha", return_value="") as verify, \
+                patch.object(assistants, "verify_stable", return_value=""):
             assistants.report("Release Manager")
             verify.assert_called_once_with(items[1])
+
+    def test_a_feed_that_points_elsewhere_fails_the_stable_check(self):
+        row = dict(tag_name="v1.8.3.43", draft=False, prerelease=False)
+        good = dict(version="1.8.3.43", checksum="0" * 32, targetAbi="12.0.0.0",
+                    sourceUrl=f"{assistants.ROOT}/releases/download/v1.8.3.43/plugin.zip")
+        for name, entries in {
+            "differ": [good, dict(good, checksum="1" * 32), good],
+            "latest stable": [dict(good, version="1.8.3.37")] * 3,
+            "do not point": [dict(good, sourceUrl="https://example.org/plugin.zip")] * 3,
+        }.items():
+            feeds = [json.dumps([dict(versions=[entry])]) for entry in entries]
+            with self.subTest(name), patch.object(assistants, "source", side_effect=feeds), \
+                    patch.object(assistants.subprocess, "run") as download:
+                with self.assertRaisesRegex(ValueError, name):
+                    assistants.verify_stable(row)
+                download.assert_not_called()
