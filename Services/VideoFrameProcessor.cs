@@ -304,12 +304,12 @@ namespace JellyfinUpscalerPlugin.Services
                 }
                 else
                 {
-                    var upscale = await _upscalerCore.UpscaleImageDetailedAsync(
-                        frameData, options.Model, options.ScaleFactor, cancellationToken, allowLocalFallback: false);
+                    var upscale = await _upscalerCore.UpscaleImageAsync(
+                        frameData, options.Model, options.ScaleFactor, cancellationToken);
                     if (!upscale.UsedAi)
                     {
                         throw new AiUpscalingUnavailableException(
-                            $"Docker AI service did not produce an upscaled frame: {upscale.FallbackReason ?? "unknown reason"}");
+                            $"Docker AI service did not produce an upscaled frame: {upscale.Error}");
                     }
                     upscaledData = upscale.Data;
                 }

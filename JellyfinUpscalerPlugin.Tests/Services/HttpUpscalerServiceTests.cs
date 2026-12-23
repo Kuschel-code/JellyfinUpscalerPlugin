@@ -309,7 +309,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         }
 
         [Fact]
-        public async Task DownloadModelAsync_ReturnsFalse_AfterAllRetriesExhausted()
+        public async Task DownloadModelAsync_SaysWhy_AfterAllRetriesExhausted()
         {
             // maxRetries = 1 → 2 total attempts
             var mockHttp = new MockHttpMessageHandler();
@@ -320,16 +320,16 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             using var service = CreateService(httpClient);
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            var result = await service.DownloadModelAsync("realesrgan-x4", cts.Token);
+            var error = await service.DownloadModelAsync("realesrgan-x4", cts.Token);
 
-            result.Should().BeFalse();
+            error.Should().Be("Network unreachable");
             mockHttp.GetMatchCount(matcher).Should().Be(2);
         }
 
         [Fact]
-        public async Task DownloadModelAsync_ReturnsFalse_OnClientError_WithoutRetry()
+        public async Task DownloadModelAsync_ReportsAClientError_WithoutRetry()
         {
-            // 4xx client error → no retry, returns false immediately after 1 call
+            // 4xx client error → no retry, reported after 1 call
             var mockHttp = new MockHttpMessageHandler();
             var matcher = mockHttp.When("http://localhost:5000/models/download")
                                   .Respond(HttpStatusCode.BadRequest);
@@ -337,9 +337,9 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             using var httpClient = mockHttp.ToHttpClient();
             using var service = CreateService(httpClient);
 
-            var result = await service.DownloadModelAsync("nonexistent-model");
+            var error = await service.DownloadModelAsync("nonexistent-model");
 
-            result.Should().BeFalse();
+            error.Should().Be("HTTP 400");
             mockHttp.GetMatchCount(matcher).Should().Be(1);
         }
 
@@ -367,10 +367,28 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             mockHttp.VerifyNoOutstandingExpectation();
         }
 
+        [Theory]
+        [InlineData(HttpStatusCode.Forbidden, """{"detail":"Invalid or missing API token"}""", "HTTP 403: Invalid or missing API token")]
+        [InlineData(HttpStatusCode.NotFound, "", "HTTP 404")]
+        [InlineData(HttpStatusCode.BadGateway, "<h1>Bad gateway</h1>", "HTTP 502: <h1>Bad gateway</h1>")]
+        public async Task EnsureModelAsync_PassesOnWhatTheServiceSaid(HttpStatusCode status, string body, string expected)
+        {
+            // Users saw "could not load model" for a wrong token and had nowhere to look.
+            using var mockHttp = new MockHttpMessageHandler();
+            mockHttp.When("http://localhost:5000/status").Respond("application/json", "{}");
+            mockHttp.When("http://localhost:5000/models/*").Respond(status, "application/json", body);
+            using var client = mockHttp.ToHttpClient();
+            using var service = CreateService(client);
+            service.DelayAsync = (_, _) => Task.CompletedTask;
+
+            (await service.EnsureModelAsync("fsrcnn-x2")).Should().Be(expected);
+            (await service.EnsureModelLoadedAsync("fsrcnn-x2")).Should().BeFalse();
+        }
+
         // ── LoadModelAsync ─────────────────────────────────────────────────────────
 
         [Fact]
-        public async Task LoadModelAsync_ReturnsFalse_OnNetworkError()
+        public async Task LoadModelAsync_SaysWhy_OnNetworkError()
         {
             var mockHttp = new MockHttpMessageHandler();
             mockHttp.When("http://localhost:5000/models/load")
@@ -380,13 +398,13 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             using var service = CreateService(httpClient);
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            var result = await service.LoadModelAsync("realesrgan-x4", true, 0, cts.Token);
+            var error = await service.LoadModelAsync("realesrgan-x4", true, 0, cts.Token);
 
-            result.Should().BeFalse();
+            error.Should().Be("Connection refused");
         }
 
         [Fact]
-        public async Task LoadModelAsync_ReturnsTrue_OnSuccess()
+        public async Task LoadModelAsync_ReportsNothing_OnSuccess()
         {
             var mockHttp = new MockHttpMessageHandler();
             mockHttp.When("http://localhost:5000/models/load")
@@ -395,9 +413,9 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             using var httpClient = mockHttp.ToHttpClient();
             using var service = CreateService(httpClient);
 
-            var result = await service.LoadModelAsync("realesrgan-x4", true, 0);
+            var error = await service.LoadModelAsync("realesrgan-x4", true, 0);
 
-            result.Should().BeTrue();
+            error.Should().BeNull();
         }
 
         // ── IsServiceAvailableAsync — health caching ───────────────────────────────

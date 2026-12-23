@@ -229,24 +229,17 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
                     // Pick appropriate scale: 2x for slightly low-res, 4x for very low-res
                     int scale = (width < 300 || height < 400) ? 4 : 2;
 
-                    // v1.8.3.22 - the detailed call, because UpscaleImageAsync never returns
-                    // null: on any failure it hands back a Lanczos resize, or the untouched
-                    // original. Storing that as "<name>_upscaled" made the scan filter skip
-                    // the image on every future run - one AI-service outage mid-run used to
-                    // poison the rest of the library with results that were never AI and
-                    // would never be retried.
-                    var upscale = await _upscalerCore.UpscaleImageDetailedAsync(originalData, "auto", scale, cancellationToken);
-                    var upscaledData = upscale.Data;
-
+                    var upscale = await _upscalerCore.UpscaleImageAsync(originalData, "auto", scale, cancellationToken);
                     if (!upscale.UsedAi)
                     {
                         failCount++;
                         _logger.LogWarning(
                             "AI Upscaler Images: skipping {Type} for {Name} - no AI result ({Reason}). " +
                             "Nothing was written, so the next run retries it.",
-                            imageType, item.Name, upscale.FallbackReason ?? "unknown");
+                            imageType, item.Name, upscale.Error);
+                        _ = _upscalerCore.SendWebhookAsync("failure", $"{item.Name} ({imageType})", false, upscale.Error);
                     }
-                    else if (upscaledData != null && upscaledData.Length > 0)
+                    else
                     {
                         var dir = Path.GetDirectoryName(imagePath) ?? "";
                         var ext = Path.GetExtension(imagePath);
@@ -257,7 +250,7 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
                         var partial = PartialOutput.PathFor(outputPath);
                         try
                         {
-                            await File.WriteAllBytesAsync(partial, upscaledData, cancellationToken);
+                            await File.WriteAllBytesAsync(partial, upscale.Data, cancellationToken);
                             PartialOutput.Commit(partial, outputPath);
                         }
                         finally
@@ -271,14 +264,6 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
 
                         // Fire webhook (fire-and-forget)
                         _ = _upscalerCore.SendWebhookAsync("complete", $"{item.Name} ({imageType})", true);
-                    }
-                    else
-                    {
-                        failCount++;
-                        _logger.LogWarning("AI Upscaler Images: Empty result for {Type} of {Name}", imageType, item.Name);
-
-                        // Fire webhook (fire-and-forget)
-                        _ = _upscalerCore.SendWebhookAsync("failure", $"{item.Name} ({imageType})", false, "Empty result");
                     }
                 }
                 catch (OperationCanceledException)

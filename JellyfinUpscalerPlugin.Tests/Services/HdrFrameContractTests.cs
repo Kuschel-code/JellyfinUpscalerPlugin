@@ -157,9 +157,9 @@ public class HdrFrameContractTests
             var frames = Path.Combine(root, "out"); Directory.CreateDirectory(frames);
             var input = Path.Combine(root, "frame.png"); await File.WriteAllBytesAsync(input, Ramp());
             var core = new Mock<IUpscalerCore>();
-            core.Setup(c => c.UpscaleImageDetailedAsync(
-                    It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), false))
-                .ReturnsAsync(new ImageUpscaleResult(Ramp(), false, "service unavailable"));
+            core.Setup(c => c.UpscaleImageAsync(
+                    It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(ImageUpscaleResult.Failed("service unavailable"));
             var processor = new VideoFrameProcessor(
                 NullLogger.Instance, "not-used", core.Object, null!, new Mock<IHttpClientFactory>().Object,
                 new ConcurrentDictionary<string, bool>());

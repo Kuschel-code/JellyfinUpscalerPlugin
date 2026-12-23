@@ -246,11 +246,8 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             // replaced it with "Frame upscaling failed" / "Frame benchmark failed". The user
             // sees a broken feature instead of a model they need to load.
             var ctrl = RepoFile("Controllers", "UpscalerController.cs");
-            ctrl.Should().Contain("ReadServiceDetailAsync",
-                "the helper that recovers the service's own message");
-            Regex.Matches(ctrl, @"ReadServiceDetailAsync\(").Count
-                .Should().BeGreaterThanOrEqualTo(3,
-                    "defined once and used by the upscale-frame and benchmark-frame proxies");
+            Regex.Matches(ctrl, @"ServiceReply\.DetailAsync\(response\)").Count
+                .Should().BeGreaterThanOrEqualTo(2, "used by the upscale-frame and benchmark-frame proxies");
             ctrl.Should().NotContain("StatusCode((int)response.StatusCode, \"Frame upscaling failed\")",
                 "the bare message discarded the diagnosis");
         }

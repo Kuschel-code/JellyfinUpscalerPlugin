@@ -68,9 +68,9 @@ public sealed class AiFrameOutputTests
             Directory.CreateDirectory(output);
             await File.WriteAllBytesAsync(source, Png(3, 2));
             var core = new Mock<IUpscalerCore>();
-            core.Setup(c => c.UpscaleImageDetailedAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<int>(),
-                    It.IsAny<CancellationToken>(), false))
-                .ReturnsAsync(new ImageUpscaleResult(new byte[] { 1, 2, 3 }, true, null));
+            core.Setup(c => c.UpscaleImageAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ImageUpscaleResult(new byte[] { 1, 2, 3 }, "span-x4", null));
             var processor = new VideoFrameProcessor(NullLogger.Instance, "never-executed", core.Object, null!, null!, new());
             await Assert.ThrowsAsync<UnknownImageFormatException>(() => processor.UpscaleSingleFrameAsync(
                 source, output, new VideoProcessingOptions(), false, CancellationToken.None));

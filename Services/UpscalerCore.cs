@@ -9,8 +9,6 @@ using Microsoft.Extensions.Logging;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.MediaEncoding;
 using MediaBrowser.Model.IO;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Processing;
 using JellyfinUpscalerPlugin.Models;
 
 namespace JellyfinUpscalerPlugin.Services
@@ -53,19 +51,18 @@ namespace JellyfinUpscalerPlugin.Services
     public record FilterPick(string Preset, string Reason);
 
     /// <summary>
-    /// v1.8.3.22 - an image upscale AND whether AI actually produced it.
-    ///
-    /// UpscaleImageAsync returns byte[] and never null: on any failure it falls back to a
-    /// Lanczos resize, and as a last resort to the untouched input. A caller holding only
-    /// bytes cannot tell those apart - so ImageUpscaleScanTask stored Lanczos output as
-    /// "&lt;name&gt;_upscaled", counted it a success, fired the completion webhook, and its scan
-    /// filter then skipped that image forever. One AI-service outage mid-run poisoned the
-    /// rest of the library with resizes that would never be retried.
+    /// The picture the AI service made, or why there is none. There is deliberately no local
+    /// resize to fall back on: it was stored as an AI result, counted as a success and never
+    /// tried again (v1.8.3.22), and it made "Test Upscale" succeed without a service.
     /// </summary>
-    /// <param name="Data">The image bytes, whatever produced them.</param>
-    /// <param name="UsedAi">False when this is a Lanczos resize or the untouched original.</param>
-    /// <param name="FallbackReason">Why AI did not produce it (null when UsedAi is true).</param>
-    public record ImageUpscaleResult(byte[] Data, bool UsedAi, string? FallbackReason);
+    /// <param name="Data">The upscaled image, empty when <paramref name="Error"/> is set.</param>
+    /// <param name="Model">The model that made it, which can be one of the fallback chain.</param>
+    /// <param name="Error">Why there is no picture; null on success.</param>
+    public record ImageUpscaleResult(byte[] Data, string? Model, string? Error)
+    {
+        public bool UsedAi => Error == null;
+        public static ImageUpscaleResult Failed(string reason) => new(Array.Empty<byte>(), null, reason);
+    }
 
     public class UpscalerCore : IUpscalerCore, IDisposable
     {
@@ -172,95 +169,50 @@ namespace JellyfinUpscalerPlugin.Services
         }
 
         /// <summary>
-        /// Upscale an image using the Docker AI service.
+        /// Upscale an image with the AI service, trying the configured fallback models in turn.
+        /// Never throws for a service problem: the result then says what the service answered.
         /// </summary>
-        /// <param name="imageData">Raw image bytes</param>
-        /// <param name="model">Model name (optional)</param>
-        /// <param name="scale">Scale factor (2 or 4)</param>
-        /// <param name="cancellationToken">Cancellation token</param>
-        /// <returns>Upscaled image bytes</returns>
-        /// <summary>
-        /// v1.8.3.22 - the upscale AND whether AI produced it. Prefer this over
-        /// <see cref="UpscaleImageAsync"/> anywhere the answer gets STORED or reported,
-        /// because that overload cannot distinguish an AI result from a Lanczos resize.
-        ///
-        /// The first cut of this carried the flag in instance fields. A lock kept the two
-        /// fields consistent but not their PAIRING across the await, so two concurrent
-        /// callers could swap results. Both overloads now share a private core that returns
-        /// the flag with the bytes - no shared state, correct under any concurrency.
-        /// </summary>
-        public Task<ImageUpscaleResult> UpscaleImageDetailedAsync(
-            byte[] imageData, string model = "auto", int scale = 2, CancellationToken cancellationToken = default,
-            bool allowLocalFallback = true)
-            => UpscaleImageCoreAsync(imageData, model, scale, cancellationToken, allowLocalFallback);
-
-        public async Task<byte[]> UpscaleImageAsync(byte[] imageData, string model = "auto", int scale = 2, CancellationToken cancellationToken = default)
-            => (await UpscaleImageCoreAsync(imageData, model, scale, cancellationToken)).Data;
-
-        private async Task<ImageUpscaleResult> UpscaleImageCoreAsync(byte[] imageData, string model = "auto", int scale = 2,
-            CancellationToken cancellationToken = default, bool allowLocalFallback = true)
+        public async Task<ImageUpscaleResult> UpscaleImageAsync(byte[] imageData, string model = "auto", int scale = 2,
+            CancellationToken cancellationToken = default)
         {
             var stopwatch = Stopwatch.StartNew();
-            string failureReason = "no usable upscaler in the model chain";
+            var failureReason = "no usable upscaler in the model chain";
 
-            try
+            foreach (var candidateModel in BuildModelChain(model == "auto" ? ResolveAutoModel() : model))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                // Resolve "auto" to the best model for the content
-                var effectiveModel = model == "auto" ? ResolveAutoModel() : model;
-
-                // Build model chain: primary model + fallback chain from config
-                var modelChain = BuildModelChain(effectiveModel);
-
-                foreach (var candidateModel in modelChain)
+                try
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    try
+                    _logger.LogDebug("Trying model {Model} for image upscale ({Size} bytes, scale={Scale})",
+                        candidateModel, imageData.Length, scale);
+
+                    var loadError = await _httpUpscaler.EnsureModelAsync(candidateModel, cancellationToken);
+                    if (loadError != null)
                     {
-                        _logger.LogDebug("Trying model {Model} for image upscale ({Size} bytes, scale={Scale})",
-                            candidateModel, imageData.Length, scale);
-
-                        var modelLoaded = await _httpUpscaler.EnsureModelLoadedAsync(candidateModel, cancellationToken);
-                        if (!modelLoaded)
-                        {
-                            cancellationToken.ThrowIfCancellationRequested();
-                            failureReason = $"could not load model {candidateModel}";
-                            _logger.LogWarning("Could not load model {Model}, trying next in chain", candidateModel);
-                            continue;
-                        }
-
-                        var result = await _httpUpscaler.UpscaleImageAsync(imageData, scale, cancellationToken, requireSuccess: true);
-
-                        if (result != null && result.Length > 0)
-                        {
-                            stopwatch.Stop();
-                            _logger.LogInformation("Image upscaled with {Model}: {InputSize} -> {OutputSize} bytes in {Time}ms",
-                                candidateModel, imageData.Length, result.Length, stopwatch.ElapsedMilliseconds);
-                            return new ImageUpscaleResult(result, true, null);
-                        }
-
-                        failureReason = $"model {candidateModel} returned no image";
-                        _logger.LogWarning("Model {Model} returned empty result, trying next", candidateModel);
+                        failureReason = $"could not load model {candidateModel}: {loadError}";
+                        _logger.LogWarning("Could not load model {Model} ({Error}), trying next in chain", candidateModel, loadError);
+                        continue;
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException && modelChain.IndexOf(candidateModel) < modelChain.Count - 1)
+
+                    var result = await _httpUpscaler.UpscaleImageAsync(imageData, scale, cancellationToken, requireSuccess: true);
+                    if (result is { Length: > 0 })
                     {
-                        failureReason = ex.Message;
-                        _logger.LogWarning(ex, "Model {Model} failed, trying next in fallback chain", candidateModel);
+                        _logger.LogInformation("Image upscaled with {Model}: {InputSize} -> {OutputSize} bytes in {Time}ms",
+                            candidateModel, imageData.Length, result.Length, stopwatch.ElapsedMilliseconds);
+                        return new ImageUpscaleResult(result, candidateModel, null);
                     }
+
+                    failureReason = $"model {candidateModel} returned no image";
+                    _logger.LogWarning("Model {Model} returned empty result, trying next", candidateModel);
                 }
-
-                _logger.LogError("AI model chain failed: {Reason}", failureReason);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                failureReason = ex.Message;
-                _logger.LogError(ex, "AI upscaling failed");
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    failureReason = ex.Message;
+                    _logger.LogWarning(ex, "Model {Model} failed, trying next in fallback chain", candidateModel);
+                }
             }
 
-            // Video/library jobs must not pay for a CPU resize that they will reject anyway.
-            cancellationToken.ThrowIfCancellationRequested();
-            var fallback = allowLocalFallback ? await FallbackResizeAsync(imageData, scale) : Array.Empty<byte>();
-            return new ImageUpscaleResult(fallback, false, failureReason);
+            _logger.LogError("AI model chain failed: {Reason}", failureReason);
+            return ImageUpscaleResult.Failed(failureReason);
         }
 
         /// <summary>
@@ -767,31 +719,6 @@ namespace JellyfinUpscalerPlugin.Services
             // HD content where we don't have genre signal — no filter beats a wrong filter.
             _logger.LogDebug("Auto-filter: no strong signal -> none");
             return new FilterPick("none", "No strong signal - no filter beats a wrong one");
-        }
-
-        /// <summary>
-        /// Fallback resize using ImageSharp when AI service is unavailable.
-        /// </summary>
-        private async Task<byte[]> FallbackResizeAsync(byte[] imageData, int scale)
-        {
-            try
-            {
-                using var image = Image.Load(imageData);
-                var newWidth = image.Width * scale;
-                var newHeight = image.Height * scale;
-                
-                image.Mutate(x => x.Resize(newWidth, newHeight, KnownResamplers.Lanczos3));
-                
-                using var outputStream = new MemoryStream();
-                await image.SaveAsPngAsync(outputStream);
-                return outputStream.ToArray();
-            }
-            catch (Exception ex)
-            {
-                // Known silent fallback: returning original bytes unmodified when all resize paths fail
-                _logger.LogError(ex, "Fallback resize also failed, returning original image unmodified");
-                return imageData; // Return original as last resort
-            }
         }
 
         /// <summary>

@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -12,7 +13,6 @@ namespace JellyfinUpscalerPlugin.Services
 {
     /// <summary>
     /// HTTP-based upscaler service that communicates with the AI Upscaler Docker container.
-    /// v1.5.5.7 - Health caching, retry logic for all endpoints, multi-GPU support.
     /// </summary>
     public class HttpUpscalerService : IDisposable
     {
@@ -116,7 +116,6 @@ namespace JellyfinUpscalerPlugin.Services
                 Timeout = TimeSpan.FromMinutes(5)
             };
 
-            _logger.LogInformation("HttpUpscalerService v1.5.5.7 initialized");
         }
 
         private HttpClient GetClient()
@@ -235,18 +234,22 @@ namespace JellyfinUpscalerPlugin.Services
         private DateTime _confirmedAt;
         private static readonly TimeSpan ConfirmedModelGrace = TimeSpan.FromMinutes(2);
 
-        private bool Confirm(string model)
+        private void Confirm(string model)
         {
             _confirmedModel = model;
             _confirmedAt = DateTime.UtcNow;
-            return true;
         }
 
-        /// <summary>
-        /// Ensure the specified model is downloaded and loaded on the AI service.
-        /// Skips if the model is already the active model. Thread-safe via SemaphoreSlim.
-        /// </summary>
+        /// <summary>True when the model is the active one, see <see cref="EnsureModelAsync"/>.</summary>
         public async Task<bool> EnsureModelLoadedAsync(string modelName, CancellationToken cancellationToken = default)
+            => await EnsureModelAsync(modelName, cancellationToken) == null;
+
+        /// <summary>
+        /// Download the model if needed and make it the active one. Thread-safe via SemaphoreSlim.
+        /// Returns null when it is active, otherwise the reason: a refused token used to reach the
+        /// user as "could not load model".
+        /// </summary>
+        public async Task<string?> EnsureModelAsync(string modelName, CancellationToken cancellationToken = default)
         {
             await _modelLoadSemaphore.WaitAsync(cancellationToken);
             try
@@ -257,7 +260,8 @@ namespace JellyfinUpscalerPlugin.Services
                 cancellationToken.ThrowIfCancellationRequested();
                 if (status?.CurrentModel == modelName)
                 {
-                    return Confirm(modelName);
+                    Confirm(modelName);
+                    return null;
                 }
                 if (status == null && _confirmedModel == modelName &&
                     DateTime.UtcNow - _confirmedAt < ConfirmedModelGrace)
@@ -265,17 +269,16 @@ namespace JellyfinUpscalerPlugin.Services
                     // No answer is not "another model": a busy service misses a status call, and
                     // reloading then rebuilds the session under every frame still in flight. If the
                     // model really is gone, the upscale request itself says so.
-                    return true;
+                    return null;
                 }
 
                 _logger.LogInformation("Switching AI model to: {Model}", modelName);
 
                 // Download model if needed (idempotent — skips if already downloaded)
-                var downloaded = await DownloadModelAsync(modelName, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                if (!downloaded)
+                var downloadError = await DownloadModelAsync(modelName, cancellationToken);
+                if (downloadError != null)
                 {
-                    _logger.LogWarning("Failed to download model {Model}, attempting load anyway", modelName);
+                    _logger.LogWarning("Failed to download model {Model} ({Error}), attempting load anyway", modelName, downloadError);
                 }
 
                 // Load the model
@@ -283,19 +286,17 @@ namespace JellyfinUpscalerPlugin.Services
                 var useGpu = config?.HardwareAcceleration ?? true;
                 var gpuDeviceId = config?.GpuDeviceIndex ?? 0;
 
-                var loaded = await LoadModelAsync(modelName, useGpu, gpuDeviceId, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                if (loaded)
+                var loadError = await LoadModelAsync(modelName, useGpu, gpuDeviceId, cancellationToken);
+                if (loadError == null)
                 {
                     _logger.LogInformation("Model {Model} loaded successfully", modelName);
                     Confirm(modelName);
-                }
-                else
-                {
-                    _logger.LogError("Failed to load model {Model}", modelName);
+                    return null;
                 }
 
-                return loaded;
+                _logger.LogError("Failed to load model {Model}: {Error}", modelName, loadError);
+                // Without the file the load only reports that it is missing; the download knows why.
+                return downloadError ?? loadError;
             }
             finally
             {
@@ -408,88 +409,46 @@ namespace JellyfinUpscalerPlugin.Services
             return null;
         }
 
-        /// <summary>
-        /// Request the AI service to download a model.
-        /// Retries once on transient network errors with a 2-second back-off.
-        /// </summary>
-        public async Task<bool> DownloadModelAsync(string modelName, CancellationToken cancellationToken = default)
+        /// <summary>Let the AI service download a model. Returns null, or what went wrong.</summary>
+        public Task<string?> DownloadModelAsync(string modelName, CancellationToken cancellationToken = default)
+            => PostModelRequestAsync(GetDownloadClient(), "/models/download", cancellationToken, ("model_name", modelName));
+
+        /// <summary>Let the AI service load a model. Returns null, or what went wrong.</summary>
+        public Task<string?> LoadModelAsync(string modelName, bool useGpu = true, int gpuDeviceId = 0, CancellationToken cancellationToken = default)
+            => PostModelRequestAsync(GetClient(), "/models/load", cancellationToken, ("model_name", modelName),
+                ("use_gpu", useGpu ? "true" : "false"), ("gpu_device_id", gpuDeviceId.ToString(CultureInfo.InvariantCulture)));
+
+        /// <summary>Post a model request and repeat it once after a transient error.</summary>
+        private async Task<string?> PostModelRequestAsync(HttpClient client, string path, CancellationToken cancellationToken,
+            params (string Name, string Value)[] fields)
         {
-            var baseUrl = GetServiceUrl();
-            const int maxRetries = 1;
-            for (int attempt = 0; attempt <= maxRetries; attempt++)
+            var url = GetServiceUrl() + path;
+            for (var attempt = 1; ; attempt++)
             {
+                string error;
                 try
                 {
                     using var content = new MultipartFormDataContent();
-                    content.Add(new StringContent(modelName), "model_name");
-                    using var response = await GetDownloadClient()
-                        .PostAsync($"{baseUrl}/models/download", content, cancellationToken);
-                    if (response.IsSuccessStatusCode) return true;
-                    // Don't retry on 4xx client errors
-                    if ((int)response.StatusCode < 500) return false;
+                    foreach (var (name, value) in fields) content.Add(new StringContent(value), name);
+                    using var response = await client.PostAsync(url, content, cancellationToken);
+                    if (response.IsSuccessStatusCode) return null;
+                    error = await ServiceReply.DescribeAsync(response, cancellationToken);
+                    // Asking again does not change a 4xx answer.
+                    if ((int)response.StatusCode < 500) return error;
                 }
-                catch (TaskCanceledException)
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
-                    break;
+                    return "the AI service did not answer in time";
                 }
                 catch (HttpRequestException ex)
                 {
-                    _logger.LogWarning(ex, "Transient error downloading model {Model} (attempt {Attempt})", modelName, attempt + 1);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Failed to download model {Model}", modelName);
-                    return false;
+                    error = ex.Message;
                 }
 
-                if (attempt < maxRetries)
-                    await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+                _logger.LogWarning("AI service request {Path} failed (attempt {Attempt}): {Error}", path, attempt, error);
+                if (attempt == 2) return error;
+                await DelayAsync(TimeSpan.FromSeconds(2), cancellationToken);
             }
-
-            _logger.LogError("All attempts to download model {Model} failed", modelName);
-            return false;
-        }
-
-        /// <summary>
-        /// Request the AI service to load a model.
-        /// Retries once on transient network errors with a 2-second back-off.
-        /// </summary>
-        public async Task<bool> LoadModelAsync(string modelName, bool useGpu = true, int gpuDeviceId = 0, CancellationToken cancellationToken = default)
-        {
-            var baseUrl = GetServiceUrl();
-            const int maxRetries = 1;
-            for (int attempt = 0; attempt <= maxRetries; attempt++)
-            {
-                try
-                {
-                    using var content = new MultipartFormDataContent();
-                    content.Add(new StringContent(modelName), "model_name");
-                    content.Add(new StringContent(useGpu.ToString().ToLower()), "use_gpu");
-                    content.Add(new StringContent(gpuDeviceId.ToString()), "gpu_device_id");
-                    using var response = await GetClient().PostAsync($"{baseUrl}/models/load", content, cancellationToken);
-                    if (response.IsSuccessStatusCode) return true;
-                    if ((int)response.StatusCode < 500) return false;
-                }
-                catch (TaskCanceledException)
-                {
-                    break;
-                }
-                catch (HttpRequestException ex)
-                {
-                    _logger.LogWarning(ex, "Transient error loading model {Model} (attempt {Attempt})", modelName, attempt + 1);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Failed to load model {Model}", modelName);
-                    return false;
-                }
-
-                if (attempt < maxRetries)
-                    await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
-            }
-
-            _logger.LogError("All attempts to load model {Model} failed", modelName);
-            return false;
         }
 
         public void Dispose()

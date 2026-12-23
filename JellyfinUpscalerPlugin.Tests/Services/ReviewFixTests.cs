@@ -164,13 +164,10 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         // ── Silent misreporting ───────────────────────────────────────────────
 
         [Fact]
-        public void The_image_scan_task_can_tell_ai_from_a_lanczos_resize()
+        public void The_image_scan_task_stores_nothing_when_the_service_made_no_picture()
         {
-            // UpscaleImageAsync never returns null; it falls back to a resize, or to the
-            // untouched original. Storing that as "_upscaled" made the scan filter skip the
-            // image forever, so one outage poisoned the rest of the library.
-            RepoFile("ScheduledTasks", "ImageUpscaleScanTask.cs")
-                .Should().Contain("UpscaleImageDetailedAsync");
+            // A result stored as "_upscaled" makes the scan filter skip the image forever, so
+            // one outage used to poison the rest of the library.
             RepoFile("ScheduledTasks", "ImageUpscaleScanTask.cs")
                 .Should().Contain("if (!upscale.UsedAi)", "a non-AI result must not be written");
         }

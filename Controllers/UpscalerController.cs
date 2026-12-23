@@ -152,44 +152,6 @@ namespace JellyfinUpscalerPlugin.Controllers
         /// destroys it without a word. The output allowlist only constrains the DIRECTORY,
         /// which means "the other film in the same folder" was always a legal target.
         /// </summary>
-        /// <summary>
-        /// v1.8.3.27 — extract the AI service's own error text from a failed proxy response.
-        ///
-        /// FastAPI answers {"detail": "..."}; the proxies used to drop it and substitute a
-        /// generic message, so "No model loaded" — which names the fix — reached the user as
-        /// "Frame upscaling failed". Returns null when there is nothing useful to add, so the
-        /// caller's own message stands rather than being padded with noise.
-        /// </summary>
-        private static async Task<string?> ReadServiceDetailAsync(HttpResponseMessage response)
-        {
-            try
-            {
-                var body = await response.Content.ReadAsStringAsync();
-                if (string.IsNullOrWhiteSpace(body)) return null;
-                if (body.Length > 500) body = body.Substring(0, 500);
-
-                try
-                {
-                    using var doc = System.Text.Json.JsonDocument.Parse(body);
-                    if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object &&
-                        doc.RootElement.TryGetProperty("detail", out var d))
-                    {
-                        return d.ValueKind == System.Text.Json.JsonValueKind.String ? d.GetString() : d.ToString();
-                    }
-                }
-                catch (System.Text.Json.JsonException)
-                {
-                    // Not JSON - an HTML error page from a reverse proxy, say. The raw text is
-                    // still more use than nothing.
-                }
-                return body;
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
         private static bool WouldOverwriteExistingFile(string fullOutputPath)
             => !string.IsNullOrEmpty(fullOutputPath) && IOFile.Exists(fullOutputPath);
         // v1.7.12 - longer-timeout clients for the two slow operation classes that hit the 120s wall:
@@ -1294,17 +1256,17 @@ namespace JellyfinUpscalerPlugin.Controllers
                     originalData = ms.ToArray();
                 }
 
-                var upscaledData = await _upscalerCore.UpscaleImageAsync(originalData, model, scale, HttpContext.RequestAborted);
-                if (upscaledData == null)
-                    return StatusCode(503, new { message = "AI upscaling service unavailable" });
+                var upscale = await _upscalerCore.UpscaleImageAsync(originalData, model, scale, HttpContext.RequestAborted);
+                if (!upscale.UsedAi)
+                    return StatusCode(502, new { message = "The AI service did not upscale the frame", error = upscale.Error });
 
                 return Ok(new
                 {
                     itemId = itemId,
-                    model = model,
+                    model = upscale.Model,
                     scale = scale,
                     originalBase64 = $"data:image/jpeg;base64,{Convert.ToBase64String(originalData)}",
-                    upscaledBase64 = $"data:image/jpeg;base64,{Convert.ToBase64String(upscaledData)}",
+                    upscaledBase64 = $"data:{ImageContentType(upscale.Data)};base64,{Convert.ToBase64String(upscale.Data)}",
                     timestamp = DateTime.UtcNow
                 });
             }
@@ -1373,11 +1335,8 @@ namespace JellyfinUpscalerPlugin.Controllers
                         try
                         {
                             var originalData = await IOFile.ReadAllBytesAsync(imagePath, HttpContext.RequestAborted);
-                            var upscale = await _upscalerCore.UpscaleImageDetailedAsync(originalData, model, scale, HttpContext.RequestAborted);
-                            var upscaledData = upscale.Data;
-
-                            // A plain resize must not be stored under the name of an AI result.
-                            if (upscale.UsedAi && upscaledData.Length > 0)
+                            var upscale = await _upscalerCore.UpscaleImageAsync(originalData, model, scale, HttpContext.RequestAborted);
+                            if (upscale.UsedAi)
                             {
                                 // Save upscaled image alongside original
                                 var dir = Path.GetDirectoryName(imagePath) ?? "";
@@ -1387,7 +1346,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                                 var partial = PartialOutput.PathFor(outputPath);
                                 try
                                 {
-                                    await IOFile.WriteAllBytesAsync(partial, upscaledData);
+                                    await IOFile.WriteAllBytesAsync(partial, upscale.Data);
                                     PartialOutput.Commit(partial, outputPath);
                                 }
                                 finally
@@ -1403,14 +1362,14 @@ namespace JellyfinUpscalerPlugin.Controllers
                                     original = Path.GetFileName(imagePath),
                                     upscaled = Path.GetFileName(outputPath),
                                     original_size = originalData.Length,
-                                    upscaled_size = upscaledData.Length,
+                                    upscaled_size = upscale.Data.Length,
                                     success = true
                                 });
                             }
                             else
                             {
                                 failCount++;
-                                results.Add(new { type = imageType.ToString(), index = idx, success = false, error = "The AI service did not upscale this image" });
+                                results.Add(new { type = imageType.ToString(), index = idx, success = false, error = $"The AI service did not upscale this image: {upscale.Error}" });
                             }
                         }
                         catch (Exception ex)
@@ -1998,9 +1957,9 @@ namespace JellyfinUpscalerPlugin.Controllers
             _ => "application/octet-stream"
         };
 
+        // No [Produces] here: with an image type in it every JSON error left as an empty 406.
         [HttpPost("upscale/image")]
         [Consumes("application/octet-stream")]
-        [Produces("application/octet-stream")]
         [RequestSizeLimit(52428800)] // 50MB max
         public async Task<ActionResult> UpscaleImage([FromQuery] string model = "realesrgan-x4", [FromQuery] int scale = 2)
         {
@@ -2033,17 +1992,17 @@ namespace JellyfinUpscalerPlugin.Controllers
                 }
 
                 var inputImage = memoryStream.ToArray();
-                var upscaledImage = await _upscalerCore.UpscaleImageAsync(inputImage, model, scale, HttpContext.RequestAborted);
-                if (upscaledImage == null)
-                {
-                    return StatusCode(503, new { error = "AI upscaling service unavailable" });
-                }
-                return File(upscaledImage, ImageContentType(upscaledImage));
+                var upscale = await _upscalerCore.UpscaleImageAsync(inputImage, model, scale, HttpContext.RequestAborted);
+                if (!upscale.UsedAi)
+                    return StatusCode(502, new { error = upscale.Error });
+
+                Response.Headers["X-Upscaler-Model"] = upscale.Model;
+                return File(upscale.Data, ImageContentType(upscale.Data));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogError(ex, "Image upscaling failed");
-                return StatusCode(500);
+                return StatusCode(500, new { error = "Internal server error" });
             }
         }
 
@@ -2768,7 +2727,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                     // that tells the user exactly what to do - and this used to replace it
                     // with "Frame upscaling failed", which tells them nothing. Found by
                     // calling the endpoint on a live server after a container restart.
-                    var detail = await ReadServiceDetailAsync(response);
+                    var detail = await ServiceReply.DetailAsync(response);
                     return StatusCode((int)response.StatusCode, new { error = "Frame upscaling failed", detail });
                 }
 
@@ -2829,7 +2788,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                 }
 
                 return StatusCode((int)response.StatusCode,
-                    new { error = "Video chunk upscaling failed", detail = await ReadServiceDetailAsync(response) });
+                    new { error = "Video chunk upscaling failed", detail = await ServiceReply.DetailAsync(response) });
             }
             catch (TaskCanceledException)
             {
@@ -2873,7 +2832,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                 }
 
                 return StatusCode((int)response.StatusCode,
-                    new { error = "Frame benchmark failed", detail = await ReadServiceDetailAsync(response) });
+                    new { error = "Frame benchmark failed", detail = await ServiceReply.DetailAsync(response) });
             }
             catch (Exception ex)
             {

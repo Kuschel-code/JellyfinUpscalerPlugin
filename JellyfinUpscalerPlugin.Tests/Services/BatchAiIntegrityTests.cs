@@ -54,10 +54,8 @@ public sealed class BatchAiIntegrityTests : IDisposable
             new Mock<IHttpClientFactory>().Object, new ConcurrentDictionary<string, bool>());
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task DetailedResultOnlyComputesLocalResizeWhenAllowed(bool allowLocalFallback)
+    [Fact]
+    public async Task ARefusedImageHasNoPictureOnlyTheReason()
     {
         using var mockHttp = new MockHttpMessageHandler();
         mockHttp.When("http://localhost:5000/status")
@@ -71,21 +69,12 @@ public sealed class BatchAiIntegrityTests : IDisposable
         using var core = new UpscalerCore(NullLogger<UpscalerCore>.Instance, new Mock<IMediaEncoder>().Object,
             new Mock<IFileSystem>().Object, new Mock<IApplicationPaths>().Object, service);
 
-        var result = await core.UpscaleImageDetailedAsync(ImageBytes(), "realesrgan-x4", 2,
-            CancellationToken.None, allowLocalFallback);
+        var result = await core.UpscaleImageAsync(ImageBytes(), "realesrgan-x4", 2, CancellationToken.None);
 
         Assert.False(result.UsedAi);
-        Assert.Contains("401", result.FallbackReason);
-        Assert.Contains("API key required", result.FallbackReason);
-        if (allowLocalFallback)
-        {
-            using var resized = Image.Load(result.Data);
-            Assert.Equal(4, resized.Width);
-        }
-        else
-        {
-            Assert.Empty(result.Data);
-        }
+        Assert.Contains("401", result.Error);
+        Assert.Contains("API key required", result.Error);
+        Assert.Empty(result.Data);
     }
 
     [Fact]
@@ -94,12 +83,12 @@ public sealed class BatchAiIntegrityTests : IDisposable
         await AddFrames(30);
         var calls = 0;
         var core = new Mock<IUpscalerCore>();
-        core.Setup(c => c.UpscaleImageDetailedAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<int>(),
-                It.IsAny<CancellationToken>(), false))
+        core.Setup(c => c.UpscaleImageAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<int>(),
+                It.IsAny<CancellationToken>()))
             .Returns(() =>
             {
                 Interlocked.Increment(ref calls);
-                return Task.FromResult(new ImageUpscaleResult(Array.Empty<byte>(), false, "Docker unavailable"));
+                return Task.FromResult(ImageUpscaleResult.Failed("Docker unavailable"));
             });
 
         var error = await Assert.ThrowsAsync<AiUpscalingUnavailableException>(() => Processor(core)
@@ -118,19 +107,19 @@ public sealed class BatchAiIntegrityTests : IDisposable
         var cancelledWorkerFinished = false;
         var bothStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var core = new Mock<IUpscalerCore>();
-        core.Setup(c => c.UpscaleImageDetailedAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<int>(),
-                It.IsAny<CancellationToken>(), false))
-            .Returns(async (byte[] _, string _, int _, CancellationToken token, bool _) =>
+        core.Setup(c => c.UpscaleImageAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<int>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(async (byte[] _, string _, int _, CancellationToken token) =>
             {
                 if (Interlocked.Increment(ref calls) == 1)
                 {
                     await bothStarted.Task.WaitAsync(token);
-                    return new ImageUpscaleResult(Array.Empty<byte>(), false, "Docker unavailable");
+                    return ImageUpscaleResult.Failed("Docker unavailable");
                 }
                 bothStarted.SetResult();
                 try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
                 finally { cancelledWorkerFinished = true; }
-                return new ImageUpscaleResult(ImageBytes(), true, null);
+                return new ImageUpscaleResult(ImageBytes(), "span-x4", null);
             });
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
@@ -147,16 +136,16 @@ public sealed class BatchAiIntegrityTests : IDisposable
     {
         await AddFrames(10);
         var core = new Mock<IUpscalerCore>();
-        core.Setup(c => c.UpscaleImageDetailedAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<int>(),
-                It.IsAny<CancellationToken>(), false))
-            .ReturnsAsync(new ImageUpscaleResult(Array.Empty<byte>(), true, null));
+        core.Setup(c => c.UpscaleImageAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<int>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ImageUpscaleResult(Array.Empty<byte>(), "span-x4", null));
 
         await Assert.ThrowsAsync<InvalidDataException>(() => Processor(core)
             .ProcessFramesAsync(Frames, Output, new VideoProcessingOptions(), "empty-result", CancellationToken.None));
 
         Assert.Empty(Directory.GetFiles(Output));
-        core.Verify(c => c.UpscaleImageDetailedAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<int>(),
-            It.IsAny<CancellationToken>(), false), Times.Once);
+        core.Verify(c => c.UpscaleImageAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<int>(),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -164,9 +153,9 @@ public sealed class BatchAiIntegrityTests : IDisposable
     {
         await AddFrames(5);
         var core = new Mock<IUpscalerCore>();
-        core.Setup(c => c.UpscaleImageDetailedAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<int>(),
-                It.IsAny<CancellationToken>(), false))
-            .ReturnsAsync(new ImageUpscaleResult(ImageBytes(), true, null));
+        core.Setup(c => c.UpscaleImageAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<int>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ImageUpscaleResult(ImageBytes(), "span-x4", null));
         var jobId = Guid.NewGuid().ToString();
         try
         {
@@ -195,7 +184,7 @@ public sealed class BatchAiIntegrityTests : IDisposable
             new Mock<IFileSystem>().Object, new Mock<IApplicationPaths>().Object, service);
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => core.UpscaleImageDetailedAsync(
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => core.UpscaleImageAsync(
             ImageBytes(), "realesrgan-x4", 2, cancelled.Token));
     }
 
