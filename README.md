@@ -82,71 +82,100 @@ The plugin targets **Jellyfin 12.0 and .NET 10**. For browser-only processing, s
 
 ### Step 1: Start the Docker AI Service
 
-Choose one backend from the [hardware table](#docker-image-tags). The CPU image works without GPU access. Keep port 5000 on a trusted network and use a server address that Jellyfin can reach.
+The plugin and the service share a secret. Create it once and keep the file next to your other Docker files:
+
+```bash
+echo "API_TOKEN=$(openssl rand -hex 32)" > upscaler.env
+```
+
+Then start the image for your hardware. This one needs no GPU. Use a server address that Jellyfin can reach and keep port 5000 inside your home network.
 
 ```bash
 docker run -d \
   --name jellyfin-ai-upscaler \
+  --restart unless-stopped \
   -p 5000:5000 \
+  --env-file upscaler.env \
   -v ai-models:/app/models \
+  -v ai-config:/app/config \
   kuscheltier/jellyfin-ai-upscaler:docker7-cpu
 ```
 
 <details>
-<summary><strong>GPU and model converter commands</strong> · NVIDIA, Intel, AMD, Vulkan and PyTorch conversion</summary>
+<summary><strong>Commands for NVIDIA, Intel, AMD and Vulkan GPUs, and for the model converter</strong></summary>
 
-**NVIDIA GPU**
+**NVIDIA** (needs the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html))
+
 ```bash
 docker run -d \
   --name jellyfin-ai-upscaler \
+  --restart unless-stopped \
   --gpus all \
   -p 5000:5000 \
+  --env-file upscaler.env \
   -v ai-models:/app/models \
+  -v ai-config:/app/config \
   kuscheltier/jellyfin-ai-upscaler:docker7
 ```
 
-**Intel GPU (Arc / Iris):**
+**Intel** (Arc, Iris, UHD and HD Graphics)
+
 ```bash
 docker run -d \
   --name jellyfin-ai-upscaler \
+  --restart unless-stopped \
   --device=/dev/dri \
-  --group-add=render \
   -p 5000:5000 \
+  --env-file upscaler.env \
   -v ai-models:/app/models \
+  -v ai-config:/app/config \
   kuscheltier/jellyfin-ai-upscaler:docker7-intel
 ```
 
-**AMD GPU (ROCm):**
+**AMD** (Radeon RX 6000 and newer, ROCm)
+
 ```bash
 docker run -d \
   --name jellyfin-ai-upscaler \
+  --restart unless-stopped \
   --device=/dev/kfd --device=/dev/dri \
   -p 5000:5000 \
+  --env-file upscaler.env \
   -v ai-models:/app/models \
+  -v ai-config:/app/config \
   kuscheltier/jellyfin-ai-upscaler:docker7-amd
 ```
 
-**Vulkan GPU (AMD RX 5700, Intel iGPU, etc.):**
+**Older AMD cards and other GPUs with a Vulkan driver**
+
 ```bash
 docker run -d \
   --name jellyfin-ai-upscaler \
+  --restart unless-stopped \
   --device=/dev/dri \
-  --group-add=render \
   -p 5000:5000 \
+  --env-file upscaler.env \
   -v ai-models:/app/models \
+  -v ai-config:/app/config \
   kuscheltier/jellyfin-ai-upscaler:docker7-vulkan
 ```
 
-**CPU + Model Converter (adds .pth community-model conversion, ~2 GB):**
+**CPU with model converter** (turns `.pth` community models into ONNX)
+
 ```bash
 docker run -d \
   --name jellyfin-ai-upscaler \
+  --restart unless-stopped \
   -p 5000:5000 \
+  --env-file upscaler.env \
   -v ai-models:/app/models \
+  -v ai-config:/app/config \
   kuscheltier/jellyfin-ai-upscaler:docker7-converter
 ```
 
 </details>
+
+Prefer Compose? One [docker-compose.yml](docker-ai-service/docker-compose.yml) covers all of them, and [TrueNAS](docker-ai-service/truenas/docker-compose.truenas.yml) has its own file.
 
 Verify that the service responds before connecting the plugin.
 
@@ -165,7 +194,7 @@ For the alpha, follow the [manual installation steps](#choose-a-release). For th
    ```
 3. Go to **Catalog** → find **AI Upscaler** → click **Install**
 4. **Restart Jellyfin** (required after any plugin install)
-5. For server AI, go to **Dashboard → Plugins → AI Upscaler Plugin** → set **AI Service URL** to `http://YOUR_SERVER_IP:5000`
+5. For server AI, go to **Dashboard → Plugins → AI Upscaler Plugin → Settings**. Set **AI Service URL** to `http://YOUR_SERVER_IP:5000` and **AI Service API Token** to the secret from `upscaler.env`, save and press **Test Connection**
 
 ### Step 3: Use the Player Button
 
@@ -510,23 +539,21 @@ docker run --rm --gpus all nvidia/cuda:12.2.2-base-ubuntu22.04 nvidia-smi
 ### GPU not detected
 - **NVIDIA RTX 5000 (Blackwell)**: Requires CUDA 12.8+ — use latest `:docker7` image. Compute capability sm_120 auto-detected.
 - **NVIDIA RTX 4000/3000/2000**: Install `nvidia-container-toolkit`, use `--gpus all`. TensorRT is skipped by default — set `SKIP_TENSORRT=false` only when the image includes compatible TensorRT libraries. CUDA remains the default.
-- **Intel**: Use `:docker7-intel` tag with `--device=/dev/dri --group-add <number>`. Get the number on the host with `stat -c '%g' /dev/dri/renderD128`; the name `render` stands for another ID inside the container. HD and UHD Graphics up to the 10th generation need image 1.8.3.43 or newer. Check diagnostics: `curl http://YOUR_SERVER_IP:5000/gpu-verify`
-- **AMD**: Use `:docker7-amd` tag with `--device=/dev/kfd --device=/dev/dri` and the numeric group IDs of both devices. Cards before RDNA2: use `:docker7-vulkan` with `ncnn-animevideo-x2`
+- **Intel**: Use `:docker7-intel` with `--device=/dev/dri`. Since image 1.8.3.44 the container finds the group of the GPU itself. HD and UHD Graphics up to the 10th generation need image 1.8.3.43 or newer
+- **AMD**: Use `:docker7-amd` with `--device=/dev/kfd --device=/dev/dri`. Cards before RDNA2: use `:docker7-vulkan` with `ncnn-animevideo-x2`
+- **All**: `http://YOUR_SERVER_IP:5000/doctor` checks the setup and names the fix
 - **Apple Silicon** runs the Docker image on CPU. For Core ML, follow the [native Alpha 5 guide](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.42-alpha.5/docker-ai-service/NATIVE.md).
 - **Windows** users can start with Docker CPU or test NVIDIA CUDA on supported WSL2 setups. For compatible AMD, Intel and NVIDIA DirectX 12 devices, try the Alpha 5 native DirectML installer. The Linux ROCm and render-node instructions require a suitable Linux host.
 
 ### Proxmox LXC GPU Passthrough
+
+Pass the GPU to the LXC as a device, in the web interface under **Resources → Add → Device Passthrough** or in `/etc/pve/lxc/<id>.conf`. The number is the group `render` inside the LXC (`getent group render`):
+
 ```bash
-# Add to LXC config (/etc/pve/lxc/<id>.conf):
-lxc.cgroup2.devices.allow: c 226:* rwm
-lxc.mount.entry: /dev/dri dev/dri none bind,optional,create=dir
-
-# Inside LXC, use Docker with:
---device=/dev/dri --group-add=render
-
-# Verify GPU visibility:
-docker exec jellyfin-ai-upscaler curl http://localhost:5000/gpu-verify
+dev0: /dev/dri/renderD128,gid=104
 ```
+
+Remove older `lxc.mount.entry` lines for `/dev/dri`, because an unprivileged LXC loses the group of the GPU that way. In the LXC, start the container with `--device=/dev/dri` as above.
 
 ### Upscaling not working
 1. Verify Docker container is running: `docker ps --filter name=jellyfin-ai-upscaler`

@@ -81,3 +81,4 @@ jobs:
           docker build --pull -f docker-ai-service/Dockerfile.amd -t upscaler-rocm:check docker-ai-service/
           docker run --rm --entrypoint python3 upscaler-rocm:check -m pip check
           docker run --rm --entrypoint python3 upscaler-rocm:check -c "import onnxruntime as ort; assert 'ROCMExecutionProvider' in ort.get_available_providers()"
+          bash Scripts/smoke-image.sh upscaler-rocm:check

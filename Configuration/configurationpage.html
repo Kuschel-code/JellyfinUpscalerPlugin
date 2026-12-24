@@ -664,8 +664,8 @@
                             </div>
                             <div class="inputContainer">
                                 <label class="inputLabel" for="AiServiceApiToken">AI Service API Token</label>
-                                <input type="password" id="AiServiceApiToken" placeholder="Required — must match container API_TOKEN env var" autocomplete="off" />
-                                <div class="fieldDescription">Shared secret sent as <code>X-Api-Token</code> header on every call to the AI service. There is <strong>no "generate" button</strong> — you choose the value and set it in <em>two</em> places: the <code>API_TOKEN</code> environment variable on the Docker container (e.g. docker-compose <code>environment: [ API_TOKEN=your-secret ]</code>) <em>and</em> this field. They must match, or the service returns <code>401</code>. Leave empty only if the service was deployed with <code>API_TOKEN=disable</code>. Full guide: the API page on the project website.</div>
+                                <input type="password" id="AiServiceApiToken" placeholder="Same value as API_TOKEN of the container" autocomplete="off" />
+                                <div class="fieldDescription">Secret shared with the AI service. Choose a long random value and give it to the container as <code>API_TOKEN</code> as well. If the two differ, the service refuses every request; <strong>Test Connection</strong> tells you which side is wrong. Leave this empty only if the container runs with <code>API_TOKEN=disable</code>.</div>
                             </div>
                             <div class="selectContainer">
                                 <label class="selectLabel" for="GpuDeviceIndex">GPU Device</label>

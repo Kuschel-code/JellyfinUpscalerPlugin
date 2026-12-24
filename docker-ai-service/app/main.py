@@ -1903,7 +1903,7 @@ def detect_hardware():
                             "Intel GPU: /dev/dxg present but clinfo shows no Intel platform. "
                             "WSL2 setup likely missing -v /usr/lib/wsl:/usr/lib/wsl:ro mount or "
                             "LD_LIBRARY_PATH=/usr/lib/wsl/lib env var. "
-                            "See docker-compose.yml WSL2 section."
+                            "See the profile intel-wsl in docker-compose.yml."
                         )
                 except FileNotFoundError:
                     logger.warning(
@@ -1922,9 +1922,7 @@ def detect_hardware():
                     "Intel OpenVINO available but no /dev/dri render nodes found. "
                     "Models will run on CPU. To enable GPU acceleration:\n"
                     "  1. Pass --device=/dev/dri to Docker (Linux native)\n"
-                    "  2. OR mount /dev/dxg + /usr/lib/wsl for WSL2/Docker Desktop (see docker-compose.yml)\n"
-                    "  3. Ensure intel-compute-runtime is installed in the container\n"
-                    "  4. Add user to 'render' and 'video' groups (Linux native)"
+                    "  2. OR mount /dev/dxg + /usr/lib/wsl for WSL2/Docker Desktop (profile intel-wsl in docker-compose.yml)"
                 )
 
         except Exception as e:
@@ -2616,23 +2614,27 @@ def _render_node_access(dri_dir: Path = Path("/dev/dri"), uid: Optional[int] = N
     return result
 
 
+def _device_group_fix(device: str, gid) -> str:
+    """How to open a GPU device this process may not open. The container looks up the group itself
+    when it starts as root, so what is left is a fixed user or a group it cannot name."""
+    if gid == 65534:
+        return (f"GID 65534 means that the GPU came without a group, as in an unprivileged LXC. Proxmox: "
+                f"replace its lxc.mount.entry line by `dev0: {device},gid=<number>`, with the number from "
+                "`getent group render` in the LXC.")
+    return (f"Fix: remove `user:` from compose so that the container finds the group itself, or give it the "
+            f"HOST's numeric GID - compose `group_add: [\"{gid}\"]`, docker run `--group-add {gid}`. "
+            "`group_add: render` does not help: the NAME is a different GID in the container.")
+
+
 def gpu_access_hint(nodes: list, uid: Optional[int] = None, groups=None) -> Optional[str]:
     """Actionable text when render nodes exist but none of them can be opened; else None."""
     if not nodes or any(n.get("accessible") for n in nodes):
         return None
     if uid is None or groups is None:
         uid, groups = _process_identity()
-    gids = sorted({n["gid"] for n in nodes if n.get("gid") is not None})
-    paths = ", ".join(n["path"] for n in nodes)
-    gid_list = ", ".join(f'"{g}"' for g in gids) or '"<host render GID>"'
-    first_gid = gids[0] if gids else "<host render GID>"
-    return (
-        f"{paths} exists, but this container process (uid={uid}, groups={list(groups)}) may not "
-        f"open it; the device is owned by GID {gids or 'unknown'}. Fix: give the container the "
-        f"HOST's numeric GID - compose `group_add: [{gid_list}]` or `docker run --group-add {first_gid}` "
-        f"(find it on the host with `stat -c '%g' /dev/dri/renderD128`). `group_add: render` does "
-        f"not help: the NAME is resolved inside the container, where `render` is a different GID."
-    )
+    path, gid = nodes[0]["path"], nodes[0].get("gid")
+    return (f"{path} exists, but this container process (uid={uid}, groups={list(groups)}) may not open it; "
+            f"the device is owned by GID {gid}. {_device_group_fix(path, gid)}")
 
 
 def _gpu_unavailable_reason() -> str:
@@ -2640,7 +2642,7 @@ def _gpu_unavailable_reason() -> str:
     if not any(Path("/dev/dri").glob("renderD*")):
         if Path("/dev/dxg").exists():
             return ("WSL2 GPU bridge (/dev/dxg) is present but the GPU runtime did not initialise; "
-                    "check the /usr/lib/wsl mount and LD_LIBRARY_PATH (docker-compose.yml, WSL2 section).")
+                    "check the /usr/lib/wsl mount and LD_LIBRARY_PATH (profile intel-wsl in docker-compose.yml).")
         return "no /dev/dri render node in the container - pass `devices: [\"/dev/dri:/dev/dri\"]`."
     hint = gpu_access_hint(_render_node_access())
     if hint:
@@ -2748,9 +2750,8 @@ def _rocm_unavailable_reason() -> str:
                 "`devices: [\"/dev/kfd:/dev/kfd\", \"/dev/dri:/dev/dri\"]`.")
     if not os.access(kfd, os.R_OK | os.W_OK):
         gid = kfd.stat().st_gid
-        return (f"/dev/kfd exists, but this container process may not open it; it is owned by GID "
-                f"{gid}. Fix: give the container the HOST's numeric GID - compose "
-                f"`group_add: [\"{gid}\"]`, docker run `--group-add {gid}`.")
+        return (f"/dev/kfd exists, but this container process may not open it; it is owned by GID {gid}. "
+                f"{_device_group_fix('/dev/kfd', gid)}")
     if not any(Path("/dev/dri").glob("renderD*")):
         return "no /dev/dri render node in the container - pass `devices: [\"/dev/dri:/dev/dri\"]`."
     hint = gpu_access_hint(_render_node_access())
@@ -4906,7 +4907,7 @@ async def gpu_verify():
             "WSL2 GPU passthrough requires: devices: [/dev/dxg:/dev/dxg], "
             "volumes: [/usr/lib/wsl:/usr/lib/wsl:ro], "
             "environment: [LD_LIBRARY_PATH=/usr/lib/wsl/lib]. "
-            "See docker-compose.yml WSL2 section."
+            "See the profile intel-wsl in docker-compose.yml."
             if Path("/dev/dxg").exists() and not Path("/usr/lib/wsl/lib").exists()
             else None
         )
@@ -5061,12 +5062,9 @@ async def doctor():
         "nvidia": "Grant the GPU: compose `deploy.resources.reservations.devices: "
                   "[{driver: nvidia, count: all, capabilities: [gpu]}]` "
                   "(older Docker: `runtime: nvidia`; CLI: `docker run --gpus all`).",
-        "vulkan": "Expose /dev/dri and its render group. Check vulkaninfo and use an ncnn model.",
-        "amd": "Pass ROCm devices: `--device=/dev/kfd --device=/dev/dri` + the HOST's "
-               "numeric video/render GIDs (`group_add: [\"<gid>\"]`, `stat -c '%g' /dev/dri/renderD128`).",
-        "intel": "Pass the render node: `--device=/dev/dri` + the HOST's numeric render GID "
-                 "(`group_add: [\"<gid>\"]`, from `stat -c '%g' /dev/dri/renderD128` on the host). "
-                 "`group_add: render` resolves the name INSIDE the container, which is a different GID.",
+        "vulkan": "Pass the GPU: `--device=/dev/dri`. Then load an ncnn model.",
+        "amd": "Pass both devices: `--device=/dev/kfd --device=/dev/dri`.",
+        "intel": "Pass the GPU: `--device=/dev/dri`.",
         "intel-wsl2": "WSL2/Docker-Desktop: `devices: [/dev/dxg:/dev/dxg]` + "
                       "`volumes: [/usr/lib/wsl:/usr/lib/wsl:ro]` + "
                       "`environment: [LD_LIBRARY_PATH=/usr/lib/wsl/lib]`.",

@@ -116,13 +116,10 @@ COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
 # Create non-root user for running the service
-# Add to render + video groups for Vulkan GPU device access (/dev/dri/renderD*)
-RUN groupadd -r appuser && useradd -r -g appuser -d /app -s /sbin/nologin appuser && \
-    usermod -aG render appuser 2>/dev/null || true && \
-    usermod -aG video appuser 2>/dev/null || true
+RUN groupadd -r appuser && useradd -r -g appuser -d /app -s /sbin/nologin appuser
 
-# Create directories for models and cache
-RUN mkdir -p /app/models /app/cache /app/config && \
+# Data folders: models and managed API tokens
+RUN mkdir -p /app/models /app/config && \
     chown -R appuser:appuser /app
 
 # Create Vulkan ICD directory for runtime GPU detection
@@ -131,8 +128,8 @@ RUN mkdir -p /etc/vulkan/icd.d
 # Expose API port
 EXPOSE 5000
 
-# Run as non-root user
-USER appuser
+# No USER here: entrypoint.sh starts as root, looks up the GPU's group and the owner of the data
+# folders and then runs the service as the unprivileged user appuser.
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \

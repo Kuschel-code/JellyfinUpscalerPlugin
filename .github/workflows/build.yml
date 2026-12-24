@@ -117,8 +117,8 @@ jobs:
   # v1.8.3.13 (D7): the smoke test below builds ONE variant (cpu). The other six
   # were only ever built at publish time, so a dependency conflict surfaced AFTER
   # the release tag - that is how v1.8.3.4 shipped with all 6 image builds broken.
-  # This job builds every variant up to (and including) the pip layer, no push,
-  # no smoke test: that layer is the one that breaks, and it is cheap with cache.
+  # This job builds every variant and starts it once, no push: the base images differ,
+  # and only a real start shows that the start script can hand over to the service user.
   docker-deps-matrix:
     name: Deps build ${{ matrix.variant }}
     runs-on: ubuntu-latest
@@ -156,6 +156,9 @@ jobs:
         run: |
           docker run --rm --entrypoint sh "deps-check-${{ matrix.variant }}" -c "pip list 2>/dev/null | grep -iE 'numpy|opencv|onnxruntime|torch|fastapi' || true"
 
+      - name: Start it the way people do
+        run: bash Scripts/smoke-image.sh "deps-check-${{ matrix.variant }}"
+
   docker-smoke-test:
     runs-on: ubuntu-latest
     steps:
@@ -168,45 +171,5 @@ jobs:
             -t jellyfin-upscaler-cpu:smoke-test \
             docker-ai-service/
 
-      - name: Start container
-        run: |
-          docker run -d --name upscaler-smoke \
-            -p 5099:5000 \
-            jellyfin-upscaler-cpu:smoke-test
-          echo "Waiting for service startup..."
-          for i in $(seq 1 45); do
-            if curl -sf http://localhost:5099/health > /dev/null 2>&1; then
-              echo "Service ready after $((i*2))s"
-              break
-            fi
-            if [ "$i" -eq 45 ]; then
-              echo "ERROR: service did not start within 90s"
-              docker logs upscaler-smoke
-              exit 1
-            fi
-            sleep 2
-          done
-
-      - name: Verify health endpoint
-        run: |
-          curl -sf http://localhost:5099/health | python3 -c "
-          import json, sys
-          d = json.load(sys.stdin)
-          assert isinstance(d.get('status'), str), f'Unexpected health status: {d}'
-          print('Health check passed:', d['status'])
-          "
-
-      - name: Verify status endpoint
-        run: |
-          curl -sf http://localhost:5099/status | python3 -c "
-          import json, sys
-          d = json.load(sys.stdin)
-          assert 'current_model' in d or 'model_loaded' in d, f'Missing model field in status: {d}'
-          print('Status check passed:', d.get('current_model', d.get('model_loaded')))
-          "
-
-      - name: Cleanup container
-        if: always()
-        run: |
-          docker stop upscaler-smoke 2>/dev/null || true
-          docker rm upscaler-smoke 2>/dev/null || true
+      - name: Start it the way people do
+        run: bash Scripts/smoke-image.sh jellyfin-upscaler-cpu:smoke-test

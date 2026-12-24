@@ -64,12 +64,13 @@ RUN chmod +x /entrypoint.sh
 
 RUN groupadd -r appuser && useradd -r -g appuser -d /app -s /sbin/nologin appuser
 
-RUN mkdir -p /app/models /app/cache /app/config && \
+RUN mkdir -p /app/models /app/config && \
     chown -R appuser:appuser /app
 
 EXPOSE 5000
 
-USER appuser
+# No USER here: entrypoint.sh starts as root, looks up the GPU's group and the owner of the data
+# folders and then runs the service as the unprivileged user appuser.
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
     CMD curl -f http://localhost:5000/health || exit 1
