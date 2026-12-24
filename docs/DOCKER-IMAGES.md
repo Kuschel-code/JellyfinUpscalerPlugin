@@ -31,7 +31,7 @@ ranges, and five of seven verify every wheel's hash.
 | `docker7-intel` | `requirements-intel.lock` | yes |
 | `docker7-vulkan` | `requirements-vulkan.lock` | yes |
 | `docker7-apple` | `requirements-apple.lock` | yes |
-| `docker7-converter` | `requirements-converter.txt` | **no** |
+| `docker7-converter` | `requirements-converter.lock` | **no** |
 | `docker7-amd` | `requirements-amd.txt` | **no** |
 
 The two exceptions are deliberate and neither is a shortcut:
@@ -44,7 +44,7 @@ The two exceptions are deliberate and neither is a shortcut:
   `opencv<4.12` (see below); locking it here would fight that resolution rather than
   record it.
 
-Both still pin versions through their `.txt` ranges. What they do without is the
+The converter still installs exactly the versions of its lock; what it does without is the
 content guarantee - a re-uploaded wheel at the same version would install.
 
 `intel` and `nvidia` had **never** produced a lock before v1.8.3.20: the OpenVINO

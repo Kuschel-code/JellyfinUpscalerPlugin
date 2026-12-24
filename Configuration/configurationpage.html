@@ -424,7 +424,7 @@
                 <!-- Model Catalog -->
                 <div class="upscaler-card">
                     <h3 id="model-catalog-title">Model Catalog</h3>
-                    <div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:0.5rem;">The models this AI service ships with. <strong>Get</strong> downloads one, <strong>Bench</strong> measures it on your hardware. Entries marked <em>Self-host only</em> have no public ONNX build &mdash; nothing to download, ever.</div>
+                    <div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:0.5rem;">The models this AI service ships with. <strong>Get</strong> downloads one, <strong>Bench</strong> measures it on your hardware.</div>
                     <div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:0.5rem;">Something not in this list (H.264 artefact removal, game footage, more anime models)? <strong>Import from OpenModelDB</strong> below installs hundreds more with one click.</div>
                     <div id="model-catalog-table" style="max-height:400px;overflow-y:auto;">
                         <table style="width:100%;border-collapse:collapse;font-size:0.82rem;">
@@ -2766,24 +2766,9 @@
             });
         };
 
-        // Known-incompatible single-frame bench categories (see CHANGELOG v1.6.1.7 diagnostic docs)
         window.AiUpscaler._renderBenchError = function(modelId, rawErr) {
-            var id = String(modelId || '').toLowerCase();
-            var hint = null;
-            if (/^edvr|realbasicvsr|animesr|apisr-x3/.test(id)) {
-                hint = 'Multi-frame — needs 5 frames';
-            } else if (/^rife/.test(id)) {
-                hint = 'Interpolation — needs 2 frames';
-            } else if (/vulkan|ncnn/.test(id)) {
-                hint = 'Vulkan/NCNN runtime not bundled';
-            } else if (/face/.test(id) || id === 'gfpgan-v1.4' || id === 'codeformer') {
-                hint = 'Face restore — use Face tab';
-            }
-            if (hint) {
-                var full = 'Single-frame bench unsupported: ' + hint;
-                return '<span style="color:var(--warning);font-size:0.72rem;" title="' + esc(full) + '">N/A</span>'
-                     + '<br><span style="font-size:0.65rem;color:var(--text-muted);" title="' + esc(full) + '">'
-                     + esc(hint) + '</span>';
+            if (/face|gfpgan|codeformer/i.test(modelId || '')) {
+                return '<span style="color:var(--warning);font-size:0.72rem;">N/A</span><br><span style="font-size:0.65rem;color:var(--text-muted);">Face restore has its own card below</span>';
             }
             return '<span style="color:var(--danger);font-size:0.75rem;">' + esc(rawErr || 'Failed') + '</span>';
         };

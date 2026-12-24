@@ -123,3 +123,12 @@ test('a supported choice is retained for models with more than one native scale'
     h.api.updateScaleOptions(h.page, 4);
     assert.equal(h.nodes['#ScaleFactor'].value, '4');
 });
+
+// The player shows its own short list. 22 entries of the catalog went away, and it still offered six of them.
+test('the player only offers models that are in the catalog', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'Configuration', 'player-integration.js'), 'utf8');
+  const catalog = new Map(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'Resources', 'models-fallback.json'), 'utf8')).models.map(m => [m.id, m]));
+  const offered = [...source.matchAll(/\{ id: '([^']+)', name: '[^']+', scale: (\d)/g)];
+  assert.ok(offered.length > 20);
+  for (const [, id, scale] of offered) assert.deepEqual(catalog.get(id)?.scale, [Number(scale)], id);
+});

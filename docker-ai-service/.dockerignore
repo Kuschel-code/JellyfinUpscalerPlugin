@@ -37,12 +37,8 @@ LICENSE
 .DS_Store
 Thumbs.db
 
-# Build artifacts
-*.pb
-models/*.onnx
-
-# Tools (not needed at runtime)
-tools/
+# Models a local run has downloaded
+models/
 
 # Backup files
 backup_*/

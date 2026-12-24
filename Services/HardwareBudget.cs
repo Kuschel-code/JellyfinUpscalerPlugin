@@ -81,7 +81,6 @@ namespace JellyfinUpscalerPlugin.Services
             ["edsr-x4"] = Weight.Medium,
             ["lsdir-compact-x4"] = Weight.Medium,
             ["nomos2-realplksr-x4"] = Weight.Medium,
-            ["bhi-realplksr-x4"] = Weight.Medium,
             ["purephoto-realplksr-x4"] = Weight.Medium,
             ["realesrgan-animevideo-x4"] = Weight.Medium,
             ["realesrgan-x4-256"] = Weight.Medium,

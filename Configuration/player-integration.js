@@ -22,7 +22,7 @@
         return 'configurationpage?name=' + name + '&release=' + PLUGIN_VERSION;
     }
 
-    // All available models grouped by category (synced with Python AVAILABLE_MODELS)
+    // The models offered in the player, grouped. A test keeps them within the catalog of the AI service.
     const MODEL_CATALOG = {
         realesrgan: {
             label: 'Real-ESRGAN',
@@ -40,8 +40,7 @@
                 { id: 'span-x4', name: 'SPAN x4', scale: 4 },
                 { id: 'realesrgan-x2-plus', name: 'Real-ESRGAN x2+', scale: 2 },
                 { id: 'realesrgan-animevideo-x4', name: 'Real-ESRGAN AnimeVideo x4', scale: 4 },
-                { id: 'swinir-x4', name: 'SwinIR x4', scale: 4 },
-                { id: 'apisr-x3', name: 'APISR x3', scale: 3 }
+                { id: 'swinir-x4', name: 'SwinIR x4', scale: 4 }
             ]
         },
         'video-fast': {
@@ -68,8 +67,7 @@
             label: 'Film Restoration',
             desc: 'Old Movies, DVDs, VHS',
             models: [
-                { id: 'fsdedither-x4', name: 'FSDedither x4', scale: 4 },
-                { id: 'nomos8k-hat-x4', name: 'Nomos8k HAT-S x4', scale: 4 }
+                { id: 'fsdedither-x4', name: 'FSDedither x4', scale: 4 }
             ]
         },
         anime: {
@@ -78,15 +76,6 @@
             models: [
                 { id: 'anime-compact-x4', name: 'Real-ESRGAN Anime Compact x4', scale: 4, badge: 'Fast Anime' },
                 { id: 'apisr-anime-x2', name: 'APISR x2 Anime', scale: 2 }
-            ]
-        },
-        'video-sr': {
-            label: 'Video SR',
-            desc: 'Multi-Frame (Best Batch Quality)',
-            models: [
-                { id: 'edvr-m-x4', name: 'EDVR-M x4 (5 Frame)', scale: 4 },
-                { id: 'realbasicvsr-x4', name: 'RealBasicVSR x4 (5 Frame)', scale: 4 },
-                { id: 'animesr-v2-x4', name: 'AnimeSR v2 x4 (5 Frame)', scale: 4 }
             ]
         },
         edsr: {
@@ -131,8 +120,7 @@
             models: [
                 { id: 'ncnn-animevideo-x2', name: 'AnimeVideo v3 x2 (Vulkan)', scale: 2 },
                 { id: 'ncnn-realesrgan-x4', name: 'Real-ESRGAN x4 (Vulkan)', scale: 4 },
-                { id: 'ncnn-realesrgan-anime-x4', name: 'Real-ESRGAN Anime x4 (Vulkan)', scale: 4 },
-                { id: 'ncnn-realsr-x4', name: 'RealSR x4 (Vulkan)', scale: 4 }
+                { id: 'ncnn-realesrgan-anime-x4', name: 'Real-ESRGAN Anime x4 (Vulkan)', scale: 4 }
             ]
         }
     };

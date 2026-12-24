@@ -51,8 +51,6 @@ RUN apt-get update && apt-get -y -o Dpkg::Options::=--force-confold upgrade && \
     libxrender1 \
     curl \
     pciutils \
-    gpg-agent \
-    software-properties-common \
     ocl-icd-libopencl1 \
     clinfo \
     && apt-get clean \
