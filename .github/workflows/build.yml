@@ -44,6 +44,10 @@ jobs:
       env:
         SixLaborsLicenseKey: ${{ secrets.SIXLABORS_LICENSE_KEY }}
 
+    - name: Install ffmpeg
+      # Without it the tests that send whole films through the plugin are skipped.
+      run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+
     - name: Run C# tests
       run: dotnet test JellyfinUpscalerPlugin.Tests/JellyfinUpscalerPlugin.Tests.csproj -c "$BUILD_CONFIG" --no-restore --logger "trx;LogFileName=csharp.trx" --results-directory TestResults
       env:

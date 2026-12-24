@@ -40,56 +40,6 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         private static string RepoFile(params string[] parts)
             => File.ReadAllText(Path.Combine(new[] { RepoRoot().FullName }.Concat(parts).ToArray()));
 
-        [Theory]
-        [InlineData("NVIDIA VSR")]
-        [InlineData("FidelityFX")]
-        [InlineData("FSR-style")]
-        [InlineData("Anime4K")]
-        public void The_batch_executor_does_not_name_its_filters_after_other_products(string claim)
-        {
-            // The executor picks ffmpeg filters. Whatever it logs must describe the filter it
-            // just added, because that log line is what a user reads when asking "what did it
-            // actually do to my video".
-            RepoFile("Services", "ProcessingMethodExecutor.cs")
-                .Should().NotContain(claim,
-                    $"'{claim}' names somebody else's product, not the filter that runs");
-        }
-
-        [Fact]
-        public void The_log_lines_say_what_the_filter_is()
-        {
-            var src = RepoFile("Services", "ProcessingMethodExecutor.cs");
-
-            src.Should().Contain("Using VAAPI scaling and sharpening");
-            Regex.Matches(src, @"Using libplacebo EWA Lanczos scaling").Count
-                .Should().Be(2, "both libplacebo branches run EWA Lanczos and must both say so");
-        }
-
-        [Fact]
-        public void Renaming_the_log_lines_changed_no_filter()
-        {
-            // The whole point of this change is that it alters no pixel. If a filter string
-            // moved while the names were being fixed, that is a different change wearing this
-            // one's clothes.
-            var src = RepoFile("Services", "ProcessingMethodExecutor.cs");
-
-            src.Should().Contain("interp_algo=lanczos");
-            src.Should().Contain("upscaler=ewa_lanczos:downscaler=ewa_lanczos");
-        }
-
-        [Theory]
-        [InlineData("medium", "scale_vaapi=w=2*iw:h=2*ih")]
-        [InlineData("high", "scale_vaapi=w=2*iw:h=2*ih,sharpness_vaapi")]
-        public void Vaapi_keeps_frames_on_the_device_and_sharpens_once(string quality, string graph)
-        {
-            var executor = new JellyfinUpscalerPlugin.Services.ProcessingMethodExecutor(
-                Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, "ffmpeg", null!, null!, new());
-            var args = executor.BuildFFmpegCommand("source.mkv", "out.mkv",
-                new() { HardwareAcceleration = "vaapi", QualityLevel = quality, ScaleFactor = 2 },
-                new() { AvailableHwAccels = new() { "vaapi" } });
-            args[args.IndexOf("-vf") + 1].Should().Be(graph);
-        }
-
         [Fact]
         public void Documentation_may_still_call_driver_features_by_their_real_names()
         {

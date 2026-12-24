@@ -13,8 +13,7 @@ REPO = "Kuschel-code/JellyfinUpscalerPlugin"
 SITE = "https://kuschel-code.github.io/JellyfinUpscalerPlugin/"
 ROOT = "https://github.com/" + REPO
 ALPHA = re.compile(r"v(\d+\.\d+\.\d+\.\d+)-alpha\.(\d+)")
-RUNTIME = {'JellyfinUpscalerPlugin.dll', 'FFMpegCore.dll', 'CliWrap.dll', 'Instances.dll',
-           'SixLabors.ImageSharp.dll', 'System.IO.Hashing.dll', 'meta.json'}
+RUNTIME = {'JellyfinUpscalerPlugin.dll', 'SixLabors.ImageSharp.dll', 'System.IO.Hashing.dll', 'meta.json'}
 FEEDS = ("manifest.json", "repository-jellyfin.json", "repository-simple.json")
 TOPICS = [
     (r"rocm|radeon|amd|/dev/kfd", "AMD ROCm", "Check the image revision, ROCm version, render node and /dev/kfd."),

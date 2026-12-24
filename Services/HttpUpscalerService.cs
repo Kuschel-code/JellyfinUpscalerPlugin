@@ -360,7 +360,7 @@ namespace JellyfinUpscalerPlugin.Services
         /// Upscale an image using the AI service.
         /// </summary>
         public async Task<byte[]?> UpscaleImageAsync(byte[] imageData, int scale = 2, CancellationToken cancellationToken = default,
-            bool requireSuccess = false)
+            bool requireSuccess = false, bool unpacked = false)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (imageData == null || imageData.Length == 0)
@@ -394,7 +394,9 @@ namespace JellyfinUpscalerPlugin.Services
                         _logger.LogDebug("Retry {Attempt}/{MaxRetries} for upscaling", attempt, maxRetries);
                     }
 
-                    using var response = await GetClient().PostAsync($"{baseUrl}/upscale", content, cancellationToken);
+                    using var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/upscale") { Content = content };
+                    if (unpacked) request.Headers.Accept.ParseAdd("image/bmp, image/png");
+                    using var response = await GetClient().SendAsync(request, cancellationToken);
 
                     if (response.IsSuccessStatusCode)
                     {

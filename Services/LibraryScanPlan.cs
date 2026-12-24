@@ -6,15 +6,6 @@ namespace JellyfinUpscalerPlugin.Services
     /// <summary>File names the library scan must not take for a source of its own.</summary>
     internal static class LibraryScanPlan
     {
-        /// <summary>True for "film_upscaled.mkv" while "film.mkv" exists beside it.</summary>
-        public static bool IsUpscaledCopy(string path)
-        {
-            const string suffix = "_upscaled";
-            var name = Path.GetFileNameWithoutExtension(path);
-            return name.Length > suffix.Length && name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) &&
-                File.Exists(Path.Combine(Path.GetDirectoryName(path) ?? "", name[..^suffix.Length] + Path.GetExtension(path)));
-        }
-
         private static readonly string[] CopyPrefixes = { "Copy of ", "Kopie von ", "Bản sao của " };
         private static readonly System.Text.RegularExpressions.Regex CopySuffix =
             new(@"( - (Copy|Kopie)( \(\d{1,2}\))?| \(\d{1,2}\))$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);

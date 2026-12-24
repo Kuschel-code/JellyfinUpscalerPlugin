@@ -25,10 +25,6 @@
     <PackageReference Include="Jellyfin.Controller" Version="12.0.0" PrivateAssets="all" />
     <!-- Microsoft.Extensions and System.Text.Json provided transitively by Jellyfin.Controller -->
     
-    <!-- FFmpeg Integration (for frame extraction/encoding only) -->
-    <PackageReference Include="FFMpegCore" Version="5.1.0" />
-    <PackageReference Include="CliWrap" Version="3.6.4" />
-    
     <!-- Image Processing (lightweight, no native dependencies) -->
     <PackageReference Include="SixLabors.ImageSharp" Version="4.1.3" />
   </ItemGroup>

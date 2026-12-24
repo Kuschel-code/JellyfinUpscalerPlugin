@@ -5,9 +5,7 @@ using JellyfinUpscalerPlugin.Models;
 namespace JellyfinUpscalerPlugin.Services
 {
     /// <summary>
-    /// v1.7.3.1 - Minimal interface over UpscalerCore for the test seam.
-    /// Exposes only the methods VideoFrameProcessor consumes so unit tests can mock
-    /// without reimplementing the whole 615-LoC UpscalerCore class.
+    /// The part of UpscalerCore that a film needs, so tests can stand in for the AI service.
     /// </summary>
     public interface IUpscalerCore
     {
@@ -15,7 +13,8 @@ namespace JellyfinUpscalerPlugin.Services
             byte[] imageData,
             string model = "auto",
             int scale = 2,
-            CancellationToken cancellationToken = default);
+            CancellationToken cancellationToken = default,
+            bool unpacked = false);
 
         Task<HardwareProfile> DetectHardwareAsync();
     }

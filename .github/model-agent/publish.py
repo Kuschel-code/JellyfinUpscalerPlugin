@@ -19,8 +19,7 @@ def command(*args):
 
 
 def check_zip(path):
-    names = {'JellyfinUpscalerPlugin.dll', 'FFMpegCore.dll', 'CliWrap.dll', 'Instances.dll',
-             'SixLabors.ImageSharp.dll', 'System.IO.Hashing.dll', 'meta.json'}
+    names = {'JellyfinUpscalerPlugin.dll', 'SixLabors.ImageSharp.dll', 'System.IO.Hashing.dll', 'meta.json'}
     with zipfile.ZipFile(path) as z:
         require(len(z.namelist()) == len(names) and set(z.namelist()) == names, 'ZIP payload')
         require(not z.testzip() and json.loads(z.read('meta.json')) == json.loads(Path('meta.json').read_text()), 'ZIP metadata')

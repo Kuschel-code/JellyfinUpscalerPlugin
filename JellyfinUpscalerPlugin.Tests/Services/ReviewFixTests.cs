@@ -118,20 +118,6 @@ namespace JellyfinUpscalerPlugin.Tests.Services
                 .Should().Contain("Auto (pick the model per video)");
         }
 
-        // ── Locale: a comma is the ffmpeg filter separator ────────────────────
-
-        [Fact]
-        public void Every_number_that_reaches_ffmpeg_is_formatted_invariantly()
-        {
-            // "fps=23,976" on de-DE made ffmpeg fail with "No such filter: '976'" - every
-            // frame-by-frame job on any comma-decimal server.
-            var src = RepoFile("Services", "VideoFrameProcessor.cs");
-            src.Should().NotMatchRegex(@"fps=\{effectiveFps\}",
-                "the fps filter value must carry InvariantCulture");
-            src.Should().NotContain("TotalSeconds.ToString(\"F2\")",
-                "-ss must carry InvariantCulture too");
-        }
-
         // ── Queue: two permit leaks fed a 100%-CPU spin ───────────────────────
 
         [Fact]
@@ -177,7 +163,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         {
             // "http://host:5000//upscale-hdr" is a 404, and the caller then copied every
             // original frame through and reported the job successful.
-            RepoFile("Services", "VideoFrameProcessor.cs")
+            RepoFile("Services", "FilmUpscaler.cs")
                 .Should().Contain("TrimEnd('/')");
         }
 

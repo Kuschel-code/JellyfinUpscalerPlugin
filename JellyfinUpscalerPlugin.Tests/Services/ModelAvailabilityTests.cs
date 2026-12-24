@@ -1,6 +1,5 @@
 using FluentAssertions;
 using JellyfinUpscalerPlugin.Services;
-using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace JellyfinUpscalerPlugin.Tests.Services
@@ -34,7 +33,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             ModelAvailability.IsUsableUpscaler(model).Should().BeFalse();
             ModelAvailability.PickAvailable(model, null!, " ", "drct-l-x4", "fsrcnn-x2").Should().Be("fsrcnn-x2");
             ModelAvailability.PickAvailable(model, "cain").Should().Be("realesrgan-x4");
-            new ProcessingStrategySelector(NullLogger.Instance).BuildVideoModelChain(model).Should().NotContain(model);
+            ModelAvailability.Chain(model, "drct-l-x4, fsrcnn-x2,FSRCNN-X2,span-x2").Should().Equal("fsrcnn-x2", "span-x2");
         }
 
         [Fact]

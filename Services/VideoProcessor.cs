@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Threading;
@@ -7,15 +8,11 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.MediaEncoding;
-using FFMpegCore;
 using JellyfinUpscalerPlugin.Models;
 
 namespace JellyfinUpscalerPlugin.Services
 {
-    /// <summary>
-    /// Video processing orchestrator — delegates analysis, strategy selection, frame processing,
-    /// method execution, and job management to focused sub-services.
-    /// </summary>
+    /// <summary>Runs the video jobs: waits for a free slot, analyzes the film, picks the model and upscales it.</summary>
     public class VideoProcessor : IDisposable
     {
         private readonly ILogger<VideoProcessor> _logger;
@@ -24,11 +21,7 @@ namespace JellyfinUpscalerPlugin.Services
         private readonly HttpUpscalerService _httpUpscalerService;
         private readonly ILibraryMonitor _libraryMonitor;
 
-        // Sub-services
-        private readonly VideoAnalyzer _videoAnalyzer;
-        private readonly ProcessingStrategySelector _strategySelector;
-        private readonly VideoFrameProcessor _frameProcessor;
-        private readonly ProcessingMethodExecutor _methodExecutor;
+        private readonly FilmUpscaler _filmUpscaler;
         private readonly VideoJobManager _jobManager;
 
         // Shared state dictionaries
@@ -39,10 +32,7 @@ namespace JellyfinUpscalerPlugin.Services
         // Processing queue for concurrent streams
         private readonly SemaphoreSlim _processingSemaphore;
 
-        private string _ffmpegPath = string.Empty;
-        private string _ffprobePath = string.Empty;
-
-        private PluginConfiguration Config => Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        internal Func<PluginConfiguration> Settings { get; set; } = () => Plugin.Instance?.Configuration ?? new PluginConfiguration();
 
         public VideoProcessor(
             ILogger<VideoProcessor> logger,
@@ -59,116 +49,30 @@ namespace JellyfinUpscalerPlugin.Services
             _libraryMonitor = libraryMonitor;
 
             // Limit concurrent processing based on hardware
-            _processingSemaphore = new SemaphoreSlim(Math.Max(1, Config.MaxConcurrentStreams));
+            _processingSemaphore = new SemaphoreSlim(Math.Max(1, Settings().MaxConcurrentStreams));
 
-            // Initialize FFmpeg (paths may still be empty here; EnsureFFmpegReady re-resolves on demand)
-            EnsureFFmpegReady();
-
-            // Construct sub-services (shared state passed by reference)
-            _videoAnalyzer = new VideoAnalyzer(_logger, _ffprobePath);
-
-            _strategySelector = new ProcessingStrategySelector(_logger);
-
-            _frameProcessor = new VideoFrameProcessor(
-                _logger,
-                _ffmpegPath,
-                upscalerCore,
-                httpClientFactory,
-                _pausedJobs);
-
-            _methodExecutor = new ProcessingMethodExecutor(
-                _logger,
-                _ffmpegPath,
-                httpClientFactory,
-                _frameProcessor,
-                _pausedJobs);
-
-            _jobManager = new VideoJobManager(
-                _logger,
-                _activeJobs,
-                _jobCancellationTokens,
-                _pausedJobs,
-                _strategySelector);
-
-            _logger.LogInformation("VideoProcessor initialized with FFmpeg integration");
+            _filmUpscaler = new FilmUpscaler(_logger, upscalerCore, httpClientFactory);
+            _jobManager = new VideoJobManager(_logger, _activeJobs, _jobCancellationTokens, _pausedJobs);
         }
 
-
+        /// <summary>
+        /// Jellyfin starts plugins before it has looked for ffmpeg, so jobs restored from the last run
+        /// have to wait for it.
+        /// </summary>
         internal bool ServerKnowsFFmpeg =>
             !string.IsNullOrEmpty(_mediaEncoder.EncoderPath) && !string.IsNullOrEmpty(_mediaEncoder.ProbePath);
 
-        /// <summary>
-        /// Re-resolve FFmpeg + FFprobe paths from the MediaEncoder and reconfigure FFMpegCore.
-        /// Idempotent: returns immediately when both paths are already known.
-        /// Needed because Jellyfin sometimes constructs plugin singletons before MediaEncoder
-        /// has finished resolving its probe/encoder paths, which leaves VideoAnalyzer pointing
-        /// at an empty string (seen as "File not found: ffprobe" during LibraryUpscaleScanTask).
-        /// </summary>
-        private void EnsureFFmpegReady()
+        /// <summary>One frame of a film as PNG, optionally with ffmpeg filters applied.</summary>
+        public Task<byte[]> ExtractSingleFrameAsync(string videoPath, TimeSpan position, string? filter, CancellationToken cancellationToken)
         {
-            if (!string.IsNullOrEmpty(_ffmpegPath) && !string.IsNullOrEmpty(_ffprobePath))
-            {
-                return;
-            }
-
-            try
-            {
-                if (string.IsNullOrEmpty(_ffmpegPath))
-                {
-                    _ffmpegPath = _mediaEncoder.EncoderPath ?? string.Empty;
-                }
-                if (string.IsNullOrEmpty(_ffprobePath))
-                {
-                    _ffprobePath = _mediaEncoder.ProbePath ?? string.Empty;
-                }
-
-                if (string.IsNullOrEmpty(_ffmpegPath) || string.IsNullOrEmpty(_ffprobePath))
-                {
-                    _logger.LogWarning("FFmpeg/FFprobe path still unresolved after MediaEncoder query (ffmpeg='{FFmpeg}', ffprobe='{FFprobe}')",
-                        _ffmpegPath, _ffprobePath);
-                    return;
-                }
-
-                GlobalFFOptions.Configure(new FFOptions
-                {
-                    BinaryFolder = Path.GetDirectoryName(_ffmpegPath) ?? string.Empty,
-                    TemporaryFilesFolder = Path.GetTempPath()
-                });
-
-                _videoAnalyzer?.UpdateFFprobePath(_ffprobePath);
-                _frameProcessor?.UpdateFFmpegPath(_ffmpegPath);
-                _methodExecutor?.UpdateFFmpegPath(_ffmpegPath);
-
-                _logger.LogInformation("FFmpeg ready: ffmpeg={FFmpeg}, ffprobe={FFprobe}", _ffmpegPath, _ffprobePath);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to resolve FFmpeg paths from MediaEncoder");
-            }
+            // -ss before -i jumps to the nearest key frame instead of decoding everything before it.
+            var args = new List<string> { "-nostdin", "-v", "error", "-ss", position.TotalSeconds.ToString("F2", CultureInfo.InvariantCulture), "-i", videoPath, "-map", "0:V:0", "-frames:v", "1" };
+            if (!string.IsNullOrWhiteSpace(filter)) args.AddRange(new[] { "-vf", filter });
+            args.AddRange(new[] { "-f", "image2pipe", "-c:v", "png", "-" });
+            return FFmpegProcess.ReadAsync(_mediaEncoder.EncoderPath, args, cancellationToken);
         }
 
-        /// <summary>
-        /// Extract a single frame from a video at the given position, returned as PNG bytes.
-        /// </summary>
-        public Task<byte[]> ExtractSingleFrameAsync(string videoPath, TimeSpan position, CancellationToken cancellationToken = default)
-        {
-            EnsureFFmpegReady();
-            return _frameProcessor.ExtractSingleFrameAsync(videoPath, position, cancellationToken, _ffmpegPath);
-        }
-
-        /// <summary>
-        /// Extract a single frame and apply an FFmpeg filter chain in one pass.
-        /// Used for live filter preview in the config UI.
-        /// </summary>
-        public Task<byte[]> ExtractSingleFrameWithFiltersAsync(string videoPath, TimeSpan position, string? filterChain, CancellationToken cancellationToken = default)
-        {
-            EnsureFFmpegReady();
-            return _frameProcessor.ExtractSingleFrameWithFiltersAsync(videoPath, position, filterChain, cancellationToken, _ffmpegPath);
-        }
-
-        /// <summary>
-        /// Process video with AI upscaling
-        /// </summary>
+        /// <summary>Upscales one film. Every outcome, also a failure, is in the result.</summary>
         public async Task<VideoProcessingResult> ProcessVideoAsync(
             string inputPath,
             string outputPath,
@@ -205,53 +109,38 @@ namespace JellyfinUpscalerPlugin.Services
                 job.Phase = "";
                 _logger.LogInformation("Starting video processing: {FileName}", Path.GetFileName(inputPath));
 
-                // Late-resolve FFmpeg/FFprobe in case MediaEncoder wasn't ready at plugin-singleton construction.
-                EnsureFFmpegReady();
-
                 if (PartialOutput.SamePath(inputPath, outputPath))
                     throw new InvalidOperationException("The output must not be the source file.");
                 PartialOutput.SweepAbandoned(Path.GetDirectoryName(outputPath));
 
-                // 1. Analyze input video
-                var inputInfo = await _videoAnalyzer.AnalyzeVideoAsync(inputPath, cts.Token);
-                job.InputInfo = inputInfo;
-                HdrFrameContract.ValidateInput(inputInfo);
-                if (HdrFrameContract.IsHdr(inputInfo)) inputInfo.IsHDR = true;
+                var info = await VideoAnalyzer.AnalyzeAsync(_mediaEncoder.ProbePath, inputPath, cts.Token);
+                job.InputInfo = info;
+                HdrFrameContract.ValidateInput(info);
+                _logger.LogInformation("{File}: {Width}x{Height}, {Fps:F3} fps, {Length}, HDR: {Hdr}, interlaced: {Interlaced}",
+                    Path.GetFileName(inputPath), info.Width, info.Height, info.FrameRate, info.Duration, info.IsHDR, info.IsInterlaced);
 
-                // 2. Detect hardware capabilities
-                var hardwareProfile = await _upscalerCore.DetectHardwareAsync();
-                job.HardwareProfile = hardwareProfile;
-
-                // 3. Optimize processing options
-                var optimizedOptions = _strategySelector.OptimizeProcessingOptions(options, inputInfo, hardwareProfile);
-                job.OptimizedOptions = optimizedOptions;
-
-                // 3b. Model fallback chain: try primary model, fall back to alternatives
-                var modelChain = _strategySelector.BuildVideoModelChain(optimizedOptions.Model);
-                var (model, modelError) = await _httpUpscalerService.EnsureAnyModelAsync(modelChain, cts.Token);
-                // Without a model every /upscale is refused, so the job could never complete (#70/#72).
-                if (model == null) throw new InvalidOperationException($"No AI model could be loaded ({modelError})");
-                if (model != optimizedOptions.Model)
+                var config = Settings();
+                job.OptimizedOptions = new VideoProcessingOptions(options);
+                if (string.IsNullOrEmpty(options.Model) || options.Model == "auto")
                 {
-                    _logger.LogInformation("Model fallback: {Original} -> {Fallback}", optimizedOptions.Model, model);
-                    optimizedOptions.Model = model;
+                    var pick = _upscalerCore.ResolveModelForVideoDetailed(options.Genres, info.Width, info.Height, isBatch: true);
+                    job.OptimizedOptions.Model = pick.Model;
+                    _logger.LogInformation("Automatic mode picked {Model}: {Reason}", pick.Model, pick.Reason);
                 }
 
-                // A loaded fallback may have a different scale from the original choice.
-                ModelScale.ApplyNativeScale(optimizedOptions);
+                var chain = ModelAvailability.Chain(job.OptimizedOptions.Model, config.ModelFallbackChain);
+                var (model, modelError) = await _httpUpscalerService.EnsureAnyModelAsync(chain, cts.Token);
+                // Without a model every /upscale is refused, so the job could never complete (#70/#72).
+                if (model == null) throw new InvalidOperationException($"No AI model could be loaded ({modelError})");
+                job.OptimizedOptions.Model = model;
+                ModelScale.ApplyNativeScale(job.OptimizedOptions);
 
-                // 4. Choose processing method
-                var processingMethod = _strategySelector.DetermineProcessingMethod(inputInfo, hardwareProfile, optimizedOptions);
-                job.ProcessingMethod = processingMethod;
-
-                // 5. Execute processing
                 job.Status = ProcessingStatus.Processing;
-                result = await _methodExecutor.ExecuteProcessingAsync(inputPath, partialPath, job, cts.Token); // v1.8.3.1: job's linked cancel token (cts), not the bare param, so jobs/{id}/cancel actually reaches the pipeline
-
-                if (result.Success) PartialOutput.Commit(partialPath, outputPath);
-                result.OutputPath = outputPath;
-
-                job.Status = result.Success ? ProcessingStatus.Completed : ProcessingStatus.Failed;
+                job.Phase = "Upscaling";
+                await _filmUpscaler.RunAsync(_mediaEncoder.EncoderPath, job, partialPath, () => _pausedJobs.GetValueOrDefault(jobId), config, cts.Token);
+                PartialOutput.Commit(partialPath, outputPath);
+                job.Status = ProcessingStatus.Completed;
+                result = new VideoProcessingResult { Success = true, OutputPath = outputPath, ProcessingTime = DateTime.UtcNow - job.StartTime };
             }
             catch (OperationCanceledException)
             {

@@ -1045,7 +1045,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                 }
 
                 // Extract frame using direct FFmpeg call with the resolved path
-                byte[] originalImageBytes = await _videoProcessor.ExtractSingleFrameAsync(videoPath, seekPosition, cancellationToken);
+                byte[] originalImageBytes = await _videoProcessor.ExtractSingleFrameAsync(videoPath, seekPosition, null, cancellationToken);
 
                 // Downscale for browser comparison
                 byte[] originalData;
@@ -1271,8 +1271,8 @@ namespace JellyfinUpscalerPlugin.Controllers
                 var options = new VideoProcessingOptions
                 {
                     Model = request.Model ?? "auto",
-                    Scale = request.Scale ?? 2,
-                    Quality = request.Quality ?? "medium"
+                    ScaleFactor = request.Scale ?? 2,
+                    QualityLevel = request.Quality ?? "medium"
                 };
                 
                 var result = await _videoProcessor.ProcessVideoAsync(fullInputPath, fullOutputPath, options);
@@ -1282,7 +1282,6 @@ namespace JellyfinUpscalerPlugin.Controllers
                     success = result.Success,
                     outputPath = result.OutputPath,
                     processingTime = result.ProcessingTime.TotalSeconds,
-                    method = result.Method.ToString(),
                     error = result.Error
                 });
             }
@@ -1322,7 +1321,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                     Model = model ?? config?.Model ?? "auto",
                     ScaleFactor = scale ?? config?.ScaleFactor ?? 2,
                     QualityLevel = config?.QualityLevel ?? "medium",
-                    EnableAIUpscaling = true
+                    Genres = item.Genres
                 };
 
                 var directory = Path.GetDirectoryName(item.Path);
@@ -1331,10 +1330,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                     return BadRequest(new { message = "Output directory not accessible" });
                 }
 
-                var outputPath = Path.Combine(
-                    directory,
-                    Path.GetFileNameWithoutExtension(item.Path) + "_upscaled" + Path.GetExtension(item.Path)
-                );
+                var outputPath = UpscaledFile.PathFor(item.Path);
 
                 var result = await _videoProcessor.ProcessVideoAsync(item.Path, outputPath, options);
 
@@ -1647,9 +1643,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                 }
             }
 
-            var effectiveOutput = outputPath ?? Path.Combine(
-                Path.GetDirectoryName(inputPath) ?? "",
-                Path.GetFileNameWithoutExtension(inputPath) + "_upscaled" + Path.GetExtension(inputPath));
+            var effectiveOutput = outputPath ?? UpscaledFile.PathFor(inputPath);
 
             var config = Plugin.Instance?.Configuration;
             var options = new VideoProcessingOptions
@@ -1657,9 +1651,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                 Model = model ?? config?.Model ?? "auto",
                 ScaleFactor = config?.ScaleFactor ?? 2,
                 QualityLevel = config?.QualityLevel ?? "medium",
-                EnableAIUpscaling = true,
-                PreserveAudio = true,
-                PreserveSubtitles = true
+                Genres = _libraryManager.FindByPath(inputPath, false)?.Genres ?? Array.Empty<string>()
             };
 
             var jobId = Guid.NewGuid().ToString("N")[..12];
@@ -2564,7 +2556,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                 _logger.LogInformation("Filter preview: path={Path}, preset={Preset}, chain={Chain}", videoPath, preset, filterChain);
 
                 // Extract original frame (no filter)
-                var originalPng = await _videoProcessor.ExtractSingleFrameAsync(videoPath, seekPosition, cancellationToken);
+                var originalPng = await _videoProcessor.ExtractSingleFrameAsync(videoPath, seekPosition, null, cancellationToken);
 
                 // Extract filtered frame (or re-use original if preset is "none"/empty)
                 byte[] filteredPng;
@@ -2574,7 +2566,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                 }
                 else
                 {
-                    filteredPng = await _videoProcessor.ExtractSingleFrameWithFiltersAsync(videoPath, seekPosition, filterChain, cancellationToken);
+                    filteredPng = await _videoProcessor.ExtractSingleFrameAsync(videoPath, seekPosition, filterChain, cancellationToken);
                 }
 
                 // Downscale both to <=1280x720 JPEG for fast transfer

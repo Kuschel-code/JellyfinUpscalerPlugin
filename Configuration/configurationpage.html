@@ -782,7 +782,6 @@
                                         <option value="libx264">H.264 (libx264) — universal compatibility</option>
                                         <option value="libx265">H.265 / HEVC (libx265) — ~40% smaller</option>
                                         <option value="libsvtav1">AV1 (libsvtav1) — best size/speed</option>
-                                        <option value="libaom-av1">AV1 (libaom-av1) — highest quality, slow</option>
                                         <option value="libvpx-vp9">VP9 (libvpx-vp9)</option>
                                     </optgroup>
                                     <optgroup label="NVIDIA NVENC (GPU)">
@@ -822,7 +821,6 @@
                         <summary>Features</summary>
                         <div class="details-body">
                             <div class="checkboxContainer"><label><input type="checkbox" id="EnableAutoBenchmarking" /> Auto-Benchmarking</label></div>
-                            <div class="checkboxContainer"><label><input type="checkbox" id="EnablePipelineParallelism" /> Pipeline parallelism (experimental: overlap extract + upscale)</label></div>
                         </div>
                     </details>
                 <details>
@@ -2436,7 +2434,7 @@
                     'PauseQueueDuringPlayback','PersistQueueAcrossRestarts',
                     'WebhookOnComplete','WebhookOnFailure',
                     'RestrictToUnwatchedContent','SkipUpscaledOnRescan','SkipDuplicatesAndCopies',
-                    'EnableRealtimeUpscaling','EnableVideoFilters','EnableDenoisePrefilter','EnablePipelineParallelism',
+                    'EnableRealtimeUpscaling','EnableVideoFilters','EnableDenoisePrefilter',
                     'EnableFaceRestore','EnableObjectMasking','ClientDriverUpscalingActive'];
                 checks.forEach(function(f) {
                     var el = page.querySelector('#' + f);
@@ -2452,9 +2450,9 @@
                     var el = page.querySelector('#' + f);
                     if (el && config[f]) setSelectValue(el, config[f]);
                 });
-                // "copy" was offered until 1.8.3.41 and can only store the upscaled PNG frames as
-                // they are, which no player shows. The server encodes H.264 for it.
-                if (config.OutputCodec === 'copy') page.querySelector('#OutputCodec').value = 'libx264';
+                // Older versions also offered these two; show what the server uses in their place.
+                var replaced = { copy: 'libx264', 'libaom-av1': 'libsvtav1' }[config.OutputCodec];
+                if (replaced) page.querySelector('#OutputCodec').value = replaced;
                 // v1.8.3.24 - object masking fields. Explicit because two are free text and
                 // two are numbers the config clamps, so an empty box must not read as 0.
                 ['ObjectMaskModel','ObjectMaskClasses'].forEach(function(f) {
@@ -2539,7 +2537,7 @@
                     'PauseQueueDuringPlayback','PersistQueueAcrossRestarts',
                     'WebhookOnComplete','WebhookOnFailure',
                     'RestrictToUnwatchedContent','SkipUpscaledOnRescan','SkipDuplicatesAndCopies',
-                    'EnableRealtimeUpscaling','EnableVideoFilters','EnableDenoisePrefilter','EnablePipelineParallelism',
+                    'EnableRealtimeUpscaling','EnableVideoFilters','EnableDenoisePrefilter',
                     'EnableFaceRestore','EnableObjectMasking','ClientDriverUpscalingActive'];
                 checks.forEach(function(f) {
                     var el = page.querySelector('#' + f);

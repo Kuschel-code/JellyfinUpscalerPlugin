@@ -1,0 +1,87 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using JellyfinUpscalerPlugin.Services;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using RichardSzalay.MockHttp;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
+using Xunit;
+
+namespace JellyfinUpscalerPlugin.Tests.Services;
+
+/// <summary>What the plugin asks the AI service for, and what it makes of the answer.</summary>
+public sealed class AiAnswerTests
+{
+    private static byte[] ImageBytes()
+    {
+        using var image = new Image<Rgb24>(2, 2);
+        using var stream = new MemoryStream();
+        image.SaveAsPng(stream);
+        return stream.ToArray();
+    }
+
+    [Fact]
+    public async Task ARefusedImageHasNoPictureOnlyTheReason()
+    {
+        using var mockHttp = new MockHttpMessageHandler();
+        mockHttp.When("http://localhost:5000/status")
+            .Respond("application/json", "{\"current_model\":\"realesrgan-x4\"}");
+        mockHttp.When("http://localhost:5000/upscale")
+            .Respond(HttpStatusCode.Unauthorized, "application/json", "{\"detail\":\"API key required\"}");
+        using var client = mockHttp.ToHttpClient();
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(client);
+        using var service = new HttpUpscalerService(NullLogger<HttpUpscalerService>.Instance, factory.Object);
+        var core = new UpscalerCore(NullLogger<UpscalerCore>.Instance, service);
+
+        var result = await core.UpscaleImageAsync(ImageBytes(), "realesrgan-x4", 2, CancellationToken.None);
+
+        Assert.False(result.UsedAi);
+        Assert.Contains("401", result.Error);
+        Assert.Contains("API key required", result.Error);
+        Assert.Empty(result.Data);
+    }
+
+    // Posters stay PNG, which keeps their transparency. Frames of a film come back unpacked.
+    [Theory]
+    [InlineData(true, "image/bmp, image/png")]
+    [InlineData(false, "")]
+    public async Task Only_film_frames_are_asked_for_unpacked(bool unpacked, string accept)
+    {
+        var asked = "?";
+        using var mockHttp = new MockHttpMessageHandler();
+        mockHttp.When("*/status").Respond("application/json", "{\"current_model\":\"realesrgan-x4\"}");
+        mockHttp.When("*/upscale").Respond(request =>
+        {
+            asked = request.Headers.Accept.ToString();
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[] { 1 }) };
+        });
+        using var client = mockHttp.ToHttpClient();
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(client);
+        using var service = new HttpUpscalerService(NullLogger<HttpUpscalerService>.Instance, factory.Object);
+
+        await new UpscalerCore(NullLogger<UpscalerCore>.Instance, service)
+            .UpscaleImageAsync(ImageBytes(), "realesrgan-x4", 2, CancellationToken.None, unpacked);
+
+        Assert.Equal(accept, asked);
+    }
+
+    [Fact]
+    public async Task CancelledCoreRequestNeverProducesFallbackBytes()
+    {
+        using var service = new HttpUpscalerService(NullLogger<HttpUpscalerService>.Instance,
+            new Mock<IHttpClientFactory>(MockBehavior.Strict).Object);
+        var core = new UpscalerCore(NullLogger<UpscalerCore>.Instance, service);
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => core.UpscaleImageAsync(
+            ImageBytes(), "realesrgan-x4", 2, cancelled.Token));
+    }
+}

@@ -21,20 +21,17 @@ namespace JellyfinUpscalerPlugin.Services
         private readonly Queue<FinishedJob> _finished = new();
         private int _completed;
         private int _failed;
-        private readonly ProcessingStrategySelector _strategySelector;
 
         public VideoJobManager(
             ILogger logger,
             System.Collections.Concurrent.ConcurrentDictionary<string, ProcessingJob> activeJobs,
             System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource> jobCancellationTokens,
-            System.Collections.Concurrent.ConcurrentDictionary<string, bool> pausedJobs,
-            ProcessingStrategySelector strategySelector)
+            System.Collections.Concurrent.ConcurrentDictionary<string, bool> pausedJobs)
         {
             _logger = logger;
             _activeJobs = activeJobs;
             _jobCancellationTokens = jobCancellationTokens;
             _pausedJobs = pausedJobs;
-            _strategySelector = strategySelector;
         }
 
         /// <summary>
@@ -46,18 +43,17 @@ namespace JellyfinUpscalerPlugin.Services
             {
                 // One lookup per job: four separate reads would be four dictionary hits
                 // and could in principle straddle an update mid-projection.
-                var stats = JobProgress.GetFrames(job.Id);
+                var stats = JobProgress.Get(job.Id);
                 return (object)new
                 {
                 jobId = job.Id,
                 inputPath = Path.GetFileName(job.InputPath),
                 outputPath = Path.GetFileName(job.OutputPath),
                 status = job.Status.ToString(),
-                progress = _strategySelector.CalculateJobProgress(job),
+                progress = stats?.Percent ?? 0,
                 phase = job.Phase,
                 startTime = job.StartTime,
                 duration = job.ProcessingDuration.TotalSeconds,
-                method = job.ProcessingMethod.ToString(),
                 // v1.8.3.13 - the dashboard activity strip shows which model is
                 // actually running; OptimizedOptions wins because that is what the
                 // pipeline uses after auto-selection.
@@ -65,9 +61,7 @@ namespace JellyfinUpscalerPlugin.Services
                     ? job.OptimizedOptions.Model
                     : job.Options?.Model ?? "",
                 isPaused = _pausedJobs.GetValueOrDefault(job.Id, false),
-                // v1.8.3.20 - counters the pipeline already produced. All four are null when
-                // no frame has been reported yet (extraction phase, or a method that does not
-                // go frame-by-frame); the UI omits them rather than printing zeroes.
+                // Null until the first frame is done; the page leaves them out then.
                 currentFrame = stats?.CurrentFrame,
                 totalFrames = stats?.TotalFrames,
                 fps = stats?.Fps,

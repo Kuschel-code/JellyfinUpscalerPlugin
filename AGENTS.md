@@ -3,7 +3,7 @@
 Slim C# plugin (~2 MB) that talks HTTP to an external Docker AI microservice (Python/FastAPI/ONNX), plus a GitHub Pages site. GitHub: `Kuschel-code/JellyfinUpscalerPlugin`. Plugin GUID `f87f700e-679d-43e6-9c7c-b3a410dc3f22`.
 
 ## Stack
-- Plugin: `net10.0`, Jellyfin.Controller 12.0.0, FFMpegCore, CliWrap, ImageSharp; xUnit tests in `JellyfinUpscalerPlugin.Tests/`.
+- Plugin: `net10.0`, Jellyfin.Controller 12.0.0, ImageSharp; xUnit tests in `JellyfinUpscalerPlugin.Tests/`. `WholeFilmTests` need `ffmpeg` in the PATH and are skipped without it.
 - AI service: `docker-ai-service/` — FastAPI + ONNX Runtime; 7 image variants (`Dockerfile` + `.amd/.apple/.converter/.cpu/.intel/.vulkan`), per-backend `requirements-*.txt`.
 - Site: static HTML in `site/`, deployed by the Pages workflow on pushes touching `site/**`.
 
@@ -24,7 +24,7 @@ python3 Scripts/sync-models.py         # writes Resources/models-fallback.json a
 
 ## Release process (manual — CI does NOT release!)
 1. Stamp the version: csproj (`Version`/`AssemblyVersion`/`FileVersion`, always 4-part) and `meta.json` (`version` mirrors the git tag: 3-part when the 4th part is 0; its `targetAbi` stays 3-part `12.0.0`). Assembly version ≠ manifest version ⇒ Jellyfin restart-loop. Feeds are stamped in step 4.
-2. Build the ZIP. Forbidden inside: `Scripts/`, `*.pdb`, `*.deps.json`, test DLLs. `dotnet build` outputs only the main DLL — the transitive NuGet deps (FFMpegCore, CliWrap, ImageSharp, Instances, System.IO.Hashing) MUST be added or the plugin dies with NotSupported + tombstone (recovery: `/Plugins/{id}/{ver}/Enable`).
+2. Build the ZIP. Forbidden inside: `Scripts/`, `*.pdb`, `*.deps.json`, test DLLs. `dotnet build` outputs only the main DLL — the NuGet dependencies (ImageSharp, System.IO.Hashing) MUST be added (`python3 Scripts/package-plugin.py` does it) or the plugin dies with NotSupported + tombstone (recovery: `/Plugins/{id}/{ver}/Enable`).
 3. `gh release create vX.Y.Z <zip>` (check for an existing tag first — global rule).
 4. Update version (4-part) + checksum + sourceUrl in ALL THREE feeds and keep them identical (`targetAbi` there is 4-part `12.0.0.0`). One missed feed = users see the update but cannot install it (caused issue #74).
 5. Run `pwsh Scripts/verify-release.ps1`. A release is not done until it passes.
@@ -39,6 +39,8 @@ python3 Scripts/sync-models.py         # writes Resources/models-fallback.json a
 - **pip version floors need a FULL dry-run** of every requirements set against the image's Python — testing partial pairs lies (opencv>=4.12 vs the old numpy<2 cap once killed all 6 builds). AMD/ROCm: torch 2.3 → keep numpy<2 and opencv<4.12.
 - **The Vulkan image runs raw ncnn, whose SR models want RGB in 0..1.** `upscale_with_ncnn` must feed `PIXEL_BGR2RGB` + `substract_mean_normalize(1/255)`, multiply the output by 255, and pass contiguous tiles (`Mat.from_pixels` ignores numpy strides). The old code did none of the three and produced smeared, colour-fringed frames; `tests/test_ncnn_backend.py` guards each with a hand-built network. Since 1.8.3.43 the service downloads the Real-ESRGAN pairs from the official ncnn package, pinned by SHA-256 (`ncnn_files` in the catalog). Large tiles are dangerous: 512 px exhausted 16 GB of shared memory on an HD 530 and hung the GPU, so tiles start at `NCNN_TILE_SIZE` (200) and halve on failure.
 - **No service image installs Pillow** — all decoding is OpenCV; only tests and the converter (via torchvision) get it. Pillow 13+ also needs Python ≥ 3.11, which the 3.10 images (nvidia/intel/amd) lack, and 12.3.0 has 39 advisories (pip-audit in `build.yml` fails on them).
+- **Films are streamed, never unpacked.** `FilmUpscaler` runs two ffmpeg processes with the AI between them (`FrameStream`), frames travel as BMP. The old way wrote every frame as PNG to the temp folder first: hours of CPU time and hundreds of GB for one film, while the AI service sat idle (discussion #80).
+- **`ffprobe -show_entries frame=side_data_list` returns EMPTY entries.** Side data is a section of its own: `frame=...:frame_side_data`. With the wrong form HDR10+ was never recognised and mastering data got lost.
 - **A setting needs a reader.** 34 of 93 settings were stored, exported and documented while no code read them. `SettingsHaveAnEffectTests` fails for a new one.
 - **docker-publish "Build amd" goes red** on the Trivy scan timeout (20 GB ROCm image) — the image IS pushed anyway; not a release blocker.
 - **Docker images publish through `docker-publish.yml`, not through plugin `v*` tags.** Dispatch it with `channel=candidate`, test the `rc-v*` images, then dispatch `channel=release`. Only the second run moves `docker7*` and `latest`. The previous images stay available as `v<old version>-<backend>`.

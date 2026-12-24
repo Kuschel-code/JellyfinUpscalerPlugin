@@ -2949,8 +2949,8 @@ def _alpha_channel(image_bytes: bytes, height: int, width: int) -> Optional[np.n
     return None if alpha.min() == 255 else alpha
 
 
-def upscale_image(image_bytes: bytes) -> bytes:
-    """Upscale an image using the loaded model (OpenCV or ONNX)."""
+def upscale_image(image_bytes: bytes, extension: str = ".png") -> bytes:
+    """Upscale an image with the loaded model; `extension` is the format of the answer."""
     # Snapshot model state under lock for thread-safe dispatch
     with _model_lock:
         model_type = state.current_model_type
@@ -2989,8 +2989,7 @@ def upscale_image(image_bytes: bytes) -> bytes:
         alpha = cv2.resize(alpha, (result.shape[1], result.shape[0]), interpolation=cv2.INTER_CUBIC)
         result = np.dstack((result, alpha))
 
-    # Encode as PNG
-    _, buffer = cv2.imencode('.png', result)
+    _, buffer = cv2.imencode(extension, result)
     return buffer.tobytes()
 
 
@@ -4734,11 +4733,13 @@ async def upscale_endpoint(
 
         # Upscale in thread pool to not block async
         loop = asyncio.get_running_loop()
-        result = await loop.run_in_executor(_cpu_executor, upscale_image, image_bytes)
+        # Packing a frame as PNG takes longer than many models, so video jobs ask for BMP.
+        kind = "bmp" if "image/bmp" in request.headers.get("accept", "") else "png"
+        result = await loop.run_in_executor(_cpu_executor, upscale_image, image_bytes, f".{kind}")
 
         duration_ms = (time.time() - start_time) * 1000
         _record_success(model_name, duration_ms)
-        return Response(content=result, media_type="image/png")
+        return Response(content=result, media_type=f"image/{kind}")
 
     except HTTPException:
         raise

@@ -154,13 +154,14 @@ namespace JellyfinUpscalerPlugin.Services
         /// Upscale an image with the AI service, trying the configured fallback models in turn.
         /// Never throws for a service problem: the result then says what the service answered.
         /// </summary>
+        /// <param name="unpacked">Ask for BMP: packing a frame as PNG takes longer than many models.</param>
         public async Task<ImageUpscaleResult> UpscaleImageAsync(byte[] imageData, string model = "auto", int scale = 2,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default, bool unpacked = false)
         {
             var stopwatch = Stopwatch.StartNew();
             var failureReason = "no usable upscaler in the model chain";
 
-            foreach (var candidateModel in BuildModelChain(model == "auto" ? ResolveAutoModel() : model))
+            foreach (var candidateModel in ModelAvailability.Chain(model == "auto" ? ResolveAutoModel() : model, Config.ModelFallbackChain))
             {
                 try
                 {
@@ -175,7 +176,7 @@ namespace JellyfinUpscalerPlugin.Services
                         continue;
                     }
 
-                    var result = await _httpUpscaler.UpscaleImageAsync(imageData, scale, cancellationToken, requireSuccess: true);
+                    var result = await _httpUpscaler.UpscaleImageAsync(imageData, scale, cancellationToken, requireSuccess: true, unpacked);
                     if (result is { Length: > 0 })
                     {
                         _logger.LogInformation("Image upscaled with {Model}: {InputSize} -> {OutputSize} bytes in {Time}ms",
@@ -195,25 +196,6 @@ namespace JellyfinUpscalerPlugin.Services
 
             _logger.LogError("AI model chain failed: {Reason}", failureReason);
             return ImageUpscaleResult.Failed(failureReason);
-        }
-
-        /// <summary>
-        /// Build a model fallback chain: primary model + configured fallback models.
-        /// </summary>
-        private List<string> BuildModelChain(string primaryModel)
-        {
-            var chain = new List<string> { primaryModel };
-            var fallbackConfig = Config.ModelFallbackChain;
-            if (!string.IsNullOrWhiteSpace(fallbackConfig))
-            {
-                var fallbacks = fallbackConfig.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                foreach (var fb in fallbacks)
-                {
-                    if (!chain.Contains(fb, StringComparer.OrdinalIgnoreCase))
-                        chain.Add(fb);
-                }
-            }
-            return chain.FindAll(ModelAvailability.IsUsableUpscaler);
         }
 
         /// <summary>

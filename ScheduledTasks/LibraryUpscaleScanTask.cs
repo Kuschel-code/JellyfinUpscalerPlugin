@@ -188,13 +188,13 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
 
                 // Skip if already upscaled (file has _upscaled suffix)
                 // v1.6.1.21 - SkipUpscaledOnRescan toggle (P0b). Default: true. When false, the
-                // user has explicitly opted in to re-processing existing _upscaled files (e.g. to
-                // upgrade from realesrgan-x4 to drct-l-x4). Both check-paths (filename suffix and
+                // user has explicitly opted in to re-processing existing _upscaled files (e.g. with
+                // another model). Both check-paths (filename suffix and
                 // sibling-file-exists) are gated by the same toggle for symmetric behavior.
                 var fileName = Path.GetFileNameWithoutExtension(video.Path);
                 // An output whose source is still there is never a source itself, whatever the toggle
                 // says: re-processing starts from the original, not from film_upscaled_upscaled.mkv.
-                if (LibraryScanPlan.IsUpscaledCopy(video.Path) ||
+                if (UpscaledFile.IsCopy(video.Path) ||
                     (config.SkipUpscaledOnRescan && fileName.EndsWith("_upscaled", StringComparison.OrdinalIgnoreCase)))
                 {
                     alreadyUpscaledCount++;
@@ -208,10 +208,7 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
                 }
 
                 // Skip if an upscaled version already exists
-                var dir = Path.GetDirectoryName(video.Path);
-                var ext = Path.GetExtension(video.Path);
-                var upscaledPath = Path.Combine(dir ?? "", fileName + "_upscaled" + ext);
-                if (config.SkipUpscaledOnRescan && File.Exists(upscaledPath))
+                if (config.SkipUpscaledOnRescan && UpscaledFile.ExistsFor(video.Path))
                 {
                     alreadyUpscaledCount++;
                     continue;
@@ -294,10 +291,7 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
 
                 var (video, width, height) = lowResVideos[i];
                 var inputPath = video.Path;
-                var dir = Path.GetDirectoryName(inputPath) ?? "";
-                var ext = Path.GetExtension(inputPath);
-                var baseName = Path.GetFileNameWithoutExtension(inputPath);
-                var outputPath = Path.Combine(dir, baseName + "_upscaled" + ext);
+                var outputPath = UpscaledFile.PathFor(inputPath);
 
                 // Auto-select best model for this specific video's content (or use configured model)
                 string model;
@@ -375,9 +369,7 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
                         Model = model,
                         ScaleFactor = effectiveScale,
                         QualityLevel = config.QualityLevel ?? "medium",
-                        PreserveAudio = true,
-                        PreserveSubtitles = true,
-                        EnableAIUpscaling = true
+                        Genres = video.Genres
                     };
 
                     var result = await _videoProcessor.ProcessVideoAsync(

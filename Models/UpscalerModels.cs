@@ -15,23 +15,16 @@ namespace JellyfinUpscalerPlugin.Models
         public string? Quality { get; set; }
     }
 
-    /// <summary>
-    /// Video processing options
-    /// </summary>
+    /// <summary>How a film is to be upscaled. Queued jobs keep these on disk across a restart.</summary>
     public class VideoProcessingOptions
     {
+        /// <summary>Empty or "auto" picks one for the film.</summary>
         public string Model { get; set; } = "auto";
+        /// <summary>Only for models that do not name their own scale.</summary>
         public int ScaleFactor { get; set; } = 2;
         public string QualityLevel { get; set; } = "medium";
-        
-        public int Scale { get => ScaleFactor; set => ScaleFactor = value; }
-        public string Quality { get => QualityLevel; set => QualityLevel = value; }
-        
-        public string HardwareAcceleration { get; set; } = "auto";
-        public bool EnableRealTimeProcessing { get; set; } = false;
-        public bool PreserveAudio { get; set; } = true;
-        public bool PreserveSubtitles { get; set; } = true;
-        public bool EnableAIUpscaling { get; set; } = true;
+        /// <summary>For the automatic choice: drawings need another model than live action.</summary>
+        public string[] Genres { get; set; } = Array.Empty<string>();
 
         public VideoProcessingOptions() { }
 
@@ -40,46 +33,32 @@ namespace JellyfinUpscalerPlugin.Models
             Model = other.Model;
             ScaleFactor = other.ScaleFactor;
             QualityLevel = other.QualityLevel;
-            HardwareAcceleration = other.HardwareAcceleration;
-            EnableRealTimeProcessing = other.EnableRealTimeProcessing;
-            PreserveAudio = other.PreserveAudio;
-            PreserveSubtitles = other.PreserveSubtitles;
-            EnableAIUpscaling = other.EnableAIUpscaling;
+            Genres = other.Genres;
         }
     }
 
-    /// <summary>
-    /// Video information
-    /// </summary>
+    /// <summary>What the pipeline has to know about a film, as ffmpeg decodes it.</summary>
     public class VideoInfo
     {
         public int Width { get; set; }
         public int Height { get; set; }
+        /// <summary>0 when the file does not say.</summary>
         public double FrameRate { get; set; }
         public TimeSpan Duration { get; set; }
-        public string Codec { get; set; } = "";
-        public long BitRate { get; set; }
-        public string PixelFormat { get; set; } = "";
+        public bool IsInterlaced { get; set; }
+        /// <summary>Pixel shape as "N/D" when pixels are not square (DVD, anamorphic), else null.</summary>
+        public string? SampleAspectRatio { get; set; }
+        /// <summary>ffprobe codec names in stream order.</summary>
+        public string[] AudioCodecs { get; set; } = Array.Empty<string>();
+        public string[] SubtitleCodecs { get; set; } = Array.Empty<string>();
+        public int BitDepth { get; set; } = 8;
         public string ColorSpace { get; set; } = "";
-        public string ColorRange { get; set; } = "";
-        public long FileSize { get; set; }
-        public bool HasAudio { get; set; }
-        public bool HasSubtitles { get; set; }
-        public VideoQuality EstimatedQuality { get; set; }
+        public string ColorTransfer { get; set; } = "";
+        public string ColorPrimaries { get; set; } = "";
         public bool IsHDR { get; set; }
         public bool HasDynamicHDR { get; set; }
         public string? MasteringDisplayMetadata { get; set; }
         public string? ContentLightMetadata { get; set; }
-        public bool IsInterlaced { get; set; }
-        /// <summary>Display aspect ratio: the pixel shape is included.</summary>
-        public double AspectRatio { get; set; }
-        /// <summary>Pixel shape as "N/D" when pixels are not square (DVD, anamorphic), else null.</summary>
-        public string? SampleAspectRatio { get; set; }
-        /// <summary>ffprobe codec names in stream order; null when the file was not analyzed.</summary>
-        public string[]? SubtitleCodecs { get; set; }
-        public int BitDepth { get; set; } = 8;
-        public string ColorTransfer { get; set; } = "";
-        public string ColorPrimaries { get; set; } = "";
     }
 
     /// <summary>
@@ -93,15 +72,10 @@ namespace JellyfinUpscalerPlugin.Models
         public VideoProcessingOptions Options { get; set; } = new();
         public VideoProcessingOptions OptimizedOptions { get; set; } = new();
         public VideoInfo InputInfo { get; set; } = new();
-        public HardwareProfile HardwareProfile { get; set; } = new();
-        public ProcessingMethod ProcessingMethod { get; set; }
         public ProcessingStatus Status { get; set; }
         public DateTime StartTime { get; set; }
         public DateTime EndTime { get; set; }
-        public VideoProcessingResult Result { get; set; } = new();
-        public string Error { get; set; } = "";
-        // v1.7.11 - human-readable sub-phase for the dashboard ("Extracting frames"/"Upscaling"/
-        // "Encoding"); the coarse Status enum can't express it. Empty for paths without phases.
+        /// <summary>What the job is doing, for the dashboard.</summary>
         public string Phase { get; set; } = "";
 
         public TimeSpan ProcessingDuration => EndTime > StartTime ? EndTime - StartTime : DateTime.UtcNow - StartTime;
@@ -115,9 +89,7 @@ namespace JellyfinUpscalerPlugin.Models
         public bool Success { get; set; }
         public string OutputPath { get; set; } = "";
         public TimeSpan ProcessingTime { get; set; }
-        public ProcessingMethod Method { get; set; }
         public string Error { get; set; } = "";
-        public Dictionary<string, object> Metrics { get; set; } = new();
     }
 
     /// <summary>
@@ -160,20 +132,7 @@ namespace JellyfinUpscalerPlugin.Models
     }
 
     /// <summary>
-    /// Processing method enumeration
-    /// </summary>
-    public enum ProcessingMethod
-    {
-        RealTime,
-        FrameByFrame,
-        Batch,
-        RealTimeAI
-    }
-
-    /// <summary>
-    /// Processing status enumeration. v1.7.2 - removed "Analyzing" which was never assigned
-    /// anywhere in the codebase, only referenced once in ProcessingStrategySelector.cs:231
-    /// as an unreachable `|| Status == Analyzing` arm.
+    /// Processing status enumeration
     /// </summary>
     public enum ProcessingStatus
     {
@@ -182,18 +141,6 @@ namespace JellyfinUpscalerPlugin.Models
         Completed,
         Failed,
         Cancelled
-    }
-
-    /// <summary>
-    /// Video quality enumeration
-    /// </summary>
-    public enum VideoQuality
-    {
-        VeryLow,
-        Low,
-        Medium,
-        High,
-        VeryHigh
     }
 
     // Data classes for benchmark results

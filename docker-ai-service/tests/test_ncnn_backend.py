@@ -212,6 +212,24 @@ def test_a_tile_the_gpu_cannot_hold_is_retried_smaller(service, monkeypatch):
     assert tried == [200, 100, 100]
 
 
+def test_a_frame_comes_back_unpacked_when_the_caller_asks_for_bmp(service):
+    """Packing a frame as PNG takes longer than many models, so video jobs ask for BMP."""
+    app_main, client, models_dir = service
+    _install_model(models_dir)
+    _load(client)
+    img = np.random.default_rng(3).integers(0, 256, (31, 45, 3), dtype=np.uint8)
+    frame = cv2.imencode(".bmp", img)[1].tobytes()
+
+    answers = {}
+    for accept in ("*/*", "image/bmp, image/png"):
+        r = client.post("/upscale", files={"file": ("frame.bmp", frame)}, headers={"Accept": accept})
+        assert r.status_code == 200, r.text
+        answers[r.headers["content-type"]] = cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_COLOR)
+
+    assert list(answers) == ["image/png", "image/bmp"]
+    assert np.array_equal(answers["image/png"], answers["image/bmp"])
+
+
 def test_ncnn_uses_selected_hardware_or_reports_cpu(service):
     app_main, client, models_dir = service
     _install_model(models_dir)
