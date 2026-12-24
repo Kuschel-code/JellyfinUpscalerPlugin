@@ -35,7 +35,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
 
         private string File(string relative, int bytes = 1)
         {
-            var path = Path.Combine(_root, relative);
+            var path = Path.GetFullPath(Path.Combine(_root, relative)); // one kind of separator on Windows, too
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             System.IO.File.WriteAllBytes(path, new byte[bytes]);
             return path;

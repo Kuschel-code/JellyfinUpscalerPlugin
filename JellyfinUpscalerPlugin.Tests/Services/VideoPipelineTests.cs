@@ -329,7 +329,7 @@ public sealed class VideoPipelineTests : IDisposable
     [InlineData("film.m2ts", "film_upscaled.mkv")]
     [InlineData("film.avi", "film_upscaled.mkv")]
     public void Formats_that_cannot_hold_every_codec_become_matroska(string film, string expected) =>
-        Assert.Equal(Path.Combine("/films", expected), UpscaledFile.PathFor(Path.Combine("/films", film)));
+        Assert.Equal(Path.Combine(_dir, expected), UpscaledFile.PathFor(Path.Combine(_dir, film)));
 
     [Fact]
     public void File_copies_are_told_from_titles()
