@@ -1,0 +1,9 @@
+# Shared by the CPU, DirectML and CoreML installers. The launcher installs
+# exactly one ONNX Runtime distribution in each backend's environment.
+fastapi>=0.115,<1
+starlette>=1.0.1,<2
+uvicorn>=0.32,<1
+python-multipart>=0.0.30,<1
+numpy>=1.24,<3
+opencv-contrib-python-headless>=4.12,<5
+httpx>=0.26,<1

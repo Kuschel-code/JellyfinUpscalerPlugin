@@ -3890,7 +3890,12 @@ def recommend_model():
     # (Services/HardwareBudget.cs), so the tier has to describe the hardware ONNX runs on.
     cpu_tier = "strong-cpu" if cores >= 8 else "weak-cpu"
 
-    if gpu_usable and "VulkanComputeProvider" in providers:
+    if gpu_usable and "VulkanComputeProvider" in providers and _intel_is_pre_xe():
+        # One 640x360 frame of the smallest ncnn model takes an HD 530 four seconds.
+        model_id, scale, tier = "fsrcnn-x2", 2, cpu_tier
+        reason = "For AI models this older Intel GPU is slower than the CPU next to it. FSRCNN runs on the CPU."
+        alts = ["fsrcnn-x3", "ncnn-animevideo-x2"]
+    elif gpu_usable and "VulkanComputeProvider" in providers:
         # Only ncnn models use Vulkan. ONNX models stay on this server's CPU.
         model_id, scale, tier = "ncnn-animevideo-x2", 2, cpu_tier
         reason = "This server uses Vulkan. Use an ncnn model to keep this backend."

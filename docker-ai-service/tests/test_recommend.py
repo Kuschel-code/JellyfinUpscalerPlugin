@@ -121,6 +121,17 @@ def test_old_intel_graphics_keep_the_automatic_mode_on_light_models(client, monk
     assert (rec["recommended_model"], rec["tier"]) == ("nomosuni-compact-x2", tier)
 
 
+def test_old_intel_graphics_calculate_slower_through_vulkan_than_the_cpu(client, monkeypatch):
+    """An HD 530 needs four seconds for one 640x360 frame with the smallest ncnn model."""
+    from app import main
+    gpus = [{"name": "HD 530", "type": "intel", "device_id": "0x1912"}]
+    _set_hw(main, ["VulkanComputeProvider", "CPUExecutionProvider"], gpus, "0 MB", 4)
+    monkeypatch.setattr(main, "gpu_is_active", lambda: True)
+    rec = main.recommend_model()
+    assert (rec["recommended_model"], rec["tier"]) == ("fsrcnn-x2", "weak-cpu")
+    assert "CPU" in rec["reason"]
+
+
 @pytest.mark.parametrize("cores,tier", [(4, "weak-cpu"), (16, "strong-cpu")])
 def test_vulkan_recommends_ncnn_but_rates_the_cpu_that_runs_onnx(client, monkeypatch, cores, tier):
     # With "mid-gpu" the plugin chose heavy ONNX models, which run on the CPU in this image.

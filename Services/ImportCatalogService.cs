@@ -36,6 +36,35 @@ namespace JellyfinUpscalerPlugin.Services
         /// <summary>500 MB — the largest curated model is ~380 MB; anything bigger is suspicious.</summary>
         internal const long MaxImportBytes = 500L * 1024 * 1024;
 
+        /// <summary>
+        /// Community models tested with this plugin, each pinned to one file by its SHA-256. They do not
+        /// depend on the catalog of the website. The model agent adds new ones here.
+        /// </summary>
+        internal static readonly ImportableModel[] Featured =
+        {
+            new()
+            {
+                Id = "2x-StarSample-V2-Lite-FP32", Name = "StarSample V2 Lite FP32 · cartoons · Derpiesaurus",
+                Scale = JsonSerializer.SerializeToElement(2), Architecture = "SPAN-S", License = "CC0-1.0",
+                SizeBytes = 1654748, Sha256 = "d7676a9a67f895d2a8ffaec4a6c76612b555368d71875e4ef6547e2e2f760f55",
+                DownloadUrl = "https://github.com/Derpiesaurus/models/releases/download/v2.0_Lite/2x_StarSample_V2.0_Lite-fp32-opset17.onnx"
+            },
+            new()
+            {
+                Id = "1x-StarSample-V2-Lite-NS-FP32", Name = "StarSample V2 Lite NS FP32 · restoration · Derpiesaurus",
+                Scale = JsonSerializer.SerializeToElement(1), Architecture = "SPAN-S", License = "CC0-1.0",
+                SizeBytes = 1639156, Sha256 = "f91f29c70d46a85ea886d97f2e504867845f25f556d2e544bd2dceae1411db08",
+                DownloadUrl = "https://github.com/Derpiesaurus/models/releases/download/v2.0_Lite_NS/1x_StarSample_V2.0_Lite_NS-fp32-opset17.onnx"
+            },
+            new()
+            {
+                Id = "2x-LiveActionV1-SPAN", Name = "LiveAction V1 SPAN · film · jcj83429",
+                Scale = JsonSerializer.SerializeToElement(2), Architecture = "SPAN", License = "CC-BY-NC-SA-4.0",
+                SizeBytes = 1654748, Sha256 = "bfa72f3c6347076aed140d0836cee30c27ea434c047beeaf9466469483836ecc",
+                DownloadUrl = "https://raw.githubusercontent.com/jcj83429/upscaling/f73a3a02874360ec6ced18f8bdd8e43b5d7bba57/2xLiveActionV1_SPAN/2xLiveActionV1_SPAN_490000.onnx"
+            }
+        };
+
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly ILogger<ImportCatalogService> _logger;
         private readonly SemaphoreSlim _refreshLock = new(1, 1);

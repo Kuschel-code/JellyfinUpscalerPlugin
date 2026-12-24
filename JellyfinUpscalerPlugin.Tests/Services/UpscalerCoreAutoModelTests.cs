@@ -51,6 +51,29 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             }
         }
 
+        // Everything else runs on the CPU of a Vulkan service while its graphics card has nothing to do.
+        [Fact]
+        public void AVulkanServiceGetsAModelForItsGraphicsCard()
+        {
+            try
+            {
+                UpscalerCore.ReadHardware("""{"tier":"weak-cpu","recommended_model":"ncnn-animevideo-x2"}""");
+                var pick = _core.ResolveModelForVideoDetailed(new[] { "Drama" }, 1280, 720, forceAuto: true);
+                pick.Model.Should().Be("ncnn-animevideo-x2");
+                pick.Reason.Should().Contain("Vulkan");
+
+                UpscalerCore.ReadHardware("""{"tier":"weak-cpu","recommended_model":"fsrcnn-x2"}""");
+                _core.ResolveModelForVideoDetailed(new[] { "Drama" }, 1280, 720, forceAuto: true).Model.Should().NotStartWith("ncnn-");
+                UpscalerCore.HardwareTier.Should().Be("weak-cpu");
+                foreach (var broken in new[] { "", "no json", "[]", "{}" }) UpscalerCore.ReadHardware(broken);
+                UpscalerCore.HardwareTier.Should().Be("weak-cpu", "an answer without a level says nothing new");
+            }
+            finally
+            {
+                UpscalerCore.UpdateHardwareTier(null);
+            }
+        }
+
         [Theory]
         [InlineData(true)]
         [InlineData(false)]

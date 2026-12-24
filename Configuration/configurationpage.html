@@ -414,7 +414,7 @@
 
                 <div class="quick-actions">
                     <button type="button" id="btn-refresh-status" class="quick-action-btn">Refresh</button>
-                    <button type="button" id="btn-quick-benchmark" class="quick-action-btn">Run Benchmark</button>
+                    <button type="button" id="btn-quick-setup" class="quick-action-btn">Check setup</button>
                 </div>
             </div>
 
@@ -485,6 +485,18 @@
                         <div class="form-col selectContainer"><label class="selectLabel" for="comparison-item">Media Item</label><select id="comparison-item"></select></div>
                         <div class="form-col" style="padding-top:1.4rem;"><button type="button" id="btn-compare" class="raised">Generate Comparison</button></div>
                     </div>
+                    <details style="margin:0 0 0.75rem;">
+                        <summary>Compare ten seconds in motion</summary>
+                        <div class="fieldDescription">Shows a section from the middle of the picture in its original size, the original on the left and the AI on the right, and says how long the whole film would take. SDR films only.</div>
+                        <div class="form-row" style="margin-top:0.5rem;">
+                            <div class="form-col selectContainer"><label class="selectLabel" for="clip-a">Model</label><select id="clip-a"></select></div>
+                            <div class="form-col selectContainer"><label class="selectLabel" for="clip-b">Second model</label><select id="clip-b"></select></div>
+                        </div>
+                        <button type="button" class="raised" id="clip-run">Create comparison</button>
+                        <button type="button" class="raised" id="clip-stop" disabled>Cancel</button>
+                        <p role="status" id="clip-status"></p>
+                        <div id="clip-results"></div>
+                    </details>
                     <div id="comparison-container" style="display:none;">
                         <div class="two-col">
                             <div style="text-align:center;display:inline-block;width:48%;vertical-align:top;">
@@ -691,7 +703,7 @@
                             <div class="form-row">
                                 <div class="form-col selectContainer">
                                     <label class="selectLabel" for="QualityLevel">Quality</label>
-                                    <select id="QualityLevel">
+                                    <select id="QualityLevel" title="How well finished films are encoded. High makes larger files.">
                                         <option value="high">High</option>
                                         <option value="medium">Medium</option>
                                         <option value="low">Low</option>
@@ -705,7 +717,7 @@
                         <summary>Auto Model Selection &amp; Fallback</summary>
                         <div class="details-body">
                             <div class="checkboxContainer"><label><input type="checkbox" id="EnableAutoModelSelection" /> Enable Auto Mode (AI picks the model per video)</label></div>
-                            <div class="fieldDescription" style="margin-bottom:0.5rem;"><b>Default: off.</b> When enabled, the plugin picks the best AI model and color-filter preset for each video on playback start — using genre (anime/horror/sci-fi/documentary), source resolution, and multi-frame capability. Overrides your chosen model only for the current video; your saved preferences remain unchanged. Batch library scans follow the same heuristic when active.</div>
+                            <div class="fieldDescription" style="margin-bottom:0.5rem;"><b>Default: on.</b> The plugin picks the model for each film, in the player and for library films, by genre, size and what your hardware can run. The model chosen above counts when this is off.</div>
                             <div class="inputContainer"><label class="inputLabel" for="ModelFallbackChain">Model Fallback Chain</label><input type="text" id="ModelFallbackChain" placeholder="realesrgan-x4,span-x4,edsr-x4" /><div class="fieldDescription">Comma-separated model names. If primary fails, tries next in chain.</div></div>
                             <div class="form-row" style="margin-top:0.5rem;">
                                 <div class="form-col inputContainer"><label class="inputLabel" for="PreferredAnimeModel">Preferred Anime Model</label><select id="PreferredAnimeModel" is="emby-select"><option value="">Auto (use heuristic)</option></select><div class="fieldDescription">Override for anime content (empty = auto-select per heuristic). Populated from /Upscaler/models on page load (anime category only).</div></div>
@@ -763,11 +775,23 @@
                                     <span style="color:var(--text-secondary);font-size:0.9em;">Loading libraries&hellip;</span>
                                 </div>
                                 <input type="hidden" id="EnabledLibraryIds" />
-                                <div class="fieldDescription">Select one or more libraries to scope the nightly scan. Leave empty to scan <strong>all</strong> libraries (legacy behavior).</div>
+                                <div class="fieldDescription">Films of the selected libraries are upscaled. Without a selection all libraries are.</div>
+                            </div>
+                            <details style="margin:0 0 0.75rem;">
+                                <summary>Own model or quality for a library</summary>
+                                <div class="fieldDescription">For example an anime model for the anime library. Also counts for films you add to the queue.</div>
+                                <div id="LibraryScanProfiles" style="margin-top:0.5rem;"></div>
+                            </details>
+                            <div class="checkboxContainer"><label><input type="checkbox" id="EnableSmartNightMode" /> Smart Night Mode</label>
+                                <div class="fieldDescription">The scan starts a film only between these hours and while nobody watches a video. A film that is already running is finished.</div>
+                            </div>
+                            <div id="night-hours" class="form-row" hidden>
+                                <div class="form-col selectContainer"><label class="selectLabel" for="NightStartHour">From (server time)</label><select id="NightStartHour"></select></div>
+                                <div class="form-col selectContainer"><label class="selectLabel" for="NightEndHour">Until</label><select id="NightEndHour"></select></div>
                             </div>
                             <div class="form-row">
-                                <div class="form-col inputContainer"><label class="inputLabel" for="MinResolutionWidth">Min Resolution Width</label><input type="number" id="MinResolutionWidth" min="0" max="7680" /><div class="fieldDescription">Videos below this width are upscaled (default: 1280, SD only)</div></div>
-                                <div class="form-col inputContainer"><label class="inputLabel" for="MinResolutionHeight">Min Resolution Height</label><input type="number" id="MinResolutionHeight" min="0" max="4320" /><div class="fieldDescription">Videos below this height are upscaled (default: 720, skips 720p/1080p HD)</div></div>
+                                <div class="form-col inputContainer"><label class="inputLabel" for="MinResolutionWidth">Min Resolution Width</label><input type="number" id="MinResolutionWidth" min="0" max="7680" /><div class="fieldDescription">Films smaller than this in both directions are upscaled.</div></div>
+                                <div class="form-col inputContainer"><label class="inputLabel" for="MinResolutionHeight">Min Resolution Height</label><input type="number" id="MinResolutionHeight" min="0" max="4320" /><div class="fieldDescription">Default: 1920 × 1080, so SD and 720p films are, cinema films with 1920 × 800 are not.</div></div>
                             </div>
                             <div class="form-row" style="margin-top:0.5rem;">
                                 <div class="form-col inputContainer"><label class="inputLabel" for="MaxItemsPerScan">Max Items Per Scan</label><input type="number" id="MaxItemsPerScan" min="0" max="100000" /><div class="fieldDescription">0 = unlimited</div></div>
@@ -815,12 +839,6 @@
                             <div class="inputContainer"><label class="inputLabel" for="WebhookUrl">Webhook URL</label><input type="url" id="WebhookUrl" placeholder="https://example.com/webhook" /><div class="fieldDescription">HTTP POST on job complete/failure. Leave empty to disable.</div></div>
                             <div class="checkboxContainer" style="margin-top:0.5rem;"><label><input type="checkbox" id="WebhookOnComplete" /> Notify on completion</label></div>
                             <div class="checkboxContainer"><label><input type="checkbox" id="WebhookOnFailure" /> Notify on failure</label></div>
-                        </div>
-                    </details>
-                <details>
-                        <summary>Features</summary>
-                        <div class="details-body">
-                            <div class="checkboxContainer"><label><input type="checkbox" id="EnableAutoBenchmarking" /> Auto-Benchmarking</label></div>
                         </div>
                     </details>
                 <details>
@@ -877,6 +895,10 @@
                         <div class="stat-value" style="color:#60a5fa;" id="stat-preupscaled-highres">-</div>
                         <div class="stat-label">Native HD / 4K</div>
                     </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="stat-preupscaled-unknown">-</div>
+                        <div class="stat-label">Size Unknown</div>
+                    </div>
                 </div>
 
                 <div class="upscaler-card" style="margin-bottom:1rem;padding:14px 18px;">
@@ -888,8 +910,9 @@
                             <select id="preupscaled-filter" style="margin:0;">
                                 <option value="all">All Videos</option>
                                 <option value="upscaled">Pre-Upscaled Only</option>
-                                <option value="pending">Pending (&lt; 720p)</option>
+                                <option value="pending">Pending</option>
                                 <option value="highres">Native HD / 4K</option>
+                                <option value="unknown">Size unknown</option>
                             </select>
                         </div>
                         <div style="display:flex;gap:8px;align-items:center;">
@@ -928,37 +951,38 @@
 
             <!-- ==================== TAB: SYSTEM ==================== -->
             <div id="tab-system" class="tab-content" style="display:none;">
-
                 <div class="two-col">
                     <div class="upscaler-card">
-                        <h3>Hardware Info</h3>
-                        <div id="hw-info">
-                            <div class="info-row"><span class="label">CPU</span><span class="value" id="hw-cpu"><span class="skeleton" style="width:100px;height:14px;"></span></span></div>
-                            <div class="info-row"><span class="label">GPU</span><span class="value" id="hw-gpu"><span class="skeleton" style="width:100px;height:14px;"></span></span></div>
-                            <div class="info-row"><span class="label">Platform</span><span class="value" id="hw-platform"><span class="skeleton" style="width:70px;height:14px;"></span></span></div>
-                            <div class="info-row"><span class="label">Providers</span><span class="value" id="hw-providers"><span class="skeleton" style="width:90px;height:14px;"></span></span></div>
-                            <div class="info-row"><span class="label">Container</span><span class="value" id="hw-container"><span class="skeleton" style="width:35px;height:14px;"></span></span></div>
+                        <h3>Setup check</h3>
+                        <p class="fieldDescription" style="margin-top:0;">The AI service examines its graphics card, drivers and storage and says how to fix what is missing. Uses the saved address and token.</p>
+                        <button type="button" id="btn-setup-check" class="raised">Check setup</button>
+                        <p id="setup-state" role="status"></p>
+                        <div id="setup-checks" style="font-size:0.85rem;overflow-wrap:anywhere;"></div>
+                        <div id="setup-model" hidden>
+                            <p id="setup-model-text"></p>
+                            <button type="button" id="btn-use-model" class="raised">Use this model</button>
                         </div>
                     </div>
                     <div class="upscaler-card">
-                        <h3>Benchmark</h3>
-                        <div id="benchmark-result" style="font-size:0.85rem;margin-bottom:0.5rem;">
-                            <div style="opacity:0.5;">No benchmark run yet</div>
+                        <h3>Speed</h3>
+                        <p class="fieldDescription" style="margin-top:0;">Measures the model that is loaded at the moment with a small test picture. Other jobs are slower meanwhile.</p>
+                        <button type="button" id="btn-measure" class="raised">Measure speed</button>
+                        <p id="measure-result" role="status"></p>
+                        <div id="measure-share" hidden>
+                            <label for="measure-json" class="fieldDescription">Your result for the <a href="https://kuschel-code.github.io/JellyfinUpscalerPlugin/lab.html#community" target="_blank" rel="noopener noreferrer">community list</a>. Nothing is sent by itself.</label>
+                            <textarea id="measure-json" rows="8" readonly style="width:100%;font-family:var(--mono);font-size:0.78rem;"></textarea>
+                            <button type="button" id="btn-measure-copy" class="raised">Copy</button>
                         </div>
-                        <button type="button" id="btn-run-benchmark" class="raised" style="width:100%;">Run Benchmark</button>
                     </div>
                     <div class="upscaler-card">
-                        <h3>Filter Benchmark</h3>
-                        <div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:0.5rem;">
-                            Test video filter chain generation for each preset. Works without the AI service.
-                        </div>
-                        <div id="filter-bench-result" style="font-size:0.85rem;margin-bottom:0.5rem;">
-                            <div style="opacity:0.5;">No filter benchmark run yet</div>
-                        </div>
-                        <button type="button" id="btn-filter-benchmark" class="raised" style="width:100%;">Run Filter Benchmark</button>
+                        <h3>Hardware</h3>
+                        <div class="info-row"><span class="label">AI service calculates on</span><span class="value" id="hw-gpu">-</span></div>
+                        <div class="info-row"><span class="label">Providers</span><span class="value" id="hw-providers">-</span></div>
+                        <div class="info-row"><span class="label">Jellyfin server</span><span class="value" id="hw-cpu">-</span></div>
+                        <div class="info-row"><span class="label">System</span><span class="value" id="hw-platform">-</span></div>
+                        <div class="info-row"><span class="label">In a container</span><span class="value" id="hw-container">-</span></div>
                     </div>
                 </div>
-
             </div>
 
             <!-- ==================== TAB: FILTERS ==================== -->
@@ -1464,6 +1488,8 @@
                 if (upscaledEl) upscaledEl.textContent = data.upscaledCount != null ? data.upscaledCount : '-';
                 if (pendingEl) pendingEl.textContent = data.pendingCount != null ? data.pendingCount : '-';
                 if (highresEl) highresEl.textContent = data.highResCount != null ? data.highResCount : '-';
+                page.querySelector('#stat-preupscaled-unknown').textContent = data.unknownCount;
+                _preupscaledPage = data.page; // the server moves back when the page no longer exists
 
                 var tbody = page.querySelector('#preupscaled-tbody');
                 if (!tbody) return;
@@ -1483,7 +1509,7 @@
                             statusPill = '<span class="status-pill status-pill--warning">Pending</span>';
                             actionHtml = '<button type="button" data-action="enqueue-video" data-path="' + esc(item.path) + '" data-name="' + esc(item.name) + '" class="raised btn-primary" style="padding:0.25rem 0.75rem;font-size:0.8rem;min-height:30px;width:auto;">Enqueue</button>';
                         } else {
-                            statusPill = '<span class="status-pill status-pill--standalone" style="color:#60a5fa;border-color:rgba(96,165,250,0.3);background:rgba(96,165,250,0.08);">Native HD</span>';
+                            statusPill = '<span class="status-pill status-pill--standalone" style="color:#60a5fa;border-color:rgba(96,165,250,0.3);background:rgba(96,165,250,0.08);">' + esc(item.status) + '</span>';
                             actionHtml = '<button type="button" data-action="enqueue-video" data-path="' + esc(item.path) + '" data-name="' + esc(item.name) + '" class="quick-action-btn" style="padding:0.25rem 0.6rem;font-size:0.78rem;opacity:0.75;">Upscale</button>';
                         }
 
@@ -1530,25 +1556,114 @@
         }
 
         // ===== SYSTEM =====
+        function getJson(path) {
+            return ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Upscaler/' + path), dataType: 'json' });
+        }
+
         function refreshSystem(page) {
-            ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Upscaler/hardware-benchmark'), dataType: 'json' }).then(function(data) {
-                if (data && data.system) {
-                    page.querySelector('#hw-cpu').textContent = data.system.ProcessorCount + ' Cores (' + data.system.Architecture + ')';
-                    page.querySelector('#hw-platform').textContent = data.system.Platform || '-';
-                    page.querySelector('#hw-container').textContent = data.system.IsContainer ? 'Yes' : 'No';
+            function put(id, text) { page.querySelector(id).textContent = text || '-'; }
+            getJson('service-health').then(function(data) {
+                var server = data.server || {};
+                put('#hw-gpu', !data.available ? 'Not connected' : data.usingGpu ? 'Graphics card' : 'CPU');
+                put('#hw-providers', (data.providers || []).join(', '));
+                put('#hw-cpu', server.cores && server.cores + ' cores (' + server.architecture + ')');
+                put('#hw-platform', server.system);
+                put('#hw-container', server.container ? 'Yes' : 'No');
+            }).catch(function() { put('#hw-gpu', 'Jellyfin did not answer'); });
+        }
+
+        // The AI service knows best what is wrong with it, so its own check is shown as it is.
+        var CHECK_NAMES = {
+            backend: 'Kind of service', gpu_provider_active: 'Graphics card in use', device_passthrough: 'Card reaches the service',
+            gpu_device_access: 'Permission for the card', onnx_provider_pkg: 'GPU software of the image',
+            rocm_provider_loadable: 'AMD ROCm', storage: 'Storage for models'
+        };
+        var CHECK_SIGNS = { ok: ['✓', 'var(--success)'], warn: ['!', 'var(--warning)'], fail: ['✗', 'var(--danger)'] };
+
+        async function checkSetup(page) {
+            var find = function(id) { return page.querySelector('#' + id); };
+            var button = find('btn-setup-check'), state = find('setup-state');
+            if (button.disabled) return;
+            button.disabled = true;
+            find('setup-checks').innerHTML = '';
+            find('setup-model').hidden = true;
+            state.textContent = 'Checking…';
+            try {
+                var service = describeService(await getJson('service-health'));
+                state.textContent = service.text;
+                if (!service.ok) return;
+                var doctor = await getJson('doctor').catch(function(err) { return { missing: err && err.status === 404 }; });
+                find('setup-checks').innerHTML = (doctor.checks || []).map(function(c) {
+                    var sign = CHECK_SIGNS[c.status] || CHECK_SIGNS.warn;
+                    return '<div style="margin:0.5rem 0;"><strong style="color:' + sign[1] + ';">' + sign[0] + '</strong> <strong>' +
+                        esc(CHECK_NAMES[c.check] || c.check.replace(/_/g, ' ')) + '</strong>' +
+                        '<div style="color:var(--text-muted);">' + esc(c.detail) + '</div>' + (c.fix ? '<div>' + esc(c.fix) + '</div>' : '') + '</div>';
+                }).join('');
+                if (!doctor.checks) {
+                    state.textContent += doctor.missing ? '. Update its image to get the full check.' : '. It did not finish the check; look at its log.';
+                    return;
                 }
-                if (data && data.hardware) {
-                    var gpu = data.hardware.CudaAvailable ? 'NVIDIA (CUDA)' : data.hardware.DirectMlAvailable ? 'AMD/Intel (DirectML)' : 'CPU only';
-                    page.querySelector('#hw-gpu').textContent = gpu;
-                    page.querySelector('#hw-providers').textContent = (data.hardware.AvailableProviders || []).join(', ') || '-';
+                var open = doctor.checks.filter(function(c) { return c.status !== 'ok'; }).length;
+                state.textContent = open ? open + (open === 1 ? ' point needs' : ' points need') + ' attention.' : 'Everything is fine.';
+                await showRecommendation(page);
+            } catch (err) {
+                state.textContent = 'The check failed: ' + await errorText(err);
+            } finally {
+                button.disabled = false;
+            }
+        }
+
+        async function showRecommendation(page) {
+            var answers = await Promise.all([getJson('recommend'), ApiClient.getPluginConfiguration(pluginId)]);
+            var pick = answers[0], config = answers[1], use = page.querySelector('#btn-use-model');
+            if (!pick.recommended_model) return;
+            page.querySelector('#setup-model').hidden = false;
+            page.querySelector('#setup-model-text').textContent = 'For this hardware: ' + pick.recommended_model + '. ' + (pick.reason || '') +
+                (config.EnableAutoModelSelection ? ' Auto mode is on and takes the hardware into account.'
+                    : config.Model === pick.recommended_model ? ' You already use it.' : '');
+            use.hidden = config.EnableAutoModelSelection || config.Model === pick.recommended_model;
+            use.onclick = async function() {
+                use.disabled = true;
+                try {
+                    // Always start from the saved configuration: a post replaces all of it.
+                    var fresh = await ApiClient.getPluginConfiguration(pluginId);
+                    fresh.Model = pick.recommended_model;
+                    fresh.ScaleFactor = pick.recommended_scale || fresh.ScaleFactor;
+                    await ApiClient.updatePluginConfiguration(pluginId, fresh);
+                    loadConfig(page);
+                    use.hidden = true;
+                    showToast('Model set to ' + pick.recommended_model);
+                } catch (err) {
+                    showToast('Could not save the model', '#f87171');
+                } finally {
+                    use.disabled = false;
                 }
-            }).catch(function() {
-                var ids = ['hw-cpu', 'hw-platform', 'hw-container', 'hw-gpu', 'hw-providers'];
-                ids.forEach(function(id) {
-                    var el = page.querySelector('#' + id);
-                    if (el) el.innerHTML = '<span style="color:#94a3b8;">Not configured</span>';
-                });
-            });
+            };
+        }
+
+        async function measureSpeed(page) {
+            var find = function(id) { return page.querySelector('#' + id); };
+            var button = find('btn-measure'), result = find('measure-result');
+            if (button.disabled) return;
+            button.disabled = true;
+            find('measure-share').hidden = true;
+            result.textContent = 'Measuring…';
+            try {
+                var m = await getJson('model-benchmark');
+                if (m.error || !(m.avg_time_ms > 0)) throw new Error(m.error || 'the service returned no time');
+                result.textContent = m.model + ': ' + m.avg_time_ms + ' ms for ' + m.input_size + ' pixels on the ' + (m.using_gpu ? 'graphics card' : 'CPU') + '.';
+                // Imported models can carry private names, so only entries of the catalog are offered.
+                if (!modelsData.some(function(entry) { return entry.id === m.model && !entry.custom; })) return;
+                find('measure-json').value = JSON.stringify({
+                    schema: 'jellyfin-upscaler-benchmark-v1', model: m.model, scale: m.scale, input_size: m.input_size,
+                    samples: 5, avg_time_ms: m.avg_time_ms, fps: m.fps, using_gpu: m.using_gpu
+                }, null, 2);
+                find('measure-share').hidden = false;
+            } catch (err) {
+                result.textContent = 'Not measured: ' + await errorText(err);
+            } finally {
+                button.disabled = false;
+            }
         }
 
         // ===== MODELS =====
@@ -1928,10 +2043,11 @@
                 if (!q) return true;
                 return (m.name + ' ' + m.id + ' ' + (m.architecture || '') + ' ' + (m.license || '') + ' ' + m.scale + 'x').toLowerCase().indexOf(q) !== -1;
             }
+            var picked = _importList.filter(function(m) { return m.kind === 'featured' && matches(m); });
             var ready = _importList.filter(function(m) { return m.kind === 'direct' && m.eligible && matches(m); });
             var convertible = _importList.filter(function(m) { return m.kind === 'convert' && m.eligible && matches(m); });
             var manual = _importList.filter(function(m) { return !m.eligible && matches(m); });
-            var total = ready.length + (_importConverterAvailable ? convertible.length : 0);
+            var total = picked.length + ready.length + (_importConverterAvailable ? convertible.length : 0);
             var opt0 = document.createElement('option');
             opt0.value = '';
             opt0.textContent = total + ' installable model' + (total === 1 ? '' : 's') + (q ? ' match' : '') + ' - pick one…';
@@ -1949,6 +2065,7 @@
                 });
                 select.appendChild(g);
             }
+            group('Tested with this plugin', picked, false, _importOptionLabel);
             group('Ready to use (ONNX)', ready, false, _importOptionLabel);
             if (convertible.length) {
                 group(_importConverterAvailable ? 'Convertible (.pth → ONNX)' : 'Convertible - needs the docker7-converter image',
@@ -1960,18 +2077,21 @@
         }
         var _importConverterAvailable = false;
         function loadImportableModels(page) {
-            ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Upscaler/models/importable'), dataType: 'json' }).then(function(data) {
+            // The picks are part of the plugin; the catalog comes from the website and can be missing.
+            return Promise.all(['models/featured', 'models/importable'].map(function(path) {
+                return getJson(path).catch(function() { return null; });
+            })).then(function(answers) {
+                var picked = Array.isArray(answers[0]) ? answers[0] : [], catalog = answers[1] || {};
+                _importConverterAvailable = !!catalog.converter_available;
+                var known = {};
+                picked.forEach(function(m) { known[m.id] = true; });
+                _importList = picked.concat((catalog.direct || []).concat(catalog.convertible || [])
+                    .filter(function(m) { return !known[m.id]; })
+                    .sort(function(a, b) { return (a.name || '').localeCompare(b.name || ''); }));
                 _importCatalogCache = {};
-                _importConverterAvailable = !!(data && data.converter_available);
-                var direct = (data && data.direct) || [];
-                var convertible = (data && data.convertible) || [];
-                _importList = direct.concat(convertible).sort(function(a, b) { return (a.name || '').localeCompare(b.name || ''); });
                 _importList.forEach(function(m) { _importCatalogCache[m.id] = m; });
                 var search = page.querySelector('#ImportModelSearch');
                 renderImportOptions(page, search ? search.value : '');
-            }).catch(function() {
-                var select = page.querySelector('#ImportModelSelect');
-                if (select && select.firstChild) select.firstChild.textContent = 'Catalog unavailable - see the website';
             });
         }
         function attachImportEvents(page) {
@@ -2094,6 +2214,7 @@
                         else finishErr((r.j && (r.j.error || r.j.detail || r.j.message)) || 'unknown error');
                     }).catch(function(err) { finishErr(err && err.message || err); });
                 }
+                if (m.kind === 'featured') return runSync(); // the service does not know these
                 // v1.8.3.11 - async-first: background job with honest phase reporting;
                 // falls back to the synchronous path when the service is older.
                 var PHASES = { queued: 'Queued\u2026', downloading: 'Downloading', extracting: 'Extracting the pinned .onnx from the zip\u2026', converting: 'Converting to ONNX (the slow part on CPU)\u2026', validating: 'Validating + registering\u2026' };
@@ -2237,6 +2358,7 @@
                 renderFavoritesCard(page);
                 var catTitle = page.querySelector('#model-catalog-title');
                 if (catTitle) catTitle.textContent = 'Model Catalog (' + modelsData.length + ' models)';
+                page._fillClipModels();
             });
         }
 
@@ -2307,7 +2429,7 @@
         function loadMediaItems(page) {
             try {
                 ApiClient.getItems(ApiClient.getCurrentUserId(), {
-                    IncludeItemTypes: 'Movie,Episode',
+                    IncludeItemTypes: 'Movie,Episode,Video',
                     Recursive: true,
                     Limit: 50,
                     SortBy: 'DateCreated',
@@ -2326,7 +2448,7 @@
                         result.Items.forEach(function(item) {
                             var label = item.Type === 'Episode' && item.SeriesName
                                 ? item.SeriesName + ' — ' + item.Name + ' [EP]'
-                                : item.Name + (item.ProductionYear ? ' (' + item.ProductionYear + ')' : '') + ' [Movie]';
+                                : item.Name + (item.ProductionYear ? ' (' + item.ProductionYear + ')' : '') + (item.Type === 'Movie' ? ' [Movie]' : '');
                             selects.forEach(function(sel) {
                                 if (!sel) return;
                                 var opt = document.createElement('option');
@@ -2389,6 +2511,7 @@
             if (!container) return;
             if (_librariesCache) {
                 _renderLibraryChips(page, _librariesCache, selectedIds);
+                renderLibraryProfiles(page, _librariesCache);
                 return;
             }
             container.innerHTML = '<span style="color:var(--text-secondary);font-size:0.9em;">Loading libraries&hellip;</span>';
@@ -2396,10 +2519,124 @@
                 .then(function(r) {
                     _librariesCache = r.libraries || [];
                     _renderLibraryChips(page, _librariesCache, selectedIds);
+                    renderLibraryProfiles(page, _librariesCache);
                 })
                 .catch(function(err) {
                     container.innerHTML = '<span style="color:#f87171;font-size:0.9em;">Failed to load libraries: ' + (err.message || err) + '</span>';
                 });
+        }
+
+        // One row per library: its model and quality, or the general setting. page._scanProfiles maps
+        // the id of a library to what was chosen.
+        function renderLibraryProfiles(page, libraries) {
+            var list = page.querySelector('#LibraryScanProfiles');
+            if (!page._scanProfiles) return;
+            list.textContent = '';
+            libraries.forEach(function(library) {
+                var id = libraryKey(library.id), saved = page._scanProfiles.get(id) || {};
+                var row = document.createElement('div');
+                row.className = 'form-row';
+                function field(title, options, value) {
+                    var label = document.createElement('label'), select = document.createElement('select');
+                    label.className = 'form-col selectContainer';
+                    label.textContent = library.name + ': ' + title;
+                    options.forEach(function(o) { select.add(new Option(o[1], o[0])); });
+                    setSelectValue(select, value || '');
+                    label.appendChild(select);
+                    row.appendChild(label);
+                    return select;
+                }
+                var model = field('model', [['', 'General setting'], ['auto', 'Pick per film']].concat(
+                    (modelsData || []).filter(isUpscalerModel).map(function(m) { return [m.id, m.name || m.id]; })), saved.Model);
+                var quality = field('quality', [['', 'General setting'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], saved.QualityLevel);
+                row.addEventListener('change', function() {
+                    if (model.value || quality.value) page._scanProfiles.set(id, { LibraryId: library.id, Model: model.value, QualityLevel: quality.value });
+                    else page._scanProfiles.delete(id);
+                });
+                list.appendChild(row);
+            });
+        }
+        function libraryKey(id) { return String(id).replace(/-/g, '').toLowerCase(); }
+
+        function initNightMode(page) {
+            var on = page.querySelector('#EnableSmartNightMode');
+            [22, 6].forEach(function(value, i) {
+                var select = page.querySelector(i ? '#NightEndHour' : '#NightStartHour');
+                for (var hour = 0; hour < 24; hour++) select.add(new Option((hour < 10 ? '0' : '') + hour + ':00', hour));
+                select.value = value;
+            });
+            on.addEventListener('change', function() { page.querySelector('#night-hours').hidden = !on.checked; });
+        }
+
+        // ===== COMPARISON IN MOTION =====
+        function readableTime(seconds) {
+            if (!(seconds > 0)) return '';
+            if (seconds < 90) return Math.ceil(seconds) + ' seconds';
+            var minutes = Math.round(seconds / 60);
+            if (minutes < 90) return minutes + ' minutes';
+            var hours = Math.round(seconds / 3600);
+            return hours < 48 ? hours + ' hours' : Math.round(hours / 24) + ' days';
+        }
+
+        function initClipComparison(page) {
+            var find = function(id) { return page.querySelector('#' + id); };
+            var a = find('clip-a'), b = find('clip-b'), status = find('clip-status'), results = find('clip-results');
+            var running = null, urls = [];
+            function clear() {
+                if (running) running.abort();
+                urls.splice(0).forEach(function(url) { URL.revokeObjectURL(url); });
+                results.textContent = status.textContent = '';
+            }
+            page._stopClip = clear;
+            page._fillClipModels = function() {
+                [a, b].forEach(function(select) {
+                    var before = select.value;
+                    select.replaceChildren(new Option(select === b ? 'None' : 'Choose a downloaded model', ''));
+                    (modelsData || []).filter(isUpscalerModel).forEach(function(m) {
+                        var scale = [].concat(m.scale)[0];
+                        if (!m.downloaded || !(scale >= 1 && scale <= 4)) return;
+                        select.add(new Option(m.name || m.id, m.id));
+                        select.options[select.options.length - 1].dataset.scale = scale;
+                    });
+                    if (Array.from(select.options).some(function(o) { return o.value === before; })) select.value = before;
+                });
+            };
+            [find('comparison-item'), a, b].forEach(function(select) { select.addEventListener('change', clear); });
+            find('clip-stop').addEventListener('click', function() { if (running) running.abort(); });
+            find('clip-run').addEventListener('click', async function() {
+                clear();
+                var item = find('comparison-item').value;
+                if (!item || !a.value) { status.textContent = 'Choose a media item above and a model.'; return; }
+                var mine = running = new AbortController();
+                find('clip-run').disabled = true;
+                find('clip-stop').disabled = false;
+                try {
+                    for (var option of [a.selectedOptions[0], b.selectedOptions[0]]) {
+                        if (!option.value || option !== a.selectedOptions[0] && option.value === a.value) continue;
+                        status.textContent = 'The AI works on 50 pictures with ' + option.textContent + '…';
+                        var url = ApiClient.getUrl('Upscaler/preview/' + item, { model: option.value, scale: option.dataset.scale });
+                        var response = await fetch(url, { method: 'POST', signal: mine.signal,
+                            headers: { Authorization: 'MediaBrowser Token="' + ApiClient.accessToken() + '"' } });
+                        if (!response.ok) throw response;
+                        var clip = URL.createObjectURL(await response.blob());
+                        urls.push(clip);
+                        var time = readableTime(+response.headers.get('X-Film-Seconds'));
+                        var text = document.createElement('p'), video = document.createElement('video');
+                        text.textContent = 'Left: original. Right: ' + option.textContent + '.' + (time ? ' The whole film would take about ' + time + '.' : '');
+                        video.src = clip;
+                        video.controls = video.loop = video.muted = video.playsInline = true;
+                        video.style.width = '100%';
+                        results.append(text, video);
+                    }
+                    status.textContent = '';
+                } catch (err) {
+                    status.textContent = mine.signal.aborted ? 'Cancelled.' : 'No comparison: ' + await errorText(err);
+                } finally {
+                    if (running === mine) running = null;
+                    find('clip-run').disabled = false;
+                    find('clip-stop').disabled = true;
+                }
+            });
         }
 
         // ===== CONFIG LOAD/SAVE =====
@@ -2411,7 +2648,7 @@
                 var fields = ['AiServiceUrl','AiServiceApiToken',
                     'MaxConcurrentStreams',
                     'ModelFallbackChain','PreferredAnimeModel','PreferredLiveActionModel','WebhookUrl',
-                    'MinResolutionWidth','MinResolutionHeight','MaxItemsPerScan',
+                    'MinResolutionWidth','MinResolutionHeight','MaxItemsPerScan','NightStartHour','NightEndHour',
                     'MaxQueueSize',
                     'RealtimeCaptureWidth',
                     'FilterBrightness','FilterContrast','FilterSaturation','FilterGamma',
@@ -2426,10 +2663,11 @@
                     else el.value = config[f];
                 });
 
+                page._scanProfiles = new Map((config.LibraryScanProfiles || []).map(function(p) { return [libraryKey(p.LibraryId), p]; }));
                 _loadLibrariesPicker(page, config.EnabledLibraryIds || '');
 
                 var checks = ['EnablePlugin','HardwareAcceleration',
-                    'EnableAutoBenchmarking',
+                    'EnableSmartNightMode',
                     'EnableAutoModelSelection',
                     'PauseQueueDuringPlayback','PersistQueueAcrossRestarts',
                     'WebhookOnComplete','WebhookOnFailure',
@@ -2444,6 +2682,8 @@
                         else { el.removeAttribute('checked'); }
                     }
                 });
+
+                page.querySelector('#night-hours').hidden = !config.EnableSmartNightMode;
 
                 var selects = ['Model','QualityLevel','ButtonPosition','OutputCodec','RealtimeMode','ActiveFilterPreset','FaceRestoreModel','DenoisePrefilterMethod','ObjectMaskMode'];
                 selects.forEach(function(f) {
@@ -2516,7 +2756,7 @@
                 });
 
                 var nums = ['MaxConcurrentStreams','ScaleFactor','GpuDeviceIndex',
-                    'MinResolutionWidth','MinResolutionHeight','MaxItemsPerScan','MaxQueueSize',
+                    'MinResolutionWidth','MinResolutionHeight','MaxItemsPerScan','MaxQueueSize','NightStartHour','NightEndHour',
                     'RealtimeCaptureWidth',
                     'FilterColorTemperature','FilterFilmGrain'];
                 nums.forEach(function(f) {
@@ -2532,7 +2772,7 @@
                 });
 
                 var checks = ['EnablePlugin','HardwareAcceleration',
-                    'EnableAutoBenchmarking',
+                    'EnableSmartNightMode',
                     'EnableAutoModelSelection',
                     'PauseQueueDuringPlayback','PersistQueueAcrossRestarts',
                     'WebhookOnComplete','WebhookOnFailure',
@@ -2550,6 +2790,7 @@
                     if (el) config[f] = el.value;
                 });
 
+                config.LibraryScanProfiles = Array.from(page._scanProfiles.values());
                 config.Model = page.querySelector('#Model').value;
                 config.QualityLevel = page.querySelector('#QualityLevel').value;
                 config.ButtonPosition = page.querySelector('#ButtonPosition').value;
@@ -3180,80 +3421,22 @@
                 refreshPreUpscaled(page, _preupscaledPage + 1);
             });
 
-            page.querySelector('#btn-run-benchmark').addEventListener('click', function() {
-                var result = page.querySelector('#benchmark-result');
-                result.innerHTML = '<div style="color:var(--warning);">Checking AI service...</div>';
-                ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Upscaler/service-health'), dataType: 'json' }).then(function(health) {
-                    if (!health || !health.available) {
-                        result.innerHTML = '<div style="color:#94a3b8;">AI service is not connected. Configure the AI Service URL in Settings and ensure the Docker container is running.</div>';
-                        return;
-                    }
-                    result.innerHTML = '<div style="color:var(--warning);">Running benchmark...</div>';
-                    ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('Upscaler/benchmark'), dataType: 'json' }).then(function(data) {
-                        if (data.success && data.results) {
-                            var r = data.results;
-                            var html = '<div class="info-row"><span class="label">Duration</span><span class="value">' + (r.duration || 0).toFixed(1) + 's</span></div>';
-                            if (r.optimalSettings) {
-                                html += '<div class="info-row"><span class="label">Rec. Model</span><span class="value">' + esc(r.optimalSettings.RecommendedModel || '-') + '</span></div>';
-                                html += '<div class="info-row"><span class="label">Max Res.</span><span class="value">' + esc(r.optimalSettings.RecommendedMaxResolution || '-') + '</span></div>';
-                                html += '<div class="info-row"><span class="label">Quality</span><span class="value">' + esc(r.optimalSettings.RecommendedQuality || '-') + '</span></div>';
-                                html += '<div class="info-row"><span class="label">Max Streams</span><span class="value">' + esc(String(r.optimalSettings.MaxConcurrentStreams || 1)) + '</span></div>';
-                            }
-                            result.innerHTML = html;
-                        } else {
-                            result.innerHTML = '<div style="color:var(--danger);">' + esc(data.message || 'Benchmark failed') + '</div>';
-                        }
-                    }).catch(function() {
-                        result.innerHTML = '<div style="color:var(--danger);">Benchmark failed \u2014 check API connection</div>';
-                    });
-                }).catch(function() {
-                    result.innerHTML = '<div style="color:#94a3b8;">AI service is not connected. Configure the AI Service URL in Settings and ensure the Docker container is running.</div>';
-                });
+            page.querySelector('#btn-setup-check').addEventListener('click', function() { checkSetup(page); });
+            page.querySelector('#btn-measure').addEventListener('click', function() { measureSpeed(page); });
+            page.querySelector('#btn-measure-copy').addEventListener('click', function() {
+                var text = page.querySelector('#measure-json');
+                text.select(); // stays selected where the clipboard is not available (no HTTPS)
+                Promise.resolve(navigator.clipboard && navigator.clipboard.writeText(text.value))
+                    .then(function() { if (navigator.clipboard) showToast('Copied'); }).catch(function() {});
             });
-
-            page.querySelector('#btn-quick-benchmark').addEventListener('click', function() {
+            page.querySelector('#btn-quick-setup').addEventListener('click', function() {
                 page.querySelector('.upscaler-tab[data-tab="system"]').click();
-                page.querySelector('#btn-run-benchmark').click();
+                checkSetup(page);
             });
 
             // Live Model Benchmark
             page.querySelector('#btn-live-bench')?.addEventListener('click', function() { runLiveVideoBenchmark(page); });
             page.querySelector('#btn-stop-bench')?.addEventListener('click', function() { _liveBenchStop = true; });
-
-            // Filter Benchmark (works without AI service)
-            page.querySelector('#btn-filter-benchmark').addEventListener('click', function() {
-                var result = page.querySelector('#filter-bench-result');
-                var presets = ['cinematic', 'vintage', 'vivid', 'noir', 'warm', 'cool', 'hdr-pop',
-                               'sepia', 'pastel', 'cyberpunk', 'drama', 'soft-glow', 'sharp-hd', 'retrogame', 'teal-orange'];
-                result.innerHTML = '<div style="color:var(--warning);">Testing filter presets...</div>';
-                var html = '';
-                var completed = 0;
-                var startTime = performance.now();
-                presets.forEach(function(preset) {
-                    ApiClient.ajax({
-                        type: 'POST',
-                        url: ApiClient.getUrl('Upscaler/filter-preview') + '?preset=' + encodeURIComponent(preset),
-                        dataType: 'json'
-                    }).then(function(data) {
-                        completed++;
-                        var chain = data.filterChain || '(none)';
-                        var complexity = (chain.match(/,/g) || []).length + 1;
-                        html += '<div class="info-row"><span class="label" style="text-transform:capitalize;">' + preset + '</span><span class="value">' + complexity + ' filters</span></div>';
-                        html += '<div style="font-size:0.72rem;color:var(--text-muted);padding:0 0 0.4rem 0.5rem;word-break:break-all;font-family:monospace;">' + esc(chain) + '</div>';
-                        if (completed === presets.length) {
-                            var elapsed = ((performance.now() - startTime) / 1000).toFixed(2);
-                            result.innerHTML = '<div style="margin-bottom:0.5rem;color:var(--success);font-size:0.8rem;">All ' + presets.length + ' presets validated in ' + elapsed + 's</div>' + html;
-                        }
-                    }).catch(function() {
-                        completed++;
-                        html += '<div class="info-row"><span class="label" style="text-transform:capitalize;">' + preset + '</span><span class="value" style="color:var(--danger);">Failed</span></div>';
-                        if (completed === presets.length) {
-                            var elapsed = ((performance.now() - startTime) / 1000).toFixed(2);
-                            result.innerHTML = '<div style="margin-bottom:0.5rem;font-size:0.8rem;">' + completed + ' presets tested in ' + elapsed + 's</div>' + html;
-                        }
-                    });
-                });
-            });
 
             // Live Filter Preview — single preset on a real video frame
             // Shared runner so both button click and dropdown auto-change use the same code path
@@ -3766,6 +3949,7 @@
             function hide() {
                 clearTimeout(late);
                 visible = false;
+                page._stopClip();
                 clearInterval(refreshInterval);
                 refreshInterval = null;
             }
@@ -3779,6 +3963,8 @@
             attachSettingsSearch(page);
             attachDashboardMode(page);
             initFilterTab(page);
+            initNightMode(page);
+            initClipComparison(page);
             page.addEventListener('click', function(e) { onRowClick(page, e); });
             ['viewshow', 'pageshow'].forEach(function(type) { page.addEventListener(type, show); });
             ['viewbeforehide', 'viewdestroy'].forEach(function(type) { page.addEventListener(type, hide); });

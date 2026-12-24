@@ -132,11 +132,6 @@ namespace JellyfinUpscalerPlugin.Services
         })
         { Timeout = TimeSpan.FromSeconds(10) };
         
-        // Hardware detection cache (avoid repeated HTTP calls)
-        private static HardwareProfile? _cachedHardwareProfile;
-        private static DateTime _lastHardwareCheck = DateTime.MinValue;
-        private static readonly object _hwCacheLock = new();
-        
         private PluginConfiguration Config => Plugin.Instance?.Configuration ?? new PluginConfiguration();
         
         public UpscalerCore(
@@ -323,24 +318,47 @@ namespace JellyfinUpscalerPlugin.Services
             bool forceAuto = false)
             => ResolveModelForVideoDetailed(genres, width, height, isBatch, forceAuto).Model;
 
-        /// <summary>
-        /// v1.8.3.14 - hardware tier from the service's /recommend ("strong-gpu", "weak-cpu", ...),
-        /// cached because it effectively never changes for a given box. The resolver is
-        /// synchronous and must never perform a network call, so this is refreshed by callers
-        /// that are async anyway. Null means "unknown" and disables the cap entirely.
-        /// </summary>
+        // Both come from the service's /recommend. They describe a machine, so they hardly ever change.
         private static volatile string? _hardwareTier;
+        private static volatile string? _vulkanModel;
+        private static DateTime _hardwareCheckedUtc = DateTime.MinValue;
 
-        /// <summary>Last known hardware tier, or null when the service was never reached.</summary>
+        /// <summary>How strong the hardware of the AI service is ("strong-gpu", "weak-cpu", ...); null means unknown and caps nothing.</summary>
         public static string? HardwareTier => _hardwareTier;
 
-        /// <summary>
-        /// Store the tier reported by the AI service. A null/blank value clears the cap
-        /// rather than pinning a stale one.
-        /// </summary>
         public static void UpdateHardwareTier(string? tier)
         {
             _hardwareTier = string.IsNullOrWhiteSpace(tier) ? null : tier.Trim();
+            _vulkanModel = null;
+        }
+
+        /// <summary>Remembers what the service's /recommend says. An unreadable answer changes nothing.</summary>
+        internal static void ReadHardware(string? recommendation)
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(recommendation ?? "");
+                string? Text(string name) => doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                    doc.RootElement.TryGetProperty(name, out var value) ? value.ToString() : null;
+                if (Text("tier") is not { Length: > 0 } tier) return;
+                UpdateHardwareTier(tier);
+                if (Text("recommended_model") is { } model && model.StartsWith("ncnn-", StringComparison.Ordinal)) _vulkanModel = model;
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                // An older service or a proxy's error page.
+            }
+        }
+
+        /// <summary>
+        /// Asks the service how strong its hardware is, at most every ten minutes. Without an answer
+        /// automatic mode works uncapped, as its "Hardware: unknown" says.
+        /// </summary>
+        public async Task RefreshHardwareAsync(CancellationToken cancellationToken = default)
+        {
+            if (DateTime.UtcNow - _hardwareCheckedUtc < TimeSpan.FromMinutes(10)) return;
+            _hardwareCheckedUtc = DateTime.UtcNow; // first, or a dead service would be asked by every request
+            ReadHardware(await _httpUpscaler.GetRecommendationAsync(cancellationToken));
         }
 
         /// <summary>
@@ -497,6 +515,13 @@ namespace JellyfinUpscalerPlugin.Services
                     "denoise-realplksr-1x", "nomosuni-compact-x2");
             }
 
+            // The CPU runs everything but ncnn models on such a service. Models the user chose stay.
+            if (_vulkanModel is { } vulkan && string.IsNullOrWhiteSpace(isAnime ? Config.PreferredAnimeModel : Config.PreferredLiveActionModel))
+            {
+                return new AutoPick(vulkan, "The AI service uses Vulkan, and only this kind of model runs on its graphics card.",
+                    signals.ToArray(), null, null, ModelScale.NativeScaleOf(vulkan));
+            }
+
             if (isAnime)
             {
                 var animeOverride = Config.PreferredAnimeModel;
@@ -630,66 +655,8 @@ namespace JellyfinUpscalerPlugin.Services
             return new FilterPick("none", "No strong signal - no filter beats a wrong one");
         }
 
-        /// <summary>
-        /// Detect available hardware capabilities.
-        /// </summary>
-        public async Task<HardwareProfile> DetectHardwareAsync()
-        {
-            // Return cached profile if fresh (cache for 60 seconds)
-            lock (_hwCacheLock)
-            {
-                if (_cachedHardwareProfile != null && (DateTime.UtcNow - _lastHardwareCheck).TotalSeconds < 60)
-                {
-                    return _cachedHardwareProfile;
-                }
-            }
-
-            var profile = new HardwareProfile
-            {
-                DetectionTime = DateTime.UtcNow
-            };
-
-            try
-            {
-                var status = await _httpUpscaler.GetServiceStatusAsync();
-
-                if (status != null)
-                {
-                    profile.CudaAvailable = status.AvailableProviders.Any(p =>
-                        p.Contains("CUDA", StringComparison.OrdinalIgnoreCase) ||
-                        p.Contains("TensorRT", StringComparison.OrdinalIgnoreCase));
-
-                    profile.DirectMlAvailable = status.AvailableProviders.Any(p =>
-                        p.Contains("DirectML", StringComparison.OrdinalIgnoreCase));
-
-                    profile.SupportsCUDA = profile.CudaAvailable;
-                    profile.SupportsDirectML = profile.DirectMlAvailable;
-                    profile.ServiceAvailable = true;
-                    profile.AvailableProviders = new List<string>(status.AvailableProviders);
-                    profile.MaxConcurrentStreams = status.MaxConcurrent;
-                }
-                else
-                {
-                    profile.ServiceAvailable = false;
-                    _logger.LogWarning("Could not connect to AI service for hardware detection");
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Hardware detection failed");
-                profile.ServiceAvailable = false;
-            }
-
-            profile.CpuCores = Environment.ProcessorCount;
-
-            // Cache the result
-            lock (_hwCacheLock)
-            {
-                _cachedHardwareProfile = profile;
-                _lastHardwareCheck = DateTime.UtcNow;
-            }
-
-            return profile;
-        }
+        /// <summary>How many frames the AI service takes at the same time.</summary>
+        public async Task<int> ParallelFramesAsync(CancellationToken cancellationToken) =>
+            Math.Max(1, (await _httpUpscaler.GetServiceStatusAsync(cancellationToken))?.MaxConcurrent ?? 1);
     }
 }

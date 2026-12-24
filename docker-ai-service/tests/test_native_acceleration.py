@@ -151,6 +151,7 @@ def test_vulkan_does_not_require_gpu_onnx_wheel(client, monkeypatch):
     main, _ = configure(monkeypatch, "Linux", CPU)
     main.state.current_model_type = "ncnn"
     main.state.providers = ["VulkanComputeProvider"]
+    main.state.gpu_list = [{"name": "RX 5700", "type": "amd"}]  # not the card of the machine that runs the test
     checks = {c["check"]: c for c in client.get("/doctor").json()["checks"]}
     assert checks["onnx_provider_pkg"]["status"] == "ok"
     assert main.recommend_model()["recommended_model"].startswith("ncnn-")

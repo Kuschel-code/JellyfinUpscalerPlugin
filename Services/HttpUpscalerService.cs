@@ -264,6 +264,22 @@ namespace JellyfinUpscalerPlugin.Services
             return null;
         }
 
+        /// <summary>The service's own choice for its hardware as JSON, or null without an answer.</summary>
+        public async Task<string?> GetRecommendationAsync(CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(TimeSpan.FromSeconds(5));
+                return await GetClient().GetStringAsync($"{GetServiceUrl()}/recommend", timeout.Token);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogDebug("The AI service gave no recommendation: {Message}", ex.Message);
+                return null;
+            }
+        }
+
         private readonly SemaphoreSlim _modelLoadSemaphore = new(1, 1);
         // The model last seen active, and when. Guarded by _modelLoadSemaphore.
         private string? _confirmedModel;

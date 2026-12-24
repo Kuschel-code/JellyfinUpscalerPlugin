@@ -42,7 +42,7 @@ namespace JellyfinUpscalerPlugin
         /// <summary>Master switch to enable/disable the upscaler plugin.</summary>
         public bool EnablePlugin { get; set; } = true;
 
-        /// <summary>Default AI model name (e.g. "realesrgan-x4", "span-x4").</summary>
+        /// <summary>The model of custom mode, see <see cref="EnableAutoModelSelection"/>.</summary>
         public string Model { get; set; } = DefaultModel;
 
         /// <summary>
@@ -59,7 +59,7 @@ namespace JellyfinUpscalerPlugin
             set => _scaleFactor = Math.Clamp(value, 1, 8);
         }
 
-        /// <summary>Output quality preset: "fast", "medium", or "high".</summary>
+        /// <summary>How well finished films are encoded: "low", "medium" or "high".</summary>
         public string QualityLevel { get; set; } = DefaultQualityLevel;
 
         /// <summary>Enable GPU hardware acceleration for inference.</summary>
@@ -78,11 +78,6 @@ namespace JellyfinUpscalerPlugin
 
         /// <summary>Player button position: "left" or "right".</summary>
         public string ButtonPosition { get; set; } = "right";
-
-        // ── Features ─────────────────────────────────────────────────────
-
-        /// <summary>Automatically benchmark hardware on service startup.</summary>
-        public bool EnableAutoBenchmarking { get; set; } = false;
 
         // ── AI Service Configuration (Docker) ────────────────────────────
 
@@ -128,12 +123,32 @@ namespace JellyfinUpscalerPlugin
         /// </summary>
         public string EnabledLibraryIds { get; set; } = "";
 
+        /// <summary>Libraries with a model or quality of their own.</summary>
+        public LibraryScanProfile[] LibraryScanProfiles { get; set; } = Array.Empty<LibraryScanProfile>();
+
+        /// <summary>The scan starts films only between these server-local hours and while nobody watches one.</summary>
+        public bool EnableSmartNightMode { get; set; } = false;
+
+        public int NightStartHour
+        {
+            get => _nightStartHour;
+            set => _nightStartHour = Math.Clamp(value, 0, 23);
+        }
+        private int _nightStartHour = 22;
+
+        public int NightEndHour
+        {
+            get => _nightEndHour;
+            set => _nightEndHour = Math.Clamp(value, 0, 23);
+        }
+        private int _nightEndHour = 6;
+
         // ── Real-Time Upscaling ──────────────────────────────────────────
 
         /// <summary>Enable real-time upscaling during video playback.</summary>
         public bool EnableRealtimeUpscaling { get; set; } = true;
 
-        /// <summary>Real-time mode: "auto", "webgl" (client-side), or "server" (AI service).</summary>
+        /// <summary>How the player enlarges videos; see RealtimeModeRegistry.</summary>
         public string RealtimeMode { get; set; } = "auto";
 
         /// <summary>Disable plugin upscaling when the playback device already upscales in its driver.</summary>
@@ -148,10 +163,11 @@ namespace JellyfinUpscalerPlugin
 
         // ── Auto Model Selection ─────────────────────────────────────────
 
-        /// <summary>Automatically pick the best model per content type (anime, low-res).
-        /// Default false — user must opt in. When true, the in-player client calls /Upscaler/recommend-model
-        /// on video loadedmetadata and the batch scan task uses ResolveModelForVideo on each item.</summary>
-        public bool EnableAutoModelSelection { get; set; } = true; // v1.8.3.12 - Auto mode is the default; the dashboard Mode switch flips to Custom
+        /// <summary>
+        /// Pick the model per film from its content, its size and the hardware, in the player and for
+        /// library films. <see cref="Model"/> only counts when this is off.
+        /// </summary>
+        public bool EnableAutoModelSelection { get; set; } = true;
 
         /// <summary>Comma-separated fallback models if primary fails (e.g. "realesrgan-x4,span-x4").</summary>
         public string ModelFallbackChain { get; set; } = "";
@@ -369,5 +385,13 @@ namespace JellyfinUpscalerPlugin
 
         /// <summary>Current plugin version string for webhook payloads and diagnostics.</summary>
         public string PluginVersion { get; set; } = "1.8.3.43";
+    }
+
+    /// <summary>Empty fields use the general setting; the model "auto" picks one per film.</summary>
+    public sealed class LibraryScanProfile
+    {
+        public string LibraryId { get; set; } = "";
+        public string Model { get; set; } = "";
+        public string QualityLevel { get; set; } = "";
     }
 }

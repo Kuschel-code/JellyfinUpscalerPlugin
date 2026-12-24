@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -50,7 +51,7 @@ namespace JellyfinUpscalerPlugin.Controllers
         private readonly ILibraryManager _libraryManager;
         private readonly IMediaSourceManager _mediaSourceManager;
         private readonly IMediaEncoder _mediaEncoder;
-        private readonly HardwareBenchmarkService _benchmarkService;
+        private readonly HttpUpscalerService _aiService;
         private readonly UpscalerCore _upscalerCore;
         private readonly VideoProcessor _videoProcessor;
         private readonly ProcessingQueue _processingQueue;
@@ -62,7 +63,7 @@ namespace JellyfinUpscalerPlugin.Controllers
             ILibraryManager libraryManager,
             IMediaSourceManager mediaSourceManager,
             IMediaEncoder mediaEncoder,
-            HardwareBenchmarkService benchmarkService,
+            HttpUpscalerService aiService,
             UpscalerCore upscalerCore,
             VideoProcessor videoProcessor,
             ProcessingQueue processingQueue,
@@ -74,7 +75,7 @@ namespace JellyfinUpscalerPlugin.Controllers
             _libraryManager = libraryManager;
             _mediaSourceManager = mediaSourceManager;
             _mediaEncoder = mediaEncoder;
-            _benchmarkService = benchmarkService;
+            _aiService = aiService;
             _upscalerCore = upscalerCore;
             _videoProcessor = videoProcessor;
             _processingQueue = processingQueue;
@@ -375,7 +376,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                 qualityLevel = config.QualityLevel,
                 hardwareAcceleration = config.HardwareAcceleration,
                 maxConcurrentStreams = config.MaxConcurrentStreams,
-                isProcessing = false, // Placeholder for actual processing state
+                isProcessing = _videoProcessor.GetActiveJobs().Count > 0,
                 version = typeof(Plugin).Assembly.GetName().Version?.ToString(4) ?? "unknown"
             });
         }
@@ -466,9 +467,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 using var response = await GetAiServiceClient().GetAsync($"{baseUrl}/recommend", cts.Token);
                 var json = await response.Content.ReadAsStringAsync();
-                // v1.8.3.14 - remember the hardware tier so the (synchronous) content
-                // resolver can cap its picks without ever making a network call.
-                CacheHardwareTier(json);
+                UpscalerCore.ReadHardware(json);
                 return new ContentResult
                 {
                     StatusCode = (int)response.StatusCode,
@@ -543,6 +542,17 @@ namespace JellyfinUpscalerPlugin.Controllers
             });
         }
 
+        /// <summary>Community models tested with this plugin, see ImportCatalogService.Featured.</summary>
+        [HttpGet("models/featured")]
+        [Authorize(Policy = "RequiresElevation")]
+        public ActionResult GetFeaturedModels() => Ok(ImportCatalogService.Featured.Select(m => new
+        {
+            id = m.Id, name = m.Name, scale = m.ScaleInt, architecture = m.Architecture,
+            license = m.License, non_commercial = ImportCatalogService.IsNonCommercial(m.License),
+            size_bytes = m.SizeBytes, kind = "featured", eligible = true,
+            model_name = ImportCatalogService.ToModelName(m.Id)
+        }));
+
         /// <summary>Request body for <see cref="ImportModel"/>.</summary>
         public class ImportModelRequest
         {
@@ -563,6 +573,9 @@ namespace JellyfinUpscalerPlugin.Controllers
         {
             if (string.IsNullOrWhiteSpace(body?.Id))
                 return BadRequest(new { error = "id is required" });
+
+            var featured = ImportCatalogService.Featured.FirstOrDefault(m => m.Id == body.Id);
+            if (featured != null) return await ImportPinnedModel(featured);
 
             // v1.8.3.8: prefer the service-side importer (zip support, download runs
             // in the container instead of the Jellyfin process). 404 = older image
@@ -589,6 +602,11 @@ namespace JellyfinUpscalerPlugin.Controllers
             var entry = await _importCatalog.ResolveAsync(body.Id, HttpContext.RequestAborted);
             if (entry == null)
                 return NotFound(new { error = $"'{body.Id}' is not in the import catalog" });
+            return await ImportPinnedModel(entry);
+        }
+
+        private async Task<ActionResult> ImportPinnedModel(ImportableModel entry)
+        {
             if (!Services.ImportCatalogService.IsDirectlyImportable(entry.DownloadUrl))
                 return BadRequest(new { error = "This entry has no direct .onnx download the plugin can fetch (zip bundle or interactive host) - download it manually from its OpenModelDB page" });
             if (string.IsNullOrEmpty(entry.Sha256))
@@ -624,7 +642,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                 form.Add(fileContent, "file", modelName + ".onnx");
                 form.Add(new StringContent(modelName), "model_name");
                 form.Add(new StringContent(entry.ScaleInt.ToString(System.Globalization.CultureInfo.InvariantCulture)), "scale");
-                form.Add(new StringContent($"{entry.Name} (OpenModelDB import, license: {entry.License ?? "unclear"})"), "description");
+                form.Add(new StringContent($"{entry.Name} (import, license: {entry.License ?? "unclear"})"), "description");
 
                 using var response = await GetDownloadClient().PostAsync($"{serviceUrl}/models/upload", form, HttpContext.RequestAborted);
                 var serviceBody = await response.Content.ReadAsStringAsync();
@@ -649,7 +667,7 @@ namespace JellyfinUpscalerPlugin.Controllers
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "AI Upscaler: model import of {Id} failed", body.Id);
+                _logger.LogError(ex, "AI Upscaler: model import of {Id} failed", entry.Id);
                 return StatusCode(502, new { error = "Import failed: " + ex.Message });
             }
         }
@@ -825,115 +843,6 @@ namespace JellyfinUpscalerPlugin.Controllers
         }
 
         /// <summary>
-        /// v1.8.3.14 - extract "tier" from a /recommend payload and hand it to
-        /// <see cref="Services.UpscalerCore.UpdateHardwareTier"/>. Failures are swallowed on
-        /// purpose: an unreadable payload must leave auto-mode uncapped, not broken.
-        /// </summary>
-        private void CacheHardwareTier(string? recommendJson)
-        {
-            if (string.IsNullOrWhiteSpace(recommendJson)) return;
-            try
-            {
-                using var doc = System.Text.Json.JsonDocument.Parse(recommendJson);
-                if (doc.RootElement.TryGetProperty("tier", out var tierEl) &&
-                    tierEl.ValueKind == System.Text.Json.JsonValueKind.String)
-                {
-                    Services.UpscalerCore.UpdateHardwareTier(tierEl.GetString());
-                }
-            }
-            catch (System.Text.Json.JsonException ex)
-            {
-                _logger.LogDebug("Could not read hardware tier from /recommend: {Message}", ex.Message);
-            }
-        }
-
-        // The hardware tier changes when the box changes, not when the video does.
-        // Refreshing it per request would put a second HTTP round-trip (and, on a dead
-        // service, a second timeout) in front of every auto decision.
-        private static DateTime _tierCheckedUtc = DateTime.MinValue;
-        private static readonly TimeSpan TierTtl = TimeSpan.FromMinutes(10);
-
-        /// <summary>
-        /// v1.8.3.14 - refresh the cached hardware tier if it is stale. Short timeout and
-        /// fully non-fatal: if the service is slow or down, the resolver simply runs
-        /// uncapped (its "Hardware: unknown" signal says so).
-        /// </summary>
-        private async Task RefreshHardwareTierAsync()
-        {
-            if (DateTime.UtcNow - _tierCheckedUtc < TierTtl) return;
-            _tierCheckedUtc = DateTime.UtcNow;   // set first: a failing service must not retry per request
-            try
-            {
-                var baseUrl = GetValidatedServiceUrl();
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                using var resp = await GetAiServiceClient().GetAsync($"{baseUrl}/recommend", cts.Token);
-                if (resp.IsSuccessStatusCode)
-                {
-                    CacheHardwareTier(await resp.Content.ReadAsStringAsync());
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug("Hardware tier refresh skipped: {Message}", ex.Message);
-            }
-        }
-
-        [HttpPost("benchmark")]
-        [Authorize(Policy = "RequiresElevation")]
-        [Produces(MediaTypeNames.Application.Json)]
-        public async Task<ActionResult<object>> RunHardwareBenchmark()
-        {
-            try
-            {
-                var results = await _benchmarkService.RunHardwareBenchmark();
-                var serviceAvailable = results.Hardware?.ServiceAvailable ?? false;
-                return Ok(new
-                {
-                    success = true,
-                    serviceAvailable = serviceAvailable,
-                    message = serviceAvailable
-                        ? "Hardware benchmark completed successfully"
-                        : "Docker AI Service is not reachable — benchmark skipped",
-                    results = new
-                    {
-                        duration = results.TotalDuration.TotalSeconds,
-                        serviceAvailable = serviceAvailable,
-                        systemInfo = results.SystemInfo,
-                        optimalSettings = results.OptimalSettings,
-                        modelPerformance = results.ModelPerformance,
-                        resolutionPerformance = results.ResolutionPerformance,
-                        timestamp = results.EndTime
-                    }
-                });
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Hardware benchmark failed");
-                return StatusCode(500, new { success = false, message = "Hardware benchmark failed", error = "Internal server error" });
-            }
-        }
-
-        /// <summary>
-        /// Benchmark-derived settings recommendations from the LOCAL hardware benchmark
-        /// service. Not <c>/recommend</c> (the AI service's pick for its hardware) and not
-        /// <c>/recommend-model</c> (the pick for one video).
-        /// </summary>
-        [HttpGet("hardware-benchmark")]
-        [Produces(MediaTypeNames.Application.Json)]
-        public async Task<ActionResult<object>> GetHardwareBenchmark()
-        {
-            try
-            {
-                return Ok(await _benchmarkService.GetRecommendationsAsync());
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to get hardware benchmark");
-                return StatusCode(500, new { success = false, error = "Internal server error" });
-            }
-        }
-
-        /// <summary>
         /// Get the recommended AI model for specific content parameters (genres,
         /// resolution). Used by the in-player panel when Auto-Mode is enabled.
         /// </summary>
@@ -955,8 +864,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                 // recommendation (the in-player panel only calls it when Auto-Mode
                 // is enabled). forceAuto=true so the heuristic runs even if the
                 // user has a non-auto Model value saved.
-                // v1.8.3.14 - make sure the hardware tier is current before deciding.
-                await RefreshHardwareTierAsync();
+                await _upscalerCore.RefreshHardwareAsync(HttpContext.RequestAborted);
 
                 // v1.8.3.13 - keep the reasoning: the detailed resolver returns why this
                 // model was chosen and whether a substitution happened, so the UI can show it.
@@ -1001,6 +909,45 @@ namespace JellyfinUpscalerPlugin.Controllers
             {
                 _logger.LogError(ex, "Failed to get model recommendation");
                 return StatusCode(500, new { success = false, error = "Internal server error" });
+            }
+        }
+
+        private static readonly SemaphoreSlim PreviewSlot = new(1, 1);
+
+        /// <summary>Ten seconds of a film as MP4, the original beside what the model makes of it.</summary>
+        [HttpPost("preview/{itemId}")]
+        [Authorize(Policy = "RequiresElevation")]
+        public async Task<IActionResult> PreviewClip(Guid itemId, [FromQuery] string model, [FromQuery] int scale,
+            CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrEmpty(model) || model == "auto" || !ValidModelNameRegex.IsMatch(model) ||
+                !ModelAvailability.IsUsableUpscaler(model) || scale is < 1 or > 4)
+                return BadRequest(new { message = "Choose a video and a model that enlarges one to four times." });
+            if (_libraryManager.GetItemById(itemId) is not Video { Path: { Length: > 0 } path } || !IOFile.Exists(path))
+                return NotFound(new { message = "The file of this video cannot be found." });
+            if (_videoProcessor.GetActiveJobs().Count > 0 || !await PreviewSlot.WaitAsync(0, cancellationToken))
+                return Conflict(new { message = "Wait until the running video job or preview has finished." });
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(TimeSpan.FromMinutes(3));
+                var (clip, film) = await VideoPreview.RenderAsync(path, _mediaEncoder.EncoderPath, _mediaEncoder.ProbePath, _aiService, model, scale, timeout.Token);
+                Response.Headers.CacheControl = "private, no-store";
+                Response.Headers["X-Film-Seconds"] = film.TotalSeconds.ToString("F0", System.Globalization.CultureInfo.InvariantCulture);
+                return File(clip, "video/mp4");
+            }
+            catch (OperationCanceledException)
+            {
+                return StatusCode(408, new { message = "The preview took longer than three minutes. Choose a lighter model." });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Preview of {Path} with {Model} failed", path, model);
+                return StatusCode(502, new { message = ex.Message });
+            }
+            finally
+            {
+                PreviewSlot.Release();
             }
         }
 
@@ -1292,6 +1239,23 @@ namespace JellyfinUpscalerPlugin.Controllers
             }
         }
 
+        /// <summary>The settings of the library a film belongs to. A model in the request wins.</summary>
+        private VideoProcessingOptions OptionsFor(string path, BaseItem? item, string? model, int? scale)
+        {
+            var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+            var plan = new LibraryScanPlan(config,
+                _libraryManager.GetVirtualFolders().Select(f => (f.ItemId ?? "", f.Locations ?? Array.Empty<string>())));
+            plan.TryResolve(path, out var profile);
+            var settings = LibraryScanPlan.SettingsFor(config, profile);
+            return new VideoProcessingOptions
+            {
+                Model = model ?? settings.Model,
+                ScaleFactor = scale ?? config.ScaleFactor,
+                QualityLevel = settings.Quality,
+                Genres = item?.Genres ?? Array.Empty<string>()
+            };
+        }
+
         [HttpPost("process/item/{itemId}")]
         [Authorize(Policy = "RequiresElevation")]
         [Produces(MediaTypeNames.Application.Json)]
@@ -1315,14 +1279,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                     return BadRequest(new { message = "Item path not found or invalid" });
                 }
 
-                var config = Plugin.Instance?.Configuration;
-                var options = new VideoProcessingOptions
-                {
-                    Model = model ?? config?.Model ?? "auto",
-                    ScaleFactor = scale ?? config?.ScaleFactor ?? 2,
-                    QualityLevel = config?.QualityLevel ?? "medium",
-                    Genres = item.Genres
-                };
+                var options = OptionsFor(item.Path, item, model, scale);
 
                 var directory = Path.GetDirectoryName(item.Path);
                 if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
@@ -1459,10 +1416,9 @@ namespace JellyfinUpscalerPlugin.Controllers
             try
             {
                 var cfg = Plugin.Instance?.Configuration;
-                int minWidth = cfg?.MinResolutionWidth ?? 1920;
-                int minHeight = cfg?.MinResolutionHeight ?? 1080;
+                var fullSize = LibraryScanPlan.FullSize(cfg);
 
-                var rows = ScanPreUpscaled(minWidth, minHeight, refresh);
+                var rows = ScanPreUpscaled(fullSize, refresh);
 
                 IEnumerable<PreUpscaledEntry> filtered = rows;
                 if (!string.IsNullOrWhiteSpace(search))
@@ -1472,25 +1428,22 @@ namespace JellyfinUpscalerPlugin.Controllers
                         Path.GetFileName(v.Path).Contains(search, StringComparison.OrdinalIgnoreCase));
                 }
 
-                if (string.Equals(filter, "upscaled", StringComparison.OrdinalIgnoreCase))
+                var status = filter?.ToLowerInvariant() switch
                 {
-                    filtered = filtered.Where(v => v.Status == PreUpscaledScanner.UpscaledStatus);
-                }
-                else if (string.Equals(filter, "pending", StringComparison.OrdinalIgnoreCase))
-                {
-                    filtered = filtered.Where(v => v.Status == PreUpscaledScanner.PendingStatus);
-                }
-                else if (string.Equals(filter, "highres", StringComparison.OrdinalIgnoreCase))
-                {
-                    filtered = filtered.Where(v => v.Status == PreUpscaledScanner.NativeHdStatus);
-                }
+                    "upscaled" => PreUpscaledScanner.UpscaledStatus,
+                    "pending" => PreUpscaledScanner.PendingStatus,
+                    "highres" => PreUpscaledScanner.NativeHdStatus,
+                    "unknown" => PreUpscaledScanner.UnknownStatus,
+                    _ => null
+                };
+                if (status != null) filtered = filtered.Where(v => v.Status == status);
 
                 var filteredList = filtered.ToList();
                 int filteredTotal = filteredList.Count;
 
-                // Paginate
-                page = Math.Max(1, page);
                 pageSize = Math.Clamp(pageSize, 10, 200);
+                var totalPages = (int)Math.Ceiling((double)filteredTotal / pageSize);
+                page = Math.Clamp(page, 1, Math.Max(1, totalPages)); // the library may have shrunk
                 var pagedItems = filteredList
                     .Skip((page - 1) * pageSize)
                     .Take(pageSize)
@@ -1520,9 +1473,10 @@ namespace JellyfinUpscalerPlugin.Controllers
                     upscaledCount = rows.Count(r => r.Status == PreUpscaledScanner.UpscaledStatus),
                     pendingCount = rows.Count(r => r.Status == PreUpscaledScanner.PendingStatus),
                     highResCount = rows.Count(r => r.Status == PreUpscaledScanner.NativeHdStatus),
+                    unknownCount = rows.Count(r => r.Status == PreUpscaledScanner.UnknownStatus),
                     page = page,
                     pageSize = pageSize,
-                    totalPages = (int)Math.Ceiling((double)filteredTotal / pageSize),
+                    totalPages,
                     items = pagedItems
                 });
             }
@@ -1537,13 +1491,13 @@ namespace JellyfinUpscalerPlugin.Controllers
         // filter and each search keystroke reuse it. The tab's Refresh button asks for a new one.
         private static readonly object PreUpscaledScanLock = new();
         private static readonly TimeSpan PreUpscaledScanLifetime = TimeSpan.FromMinutes(1);
-        private static (DateTime At, int MinWidth, int MinHeight, List<PreUpscaledEntry> Rows)? _preUpscaledScan;
+        private static (DateTime At, (int Width, int Height) FullSize, List<PreUpscaledEntry> Rows)? _preUpscaledScan;
 
-        private List<PreUpscaledEntry> ScanPreUpscaled(int minWidth, int minHeight, bool refresh)
+        private List<PreUpscaledEntry> ScanPreUpscaled((int Width, int Height) fullSize, bool refresh)
         {
             lock (PreUpscaledScanLock)
             {
-                if (!refresh && _preUpscaledScan is { } scan && scan.MinWidth == minWidth && scan.MinHeight == minHeight &&
+                if (!refresh && _preUpscaledScan is { } scan && scan.FullSize == fullSize &&
                     DateTime.UtcNow - scan.At < PreUpscaledScanLifetime)
                 {
                     return scan.Rows;
@@ -1556,11 +1510,11 @@ namespace JellyfinUpscalerPlugin.Controllers
                 IsVirtualItem = false,
                 Recursive = true
             };
-            var rows = PreUpscaledScanner.Scan(_libraryManager.GetItemList(query).OfType<Video>().Select(ToScanSource), minWidth, minHeight);
+            var rows = PreUpscaledScanner.Scan(_libraryManager.GetItemList(query).OfType<Video>().Select(ToScanSource), fullSize);
 
             lock (PreUpscaledScanLock)
             {
-                _preUpscaledScan = (DateTime.UtcNow, minWidth, minHeight, rows);
+                _preUpscaledScan = (DateTime.UtcNow, fullSize, rows);
             }
             return rows;
         }
@@ -1645,15 +1599,7 @@ namespace JellyfinUpscalerPlugin.Controllers
 
             var effectiveOutput = outputPath ?? UpscaledFile.PathFor(inputPath);
 
-            var config = Plugin.Instance?.Configuration;
-            var options = new VideoProcessingOptions
-            {
-                Model = model ?? config?.Model ?? "auto",
-                ScaleFactor = config?.ScaleFactor ?? 2,
-                QualityLevel = config?.QualityLevel ?? "medium",
-                Genres = _libraryManager.FindByPath(inputPath, false)?.Genres ?? Array.Empty<string>()
-            };
-
+            var options = OptionsFor(inputPath, _libraryManager.FindByPath(inputPath, false), model, null);
             var jobId = Guid.NewGuid().ToString("N")[..12];
             var job = _processingQueue.Enqueue(jobId, inputPath, effectiveOutput, options, priority, itemName);
 
@@ -1822,22 +1768,6 @@ namespace JellyfinUpscalerPlugin.Controllers
             }
         }
 
-        [HttpGet("fallback")]
-        [Authorize(Policy = "RequiresElevation")]
-        [Produces(MediaTypeNames.Application.Json)]
-        public async Task<ActionResult<object>> GetFallbackStatus()
-        {
-            try
-            {
-                return Ok(await _benchmarkService.GetFallbackStatusAsync());
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to get fallback status");
-                return StatusCode(500, new { success = false, error = "Internal server error" });
-            }
-        }
-
         /// <summary>
         /// Server-side health check proxy for the Docker AI service (avoids CORS issues)
         /// </summary>
@@ -1848,24 +1778,32 @@ namespace JellyfinUpscalerPlugin.Controllers
             try
             {
                 // Always do a fresh check when user explicitly clicks Test Connection
-                _benchmarkService.InvalidateHealthCache();
+                _aiService.InvalidateHealthCache();
                 var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-                var isAvailable = await _benchmarkService.IsServiceAvailableAsync();
+                var isAvailable = await _aiService.IsServiceAvailableAsync();
                 stopwatch.Stop();
 
-                var status = isAvailable ? await _benchmarkService.GetServiceStatusAsync() : null;
+                var status = isAvailable ? await _aiService.GetServiceStatusAsync() : null;
 
                 return Ok(new
                 {
                     success = true,
                     available = isAvailable,
-                    tokenState = isAvailable ? await _benchmarkService.GetTokenStateAsync() : null,
+                    tokenState = isAvailable ? await _aiService.GetTokenStateAsync() : null,
                     latencyMs = stopwatch.ElapsedMilliseconds,
                     currentModel = status?.CurrentModel,
                     usingGpu = status?.UsingGpu ?? false,
                     processingCount = status?.ProcessingCount ?? 0,
                     maxConcurrent = status?.MaxConcurrent ?? 0,
-                    providers = status?.AvailableProviders ?? Array.Empty<string>()
+                    providers = status?.AvailableProviders ?? Array.Empty<string>(),
+                    server = new
+                    {
+                        cores = Environment.ProcessorCount,
+                        architecture = RuntimeInformation.ProcessArchitecture.ToString(),
+                        system = RuntimeInformation.OSDescription,
+                        container = Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") is "true" or "1"
+                            || IOFile.Exists("/.dockerenv") || IOFile.Exists("/run/.containerenv")
+                    }
                 });
             }
             catch (Exception ex)
@@ -1874,6 +1812,11 @@ namespace JellyfinUpscalerPlugin.Controllers
                 return Ok(new { success = false, available = false, error = "Service health check failed" });
             }
         }
+
+        /// <summary>The AI service examines itself: GPU, device access, drivers and storage, each with its remedy.</summary>
+        [HttpGet("doctor")]
+        [Authorize(Policy = "RequiresElevation")]
+        public Task<ActionResult> Doctor() => ProxyServiceAsync(HttpMethod.Get, "/doctor");
 
         /// <summary>
         /// Get available GPUs from the AI Docker service (proxy to /gpus).
@@ -2290,27 +2233,6 @@ namespace JellyfinUpscalerPlugin.Controllers
             {
                 _logger.LogDebug(ex, "Failed to get metrics");
                 return Content("# metrics unavailable\n", "text/plain");
-            }
-        }
-
-        /// <summary>
-        /// Proxy: GPU verification diagnostics from Docker service.
-        /// </summary>
-        [HttpGet("gpu-verify")]
-        [Produces(MediaTypeNames.Application.Json)]
-        public async Task<ActionResult> GpuVerify()
-        {
-            try
-            {
-                var serviceUrl = GetValidatedServiceUrl();
-                using var response = await GetAiServiceClient().GetAsync($"{serviceUrl}/gpu-verify", HttpContext.RequestAborted);
-                var content = await response.Content.ReadAsStringAsync();
-                return Content(content, "application/json");
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Failed to get GPU verify");
-                return StatusCode(503, new { error = "AI service unavailable" });
             }
         }
 

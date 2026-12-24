@@ -16,6 +16,6 @@ namespace JellyfinUpscalerPlugin.Services
             CancellationToken cancellationToken = default,
             bool unpacked = false);
 
-        Task<HardwareProfile> DetectHardwareAsync();
+        Task<int> ParallelFramesAsync(CancellationToken cancellationToken);
     }
 }

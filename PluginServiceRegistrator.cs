@@ -36,9 +36,7 @@ namespace JellyfinUpscalerPlugin
             RegisterAiHttpClients(serviceCollection);
 
             // Background / Hosted Services
-            serviceCollection.AddSingleton<HardwareBenchmarkService>();
             serviceCollection.AddHostedService<UpscalerService>();
-            serviceCollection.AddHostedService(sp => sp.GetRequiredService<HardwareBenchmarkService>());
 
             // Processing Queue
             serviceCollection.AddSingleton<ProcessingQueue>();

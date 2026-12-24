@@ -29,7 +29,9 @@ namespace JellyfinUpscalerPlugin.Services
         internal const string UpscaledStatus = "Pre-Upscaled";
         internal const string PendingStatus = "Pending";
         internal const string NativeHdStatus = "Native HD";
-        internal static List<PreUpscaledEntry> Scan(IEnumerable<PreUpscaledSource> videos, int minWidth, int minHeight)
+        internal const string UnknownStatus = "Unknown";
+
+        internal static List<PreUpscaledEntry> Scan(IEnumerable<PreUpscaledSource> videos, (int Width, int Height) fullSize)
         {
             var sources = videos.Where(v => !string.IsNullOrEmpty(v.Path)).ToList();
             var inLibrary = new HashSet<string>(
@@ -81,8 +83,10 @@ namespace JellyfinUpscalerPlugin.Services
                     catch (UnauthorizedAccessException) { }
                 }
 
-                bool lowRes = video.Width > 0 && video.Height > 0 && (video.Width < minWidth || video.Height < minHeight);
-                var status = upscaledPath != null ? UpscaledStatus : lowRes ? PendingStatus : NativeHdStatus;
+                var status = upscaledPath != null ? UpscaledStatus
+                    : video.Width <= 0 || video.Height <= 0 ? UnknownStatus
+                    : LibraryScanPlan.IsSmall(video.Width, video.Height, fullSize) ? PendingStatus
+                    : NativeHdStatus;
                 rows.Add(new PreUpscaledEntry(video.Id, video.Name, video.Path, video.Width, video.Height, upscaledPath, size, date, status));
             }
 

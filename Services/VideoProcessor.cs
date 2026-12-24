@@ -123,9 +123,11 @@ namespace JellyfinUpscalerPlugin.Services
                 job.OptimizedOptions = new VideoProcessingOptions(options);
                 if (string.IsNullOrEmpty(options.Model) || options.Model == "auto")
                 {
-                    var pick = _upscalerCore.ResolveModelForVideoDetailed(options.Genres, info.Width, info.Height, isBatch: true);
+                    await _upscalerCore.RefreshHardwareAsync(cts.Token);
+                    var pick = _upscalerCore.ResolveModelForVideoDetailed(options.Genres, info.Width, info.Height, isBatch: true, forceAuto: true);
                     job.OptimizedOptions.Model = pick.Model;
-                    _logger.LogInformation("Automatic mode picked {Model}: {Reason}", pick.Model, pick.Reason);
+                    // Nobody watches a nightly run, so the log has to say why episode 7 got another model.
+                    _logger.LogInformation("Automatic mode picked {Model}: {Reason} {Substitution}", pick.Model, pick.Reason, pick.SubstitutionReason);
                 }
 
                 var chain = ModelAvailability.Chain(job.OptimizedOptions.Model, config.ModelFallbackChain);

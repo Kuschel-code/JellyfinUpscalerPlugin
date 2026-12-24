@@ -23,7 +23,13 @@ class El {
   querySelectorAll() { return []; }
   getAttribute(name) { return this.attrs[name] ?? null; }
   setAttribute(name, value) { this.attrs[name] = value; }
+  removeAttribute(name) { delete this.attrs[name]; }
+  dispatchEvent(event) { this.emit(event.type); }
   appendChild(child) { this.children.push(child); return child; }
+  append(...children) { this.children.push(...children); }
+  add(option) { this.options.push(option); }
+  replaceChildren(...options) { this.options = options; }
+  get selectedOptions() { return this.options.filter((o) => o.value === String(this.value)); }
   closest() { return null; }
   remove() {}
 }
@@ -40,6 +46,7 @@ function button(attrs) {
 /** One Jellyfin browser tab. answers: { 'Upscaler/jobs': data | () => Promise } */
 function browser(answers = {}, fetchAnswer) {
   const pages = [], timers = [], intervals = new Set(), requests = [], fetches = [];
+  const saved = [];
   let nextId = 1;
   const document = new El('document');
   document.body = new El('body');
@@ -54,14 +61,15 @@ function browser(answers = {}, fetchAnswer) {
     return Promise.resolve(typeof a === 'function' ? a(key) : a ?? {});
   };
   const ApiClient = {
-    getUrl: (u) => u,
+    getUrl: (u, query) => u + (query ? '?' + new URLSearchParams(query) : ''),
     accessToken: () => 'key',
     ajax: (r) => { requests.push(r.type + ' ' + r.url); return answer(r.url); },
     getJSON: (u) => { requests.push('GET ' + u); return answer(u); },
-    getPluginConfiguration: () => { requests.push('CONFIG'); return Promise.resolve({}); },
-    updatePluginConfiguration: () => { requests.push('SAVE'); return Promise.resolve({}); },
+    getPluginConfiguration: () => { requests.push('CONFIG'); return Promise.resolve(structuredClone(answers.CONFIG ?? {})); },
+    updatePluginConfiguration: (id, config) => { requests.push('SAVE'); saved.push(config); return Promise.resolve({}); },
   };
   const world = {
+    Option: function (text, value) { return Object.assign(new El(), { textContent: text, value: String(value) }); }, AbortController, Event,
     document, ApiClient, console, Promise, URL, Blob, FormData, performance, navigator: {}, confirm: () => true,
     createImageBitmap: () => Promise.resolve({ width: 128, height: 128 }),
     Dashboard: { alert() {}, showLoadingMsg() {}, hideLoadingMsg() {}, processPluginConfigurationUpdateResult() {} },
@@ -74,7 +82,7 @@ function browser(answers = {}, fetchAnswer) {
   world.window = world;
   vm.createContext(world);
   return {
-    pages, requests, intervals, fetches, document,
+    pages, requests, intervals, fetches, document, saved,
     /** Open the settings: Jellyfin adds a page element, runs the script and announces the view. */
     open() {
       const page = new El('UpscalerConfigurationPage');

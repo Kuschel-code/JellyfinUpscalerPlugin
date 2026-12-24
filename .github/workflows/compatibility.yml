@@ -14,29 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  source:
-    runs-on: ubuntu-latest
-    outputs:
-      revision: ${{ steps.pick.outputs.revision }}
-    steps:
-      - name: Choose this alpha branch or the latest published alpha on main
-        id: pick
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          revision="$GITHUB_SHA"
-          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
-            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.prerelease and (.draft | not)) | .tag_name' | grep -E '^v[0-9]+(\.[0-9]+){3}-alpha\.[0-9]+$' | sort -Vr | head -1)
-            test -n "$tag"
-            revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
-          fi
-          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
-          echo "revision=$revision" >> "$GITHUB_OUTPUT"
-          echo "Testing $revision on standard GitHub-hosted runners." >> "$GITHUB_STEP_SUMMARY"
   native:
     name: Native / ${{ matrix.os }}
-    needs: source
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
@@ -46,7 +25,6 @@ jobs:
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
-          ref: ${{ needs.source.outputs.revision }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -54,6 +32,14 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
         with:
           dotnet-version: 10.0.x
+      - name: Install ffmpeg for the tests that run whole films
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg ;;
+            macOS) brew install --quiet ffmpeg ;;
+            Windows) choco install ffmpeg --yes --no-progress --limit-output ;;
+          esac
       - name: Build and test plugin without signing or publishing
         run: dotnet test JellyfinUpscalerPlugin.Tests/JellyfinUpscalerPlugin.Tests.csproj -c Debug --logger "trx;LogFileName=platform.trx" --results-directory TestResults
       - name: Check that the tests ran
@@ -66,13 +52,11 @@ jobs:
         run: python tests/test_native_installers.py -v
   amd:
     name: AMD ROCm image and linked libraries
-    needs: source
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
-          ref: ${{ needs.source.outputs.revision }}
           persist-credentials: false
       - name: Free space for ROCm on the disposable runner
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android

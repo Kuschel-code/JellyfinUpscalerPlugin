@@ -30,6 +30,8 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         [InlineData(nameof(UpscalerController.ProcessItem))]
         [InlineData(nameof(UpscalerController.UpscaleItemImages))]
         [InlineData(nameof(UpscalerController.GetComparisonData))]
+        [InlineData(nameof(UpscalerController.PreviewClip))]
+        [InlineData(nameof(UpscalerController.Doctor))] // names device files and folders of the server
         [InlineData(nameof(UpscalerController.GetActiveJobs))]
         [InlineData(nameof(UpscalerController.PauseJob))]
         [InlineData(nameof(UpscalerController.ResumeJob))]

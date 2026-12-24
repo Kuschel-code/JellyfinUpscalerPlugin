@@ -41,8 +41,7 @@ namespace JellyfinUpscalerPlugin.Services
             HdrFrameContract.Validate(info, config.OutputCodec);
 
             // Service images from before 1.8.3.43 share one OpenCV network between all requests.
-            var parallel = ModelAvailability.UsesOpenCv(options.Model) ? 1
-                : Math.Max(1, (await _core.DetectHardwareAsync()).MaxConcurrentStreams);
+            var parallel = ModelAvailability.UsesOpenCv(options.Model) ? 1 : await _core.ParallelFramesAsync(cancellationToken);
             var expected = (int)Math.Round(info.Duration.TotalSeconds * FFmpegArguments.FrameRate(info));
             _logger.LogInformation("Upscaling {File}: about {Frames} frames, {Parallel} at a time, model {Model}",
                 Path.GetFileName(job.InputPath), expected, parallel, options.Model);

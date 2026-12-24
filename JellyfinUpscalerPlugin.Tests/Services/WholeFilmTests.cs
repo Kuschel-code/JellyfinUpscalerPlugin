@@ -231,6 +231,28 @@ public sealed class WholeFilmTests : IDisposable
     }
 
     [FilmFact]
+    public async Task A_preview_shows_the_original_beside_the_upscaled_picture()
+    {
+        var film = await Film("film.mkv", "-f lavfi -i testsrc2=s=720x576:r=25:d=20");
+        var clip = Path.Combine(_dir, "clip.mp4");
+
+        _ai.OnFrame = _ => Thread.Sleep(5);
+        var (bytes, wholeFilm) = await VideoPreview.RenderAsync(film, Tool("ffmpeg")!, Tool("ffprobe")!, _service, "fsrcnn-x2", 2, default);
+
+        await File.WriteAllBytesAsync(clip, bytes);
+        // 500 frames of 7.2 times the size, each pixel as slow as in the preview (5 ms per frame and more).
+        Assert.InRange(wholeFilm, TimeSpan.FromSeconds(500 * 7.2 * 0.005), TimeSpan.FromMinutes(10));
+        var probe = await Probe(clip);
+        Assert.Equal(("1280", "360", "50"), (Of(probe, "width")[0], Of(probe, "height")[0], Of(probe, "nb_read_frames")[0]));
+        // The stand-in only doubles pixels, so both halves are the same section of the same moment.
+        var compared = await Run("ffmpeg", $"-nostdin -v error -i {clip} -lavfi split[a][b];[a]crop=iw/2:ih:0:0[l];[b]crop=iw/2:ih:iw/2:0[r];[l][r]psnr=stats_file=- -f null -");
+        var quality = Regex.Matches(compared, @"psnr_avg:([\d.]+|inf)").Select(m => double.TryParse(m.Groups[1].Value, CultureInfo.InvariantCulture, out var db) ? db : 100).ToList();
+        Assert.Equal(50, quality.Count);
+        Assert.InRange(quality.Min(), 35, 100);
+        await Assert.ThrowsAsync<InvalidDataException>(() => VideoPreview.RenderAsync(film, Tool("ffmpeg")!, Tool("ffprobe")!, _service, "span-x4", 4, default));
+    }
+
+    [FilmFact]
     public async Task One_frame_can_be_taken_out_with_a_filter()
     {
         var film = await Film("film.mkv", "-f lavfi -i color=red:s=64x48:d=2");

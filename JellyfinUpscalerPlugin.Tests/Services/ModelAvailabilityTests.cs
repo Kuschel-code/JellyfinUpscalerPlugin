@@ -34,6 +34,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             ModelAvailability.PickAvailable(model, null!, " ", "drct-l-x4", "fsrcnn-x2").Should().Be("fsrcnn-x2");
             ModelAvailability.PickAvailable(model, "cain").Should().Be("realesrgan-x4");
             ModelAvailability.Chain(model, "drct-l-x4, fsrcnn-x2,FSRCNN-X2,span-x2").Should().Equal("fsrcnn-x2", "span-x2");
+            ModelAvailability.Chain(model, "cain").Should().Equal("realesrgan-x4");
         }
 
         [Fact]

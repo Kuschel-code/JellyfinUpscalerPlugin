@@ -33,7 +33,7 @@ function harness(models, config = {}) {
     const requests = [], notices = [], nodes = {};
     nodes['#Model'] = select(models.map(m => m.id), models[0]?.id || '');
     nodes['#ScaleFactor'] = select([2, 3, 4], 2);
-    for (const id of ['btn-live-bench', 'btn-stop-bench', 'live-bench-progress', 'live-bench-bar', 'live-bench-status', 'live-bench-body', 'model-catalog-body', 'model-catalog-table']) {
+    for (const id of ['btn-live-bench', 'btn-stop-bench', 'live-bench-progress', 'live-bench-bar', 'live-bench-status', 'live-bench-body', 'model-catalog-body', 'model-catalog-table', 'night-hours']) {
         nodes['#' + id] = element();
     }
     const rows = {};
