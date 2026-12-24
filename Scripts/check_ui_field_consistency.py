@@ -9,7 +9,7 @@ runtime with a clean build. This check makes that class of drift a CI failure.
 Checked:
   1. Configuration/configurationpage.html — every '#id' selector used in its
      inline <script> must exist as id="..." in the same file (self-consistency).
-  2. Configuration/*.js (standalone: player/quick-menu/sidebar) — every '#id'
+  2. Configuration/*.js (standalone scripts such as the player) — every '#id'
      selector must be defined either in the same file (these scripts build their
      own DOM via innerHTML/createElement) or in configurationpage.html.
 
@@ -42,7 +42,7 @@ ID_DEF_RE = re.compile(
 # IDs that are composed at runtime (prefix + variable) or belong to jellyfin-web
 # itself. Every entry needs a reason — an unexplained entry is a smell.
 ALLOWLIST: dict[str, str] = {
-    # jellyfin-web core containers the player/sidebar scripts attach to
+    # jellyfin-web core containers the player script attaches to
     "videoOsdPage": "jellyfin-web's own OSD page, not plugin markup",
     "castButton": "jellyfin-web player control used as an anchor",
 }

@@ -21,7 +21,7 @@ namespace JellyfinUpscalerPlugin.Services
     /// v1.8.3.13 - the result of an automatic model decision INCLUDING its reasoning.
     /// Before this, the reasoning existed only as LogDebug output (off by default in
     /// Jellyfin) and was discarded, so users saw a model they never picked with no
-    /// explanation - especially when a multi-frame model was silently substituted.
+    /// explanation - especially when another model was substituted.
     /// </summary>
     /// <param name="Model">The model that will actually be used.</param>
     /// <param name="Reason">One human-readable sentence: why this model.</param>
@@ -64,12 +64,9 @@ namespace JellyfinUpscalerPlugin.Services
         public static ImageUpscaleResult Failed(string reason) => new(Array.Empty<byte>(), null, reason);
     }
 
-    public class UpscalerCore : IUpscalerCore, IDisposable
+    public class UpscalerCore : IUpscalerCore
     {
         private readonly ILogger<UpscalerCore> _logger;
-        private readonly IMediaEncoder _mediaEncoder;
-        private readonly IFileSystem _fileSystem;
-        private readonly IApplicationPaths _appPaths;
         private readonly HttpUpscalerService _httpUpscaler;
 
         /// <summary>
@@ -141,31 +138,16 @@ namespace JellyfinUpscalerPlugin.Services
         private static readonly object _hwCacheLock = new();
         
         private PluginConfiguration Config => Plugin.Instance?.Configuration ?? new PluginConfiguration();
-        private volatile bool _disposed;
         
         public UpscalerCore(
             ILogger<UpscalerCore> logger,
-            IMediaEncoder mediaEncoder,
-            IFileSystem fileSystem,
-            IApplicationPaths appPaths,
             HttpUpscalerService httpUpscaler)
         {
             _logger = logger;
-            _mediaEncoder = mediaEncoder;
-            _fileSystem = fileSystem;
-            _appPaths = appPaths;
             _httpUpscaler = httpUpscaler;
             
             var version = typeof(Plugin).Assembly.GetName().Version?.ToString(4) ?? "unknown";
             _logger.LogInformation("UpscalerCore v{Version} initialized - Docker-based AI processing", version);
-        }
-
-        /// <summary>
-        /// Check if the AI upscaling service is available.
-        /// </summary>
-        public async Task<bool> IsAvailableAsync(CancellationToken cancellationToken = default)
-        {
-            return await _httpUpscaler.IsServiceAvailableAsync(cancellationToken);
         }
 
         /// <summary>
@@ -334,44 +316,11 @@ namespace JellyfinUpscalerPlugin.Services
             return "realesrgan-x4";
         }
 
-        /// <summary>
-        /// Pick the first available model from a preferred → fallback chain. Logs the fallback
-        /// decision (the underlying <see cref="ModelAvailability.PickAvailable"/> is pure; this
-        /// wrapper adds telemetry).
-        /// </summary>
-        /// <remarks>
-        /// v1.6.1.19 - the underlying <c>KnownUnavailable</c> set + pure picker live in
-        /// <see cref="ModelAvailability"/> so <see cref="HardwareBenchmarkService"/> and any
-        /// future resolver can use the same source of truth. Before v1.6.1.19 this was a private
-        /// HashSet inside UpscalerCore which led to v1.6.1.18's audit catching the same bug
-        /// pattern duplicated in HardwareBenchmarkService.
-        /// </remarks>
         private string PickAvailable(string preferred, params string[] fallbacks)
         {
             var picked = ModelAvailability.PickAvailable(preferred, fallbacks);
-            if (picked == preferred)
-            {
-                return picked;
-            }
-
-            // Did we land on the ultimate fallback (realesrgan-x4) only because every explicit
-            // candidate was unavailable? That deserves a Warning. Otherwise this is a normal
-            // one-step fallback and Information is enough.
-            bool everyCandidateUnavailable = ModelAvailability.IsKnownUnavailable(preferred);
-            foreach (var fb in fallbacks)
-            {
-                if (string.IsNullOrWhiteSpace(fb)) continue;
-                if (!ModelAvailability.IsKnownUnavailable(fb)) { everyCandidateUnavailable = false; break; }
-            }
-
-            if (everyCandidateUnavailable && picked == "realesrgan-x4")
-            {
-                _logger.LogWarning("Auto-model: {Preferred} and all fallbacks are unavailable, defaulting to realesrgan-x4", preferred);
-            }
-            else
-            {
-                _logger.LogInformation("Auto-model: {Preferred} is unavailable (self-host required), falling back to {Fallback}", preferred, picked);
-            }
+            if (picked != preferred)
+                _logger.LogInformation("Auto-model: {Preferred} is not available, using {Fallback}", preferred, picked);
             return picked;
         }
 
@@ -383,16 +332,14 @@ namespace JellyfinUpscalerPlugin.Services
         /// <param name="width">Source video width</param>
         /// <param name="height">Source video height</param>
         /// <param name="isBatch">True for scheduled batch processing, false for real-time</param>
-        /// <param name="inputFrames">Available multi-frame model frame count (from service status)</param>
         /// <returns>Best model name for the content</returns>
         public string ResolveModelForVideo(
             IEnumerable<string>? genres = null,
             int width = 0,
             int height = 0,
             bool isBatch = true,
-            int inputFrames = 1,
             bool forceAuto = false)
-            => ResolveModelForVideoDetailed(genres, width, height, isBatch, inputFrames, forceAuto).Model;
+            => ResolveModelForVideoDetailed(genres, width, height, isBatch, forceAuto).Model;
 
         /// <summary>
         /// v1.8.3.14 - hardware tier from the service's /recommend ("strong-gpu", "weak-cpu", ...),
@@ -426,7 +373,6 @@ namespace JellyfinUpscalerPlugin.Services
             int width = 0,
             int height = 0,
             bool isBatch = true,
-            int inputFrames = 1,
             bool forceAuto = false)
         {
             var configured = Config.Model;
@@ -458,7 +404,6 @@ namespace JellyfinUpscalerPlugin.Services
                 signals.Add("Resolution: unknown");
             }
             signals.Add(isBatch ? "Job: batch (quality first)" : "Job: real-time (speed first)");
-            if (inputFrames > 1) signals.Add($"Multi-frame available: {inputFrames} frames");
 
             // v1.8.3.14 - hardware budget. The content heuristic knows what SUITS the
             // material; the service's /recommend knows what the MACHINE can do. Until now
@@ -555,9 +500,7 @@ namespace JellyfinUpscalerPlugin.Services
                 {
                     return new AutoPick(picked, reason, signals.ToArray(), null, null, ModelScale.NativeScaleOf(picked));
                 }
-                var why = ModelAvailability.IsKnownUnavailable(preferred)
-                    ? $"{preferred} has no public ONNX build (self-host required), so the closest available model was used instead."
-                    : $"{preferred} is not available on this service, so the closest available model was used instead.";
+                var why = $"{preferred} is not available on this service, so the closest available model was used instead.";
                 return new AutoPick(picked, reason, signals.ToArray(), preferred, why, ModelScale.NativeScaleOf(picked));
             }
 
@@ -570,22 +513,6 @@ namespace JellyfinUpscalerPlugin.Services
                 return Pick($"{width}x{height} is already 4K - clean up compression artefacts instead of enlarging.",
                     isAnime ? "denoise-realplksr-1x" : "dejpg-realplksr-1x",
                     "denoise-realplksr-1x", "nomosuni-compact-x2");
-            }
-
-            if (isBatch && inputFrames > 1)
-            {
-                if (isAnime)
-                {
-                    return Pick("Anime content in a batch job with multi-frame support -> AnimeSR v2 (temporal consistency).",
-                        "animesr-v2-x4", "realesrgan-animevideo-x4", "anime-compact-x4");
-                }
-                if (isVeryLowRes)
-                {
-                    return Pick($"Very low resolution ({width}x{height}) in a batch job with multi-frame support -> RealBasicVSR handles heavy degradation best.",
-                        "realbasicvsr-x4", "ultrasharp-v2-x4", "realesrgan-x4");
-                }
-                return Pick("Batch job with multi-frame support -> EDVR-M for temporal consistency.",
-                    "edvr-m-x4", "ultrasharp-v2-x4", "nomos2-realplksr-x4", "realesrgan-x4");
             }
 
             if (isAnime)
@@ -782,36 +709,5 @@ namespace JellyfinUpscalerPlugin.Services
 
             return profile;
         }
-
-        /// <summary>
-        /// Get service status summary.
-        /// </summary>
-        public async Task<ServiceStatus?> GetServiceStatusAsync()
-        {
-            return await _httpUpscaler.GetServiceStatusAsync();
-        }
-
-        /// <summary>
-        /// Get current performance metrics.
-        /// </summary>
-        public Dictionary<string, object> GetPerformanceMetrics()
-        {
-            return new Dictionary<string, object>
-            {
-                ["hardware_cached"] = _cachedHardwareProfile != null
-            };
-        }
-
-        public void Dispose()
-        {
-            if (!_disposed)
-            {
-                // Do NOT dispose _httpUpscaler - it is a singleton managed by the DI container
-                _disposed = true;
-            }
-            GC.SuppressFinalize(this);
-        }
     }
-
-    // PerformanceMetrics class moved to Models/UpscalerModels.cs to avoid duplication
 }

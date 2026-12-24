@@ -63,6 +63,22 @@ public class SettingsTransferTests
         Assert.Equal("https://hooks.example/secret", config.WebhookUrl);
     }
 
+    // Files exported by older versions still name settings that are gone.
+    [Fact]
+    public void Unknown_settings_and_values_that_are_not_allowed_change_nothing()
+    {
+        var config = new PluginConfiguration();
+        var before = JsonSerializer.Serialize(config);
+        var skipped = SettingsTransfer.Import(JsonDocument.Parse(
+            """
+            {"CacheSizeMB":1024,"PlayerButton":false,"PluginVersion":"1.0","Model":null,"QualityLevel":"ultra","ButtonPosition":"top",
+             "OutputCodec":"rm -rf","RealtimeMode":"magic","ActiveFilterPreset":"x","DenoisePrefilterMethod":"x","ObjectMaskMode":"x",
+             "EnabledLibraryIds":"../x","FilterLutPath":"../../etc/passwd","AiServiceUrl":"file:///etc/passwd","WebhookUrl":"ftp://x"}
+            """).RootElement, config);
+        Assert.Empty(skipped);
+        Assert.Equal(before, JsonSerializer.Serialize(config));
+    }
+
     [Fact]
     public void A_wrong_value_is_reported_and_does_not_stop_the_rest()
     {

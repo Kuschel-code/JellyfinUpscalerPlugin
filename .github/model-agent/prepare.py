@@ -86,9 +86,8 @@ def apply(base, choice, rehearsal=False):
         if updated != text:
             page.write_bytes(updated.encode())
     for path in ['PluginConfiguration.cs', 'JellyfinUpscalerPlugin.csproj',
-                 'Configuration/player-integration.js', 'Configuration/sidebar-upscaler.js',
-                 'Configuration/quick-menu.js', 'Configuration/configurationpage.html',
-                 'README.md', 'docs/ENDPOINT-AUDIT.md']:
+                 'Configuration/player-integration.js', 'Configuration/configurationpage.html',
+                 'README.md']:
         path = Path(path)
         if old in path.read_text():
             replace(path, [(old, new), *([('-alpha.'+old_n, '-alpha.'+new_n)] if base in path.read_text() else [])])

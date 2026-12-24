@@ -93,6 +93,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
 
             using var httpClient = mockHttp.ToHttpClient();
             using var service = CreateService(httpClient);
+            service.DelayAsync = (_, _) => Task.CompletedTask;
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             var imageData = new byte[] { 0xFF, 0xD8, 0xFF };
@@ -318,6 +319,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
 
             using var httpClient = mockHttp.ToHttpClient();
             using var service = CreateService(httpClient);
+            service.DelayAsync = (_, _) => Task.CompletedTask;
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             var error = await service.DownloadModelAsync("realesrgan-x4", cts.Token);
@@ -396,6 +398,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
 
             using var httpClient = mockHttp.ToHttpClient();
             using var service = CreateService(httpClient);
+            service.DelayAsync = (_, _) => Task.CompletedTask;
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             var error = await service.LoadModelAsync("realesrgan-x4", true, 0, cts.Token);

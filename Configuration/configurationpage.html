@@ -288,7 +288,6 @@
                 <button type="button" class="upscaler-tab" data-tab="settings" role="tab" aria-selected="false">Settings</button>
                 <button type="button" class="upscaler-tab" data-tab="jobs" role="tab" aria-selected="false">Jobs</button>
                 <button type="button" class="upscaler-tab" data-tab="preupscaled" role="tab" aria-selected="false">Pre-upscaled Videos</button>
-                <button type="button" class="upscaler-tab" data-tab="cache" role="tab" aria-selected="false">Cache</button>
                 <button type="button" class="upscaler-tab" data-tab="system" role="tab" aria-selected="false">System</button>
                 <button type="button" class="upscaler-tab" data-tab="filters" role="tab" aria-selected="false">Filters</button>
                 <button type="button" class="upscaler-tab" data-tab="tokens" role="tab" aria-selected="false">API Tokens</button>
@@ -379,10 +378,6 @@
                         <div class="stat-value" style="color:var(--danger);" id="stat-failed"><span class="skeleton" style="width:36px;height:24px;"></span></div>
                         <div class="stat-label">Failed</div>
                     </div>
-                    <div class="stat-card">
-                        <div class="stat-value" style="color:var(--warning);" id="stat-cache-hit"><span class="skeleton" style="width:36px;height:24px;"></span></div>
-                        <div class="stat-label">Cache Hit Rate</div>
-                    </div>
                 </div>
 
                 <div class="two-col">
@@ -419,7 +414,6 @@
 
                 <div class="quick-actions">
                     <button type="button" id="btn-refresh-status" class="quick-action-btn">Refresh</button>
-                    <button type="button" id="btn-quick-clear-cache" class="quick-action-btn">Clear Cache</button>
                     <button type="button" id="btn-quick-benchmark" class="quick-action-btn">Run Benchmark</button>
                 </div>
             </div>
@@ -827,7 +821,6 @@
                 <details>
                         <summary>Features</summary>
                         <div class="details-body">
-                            <div class="checkboxContainer"><label><input type="checkbox" id="EnablePerformanceMetrics" /> Performance Metrics</label></div>
                             <div class="checkboxContainer"><label><input type="checkbox" id="EnableAutoBenchmarking" /> Auto-Benchmarking</label></div>
                             <div class="checkboxContainer"><label><input type="checkbox" id="EnablePipelineParallelism" /> Pipeline parallelism (experimental: overlap extract + upscale)</label></div>
                         </div>
@@ -931,41 +924,6 @@
                             <span id="preupscaled-page-num" style="padding:0 6px;color:var(--text-primary);font-weight:600;">Page 1</span>
                             <button type="button" id="btn-preupscaled-next" class="quick-action-btn" style="min-height:30px;padding:4px 10px;" disabled>Next &rarr;</button>
                         </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- ==================== TAB: CACHE ==================== -->
-            <div id="tab-cache" class="tab-content" style="display:none;">
-
-                <div class="stat-row">
-                    <div class="stat-card">
-                        <div class="stat-value" style="color:var(--accent);" id="cache-size"><span class="skeleton" style="width:55px;height:20px;"></span></div>
-                        <div class="stat-label">Size</div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-value" style="color:var(--success);" id="cache-entries"><span class="skeleton" style="width:35px;height:20px;"></span></div>
-                        <div class="stat-label">Entries</div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-value" style="color:var(--warning);" id="cache-hitrate"><span class="skeleton" style="width:45px;height:20px;"></span></div>
-                        <div class="stat-label">Hit Rate</div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-value" style="color:var(--danger);" id="cache-usage"><span class="skeleton" style="width:45px;height:20px;"></span></div>
-                        <div class="stat-label">Usage</div>
-                    </div>
-                </div>
-
-                <div class="upscaler-card">
-                    <h3>Cache Settings</h3>
-                    <div class="form-row">
-                        <div class="form-col inputContainer"><label class="inputLabel" for="MaxCacheAgeDays">Max Age (Days)</label><input type="number" id="MaxCacheAgeDays" min="1" max="3650" /></div>
-                        <div class="form-col inputContainer"><label class="inputLabel" for="CacheSizeMB">Max Size (MB)</label><input type="number" id="CacheSizeMB" min="0" max="1048576" /></div>
-                    </div>
-                    <div style="margin-top:0.5rem;">
-                        <button type="button" id="btn-clear-cache" class="raised">Clear Cache</button>
-                        <button type="button" id="btn-refresh-cache" class="raised">Refresh</button>
                     </div>
                 </div>
             </div>
@@ -1249,7 +1207,6 @@
                     if (tabId === 'dashboard') { refreshDashboard(page); loadAutoPick(page); }
                     else if (tabId === 'jobs') loadJobs(page);
                     else if (tabId === 'preupscaled') refreshPreUpscaled(page);
-                    else if (tabId === 'cache') refreshCache(page);
                     else if (tabId === 'system') refreshSystem(page);
                     // refreshFaceRestoreStatus lives inside initFilterTab's scope; it is only
                     // reachable from here through the handle initFilterTab leaves on the page.
@@ -1351,14 +1308,6 @@
             checkServiceHealth(page);
             loadJobs(page);
             loadMetrics(page);
-            ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Upscaler/cache/stats'), dataType: 'json' }).then(function(data) {
-                if (data) {
-                    page.querySelector('#stat-cache-hit').textContent = data.HitRate ? data.HitRate.toFixed(1) + '%' : '0%';
-                }
-            }).catch(function() {
-                var el = page.querySelector('#stat-cache-hit');
-                if (el) el.innerHTML = '<span style="color:#94a3b8;">Not configured</span>';
-            });
         }
 
         // ===== JOBS =====
@@ -1579,26 +1528,6 @@
             }).catch(function(err) {
                 var tbody = page.querySelector('#preupscaled-tbody');
                 if (tbody) tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:2rem;color:var(--danger);">Error loading library videos: ' + esc(err.message || err) + '</td></tr>';
-            });
-        }
-
-        // ===== CACHE =====
-        function refreshCache(page) {
-            ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Upscaler/cache/stats'), dataType: 'json' }).then(function(data) {
-                if (data) {
-                    var sizeMB = (data.TotalSize || 0) / 1024 / 1024;
-                    var maxMB = (data.MaxSize || 1) / 1024 / 1024;
-                    page.querySelector('#cache-size').textContent = sizeMB.toFixed(1) + ' / ' + maxMB.toFixed(0) + ' MB';
-                    page.querySelector('#cache-entries').textContent = data.TotalEntries || 0;
-                    page.querySelector('#cache-hitrate').textContent = (data.HitRate || 0).toFixed(1) + '%';
-                    page.querySelector('#cache-usage').textContent = (data.UsagePercentage || 0).toFixed(1) + '%';
-                }
-            }).catch(function() {
-                var ids = ['cache-size', 'cache-entries', 'cache-hitrate', 'cache-usage'];
-                ids.forEach(function(id) {
-                    var el = page.querySelector('#' + id);
-                    if (el) el.innerHTML = '<span style="color:#94a3b8;">Not configured</span>';
-                });
             });
         }
 
@@ -2482,7 +2411,7 @@
                 window._pluginConfig = config;
 
                 var fields = ['AiServiceUrl','AiServiceApiToken',
-                    'MaxConcurrentStreams','MaxCacheAgeDays','CacheSizeMB',
+                    'MaxConcurrentStreams',
                     'ModelFallbackChain','PreferredAnimeModel','PreferredLiveActionModel','WebhookUrl',
                     'MinResolutionWidth','MinResolutionHeight','MaxItemsPerScan',
                     'MaxQueueSize',
@@ -2502,7 +2431,7 @@
                 _loadLibrariesPicker(page, config.EnabledLibraryIds || '');
 
                 var checks = ['EnablePlugin','HardwareAcceleration',
-                    'EnablePerformanceMetrics','EnableAutoBenchmarking',
+                    'EnableAutoBenchmarking',
                     'EnableAutoModelSelection',
                     'PauseQueueDuringPlayback','PersistQueueAcrossRestarts',
                     'WebhookOnComplete','WebhookOnFailure',
@@ -2588,7 +2517,7 @@
                     if (el) config[f] = el.value;
                 });
 
-                var nums = ['MaxConcurrentStreams','MaxCacheAgeDays','CacheSizeMB','ScaleFactor','GpuDeviceIndex',
+                var nums = ['MaxConcurrentStreams','ScaleFactor','GpuDeviceIndex',
                     'MinResolutionWidth','MinResolutionHeight','MaxItemsPerScan','MaxQueueSize',
                     'RealtimeCaptureWidth',
                     'FilterColorTemperature','FilterFilmGrain'];
@@ -2605,7 +2534,7 @@
                 });
 
                 var checks = ['EnablePlugin','HardwareAcceleration',
-                    'EnablePerformanceMetrics','EnableAutoBenchmarking',
+                    'EnableAutoBenchmarking',
                     'EnableAutoModelSelection',
                     'PauseQueueDuringPlayback','PersistQueueAcrossRestarts',
                     'WebhookOnComplete','WebhookOnFailure',
@@ -3246,7 +3175,6 @@
             page.querySelector('#btn-refresh-jobs').addEventListener('click', function() { loadJobs(page); });
             page.querySelector('#btn-pause-queue').addEventListener('click', function() { postJobAction(page, _queuePaused ? 'queue/resume' : 'queue/pause'); });
             page.querySelector('#btn-refresh-preupscaled')?.addEventListener('click', function() { refreshPreUpscaled(page, undefined, true); });
-            page.querySelector('#btn-refresh-cache').addEventListener('click', function() { refreshCache(page); });
 
             var preupscaledSearch = page.querySelector('#preupscaled-search');
             if (preupscaledSearch) {
@@ -3267,23 +3195,6 @@
             });
             page.querySelector('#btn-preupscaled-next')?.addEventListener('click', function() {
                 refreshPreUpscaled(page, _preupscaledPage + 1);
-            });
-
-            page.querySelector('#btn-quick-clear-cache').addEventListener('click', function() {
-                if (confirm('Clear all cached data?')) {
-                    ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('Upscaler/cache/clear') }).then(function() {
-                        showToast('Cache cleared');
-                    }).catch(function() { showToast('Failed to clear cache', '#f87171'); });
-                }
-            });
-
-            page.querySelector('#btn-clear-cache').addEventListener('click', function() {
-                if (confirm('Clear all cached data?')) {
-                    ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('Upscaler/cache/clear') }).then(function() {
-                        showToast('Cache cleared');
-                        refreshCache(page);
-                    }).catch(function() { showToast('Failed to clear cache', '#f87171'); });
-                }
             });
 
             page.querySelector('#btn-run-benchmark').addEventListener('click', function() {

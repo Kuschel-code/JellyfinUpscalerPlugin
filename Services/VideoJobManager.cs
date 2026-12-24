@@ -46,7 +46,7 @@ namespace JellyfinUpscalerPlugin.Services
             {
                 // One lookup per job: four separate reads would be four dictionary hits
                 // and could in principle straddle an update mid-projection.
-                var stats = UpscalerProgressHub.GetFrameStats(job.Id);
+                var stats = JobProgress.GetFrames(job.Id);
                 return (object)new
                 {
                 jobId = job.Id,

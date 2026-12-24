@@ -13,13 +13,12 @@ using JellyfinUpscalerPlugin.Models;
 namespace JellyfinUpscalerPlugin.Services
 {
     /// <summary>
-    /// Executes video processing using the selected method: RealTime, FrameByFrame, Batch, MultiFrame, or RealTimeAI.
+    /// Executes video processing using the selected method: RealTime, FrameByFrame, Batch or RealTimeAI.
     /// </summary>
     public class ProcessingMethodExecutor
     {
         private readonly ILogger _logger;
         private string _ffmpegPath;
-        private readonly UpscalerProgressHub _progressHub;
 
         public void UpdateFFmpegPath(string newPath)
         {
@@ -38,14 +37,12 @@ namespace JellyfinUpscalerPlugin.Services
         public ProcessingMethodExecutor(
             ILogger logger,
             string ffmpegPath,
-            UpscalerProgressHub progressHub,
             IHttpClientFactory httpClientFactory,
             VideoFrameProcessor frameProcessor,
             System.Collections.Concurrent.ConcurrentDictionary<string, bool> pausedJobs)
         {
             _logger = logger;
             _ffmpegPath = ffmpegPath;
-            _progressHub = progressHub;
             _httpClientFactory = httpClientFactory;
             _frameProcessor = frameProcessor;
             _pausedJobs = pausedJobs;
@@ -58,17 +55,15 @@ namespace JellyfinUpscalerPlugin.Services
             string inputPath,
             string outputPath,
             ProcessingJob job,
-            int inputFrames,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            HdrFrameContract.Validate(job.InputInfo, job.ProcessingMethod, Config.OutputCodec, inputFrames);
+            HdrFrameContract.Validate(job.InputInfo, job.ProcessingMethod, Config.OutputCodec);
             return job.ProcessingMethod switch
             {
                 ProcessingMethod.RealTime => await ProcessRealTimeAsync(inputPath, outputPath, job, cancellationToken),
                 ProcessingMethod.FrameByFrame => await ProcessFrameByFrameAsync(inputPath, outputPath, job, cancellationToken),
                 ProcessingMethod.Batch => await ProcessBatchAsync(inputPath, outputPath, job, cancellationToken),
-                ProcessingMethod.MultiFrame => await ProcessMultiFrameAsync(inputPath, outputPath, job, inputFrames, cancellationToken),
                 ProcessingMethod.RealTimeAI => await ProcessRealTimeAIAsync(inputPath, outputPath, job, cancellationToken),
                 _ => throw new NotSupportedException($"Processing method {job.ProcessingMethod} not supported")
             };
@@ -330,8 +325,7 @@ namespace JellyfinUpscalerPlugin.Services
 
                             processed++;
                             var elapsed = (DateTime.UtcNow - startTime).TotalSeconds;
-                            await _progressHub.SendFrameProgress(job.Id, Path.GetFileName(frameFile),
-                                processed, estTotalFrames > 0 ? estTotalFrames : processed, elapsed > 0 ? processed / elapsed : 0);
+                            JobProgress.ReportFrames(job.Id, processed, estTotalFrames, elapsed > 0 ? processed / elapsed : 0);
                         }
                     }
                     finally
@@ -417,204 +411,6 @@ namespace JellyfinUpscalerPlugin.Services
                     Error = ex.Message,
                     Method = ProcessingMethod.Batch
                 };
-            }
-        }
-
-        /// <summary>
-        /// Multi-frame processing with sliding window for VSR models
-        /// </summary>
-        private async Task<VideoProcessingResult> ProcessMultiFrameAsync(
-            string inputPath,
-            string outputPath,
-            ProcessingJob job,
-            int inputFrames,
-            CancellationToken cancellationToken)
-        {
-            var tempDir = Path.Combine(Path.GetTempPath(), $"upscaler_mf_{Guid.NewGuid():N}");
-
-            try
-            {
-                // Disk space check before frame extraction (minimum 2GB required)
-                var driveInfo = new DriveInfo(Path.GetPathRoot(tempDir) ?? "/");
-                const long minFreeSpace = 2L * 1024 * 1024 * 1024;
-                if (driveInfo.AvailableFreeSpace < minFreeSpace)
-                {
-                    _logger.LogWarning("Insufficient disk space for multi-frame processing. Need at least 2GB, have {Have:F1}GB",
-                        driveInfo.AvailableFreeSpace / 1_000_000_000.0);
-                    throw new InvalidOperationException("Insufficient disk space for multi-frame frame extraction (need at least 2GB free)");
-                }
-
-                var framesDir = Path.Combine(tempDir, "frames");
-                var processedDir = Path.Combine(tempDir, "processed");
-                Directory.CreateDirectory(framesDir);
-                Directory.CreateDirectory(processedDir);
-
-                var effectiveFps = job.InputInfo?.FrameRate ?? 24;
-                var multiFrameIsInterlaced = job.InputInfo?.IsInterlaced ?? false;
-
-                var mfVfArg = _frameProcessor.BuildExtractionFilter(inputPath, effectiveFps, multiFrameIsInterlaced, info: job.InputInfo);
-                _logger.LogInformation("Extracting frames for multi-frame processing with filter: {Filter}", mfVfArg);
-                job.Phase = "Extracting frames";
-
-                // v1.8.2 (Gap) - MultiFrame extraction is a single blocking ffmpeg call and
-                // previously reported no progress (unlike FrameByFrame/Batch via ExtractFramesAsync).
-                // Mirror that path's poller: a background task counts the written frame_*.png every
-                // ~2s and feeds the extraction band. CTS is linked to cancellationToken; the finally
-                // cancels + awaits so the poller can never outlive the extraction (no orphan task).
-                var mfEstTotalFrames = (int)((job.InputInfo?.Duration.TotalSeconds ?? 0) * effectiveFps);
-                using var mfPollerCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                var mfReportExtraction = !string.IsNullOrEmpty(job.Id) && mfEstTotalFrames > 0;
-                var mfPollerTask = mfReportExtraction
-                    ? Task.Run(async () =>
-                    {
-                        try
-                        {
-                            while (!mfPollerCts.Token.IsCancellationRequested)
-                            {
-                                await Task.Delay(TimeSpan.FromSeconds(2), mfPollerCts.Token);
-                                var n = Directory.Exists(framesDir)
-                                    ? Directory.GetFiles(framesDir, "frame_*.png").Length : 0;
-                                await _progressHub.SendExtractionProgress(job.Id, n, mfEstTotalFrames);
-                            }
-                        }
-                        catch (OperationCanceledException) { /* normal: extraction finished or cancelled */ }
-                    }, mfPollerCts.Token)
-                    : Task.CompletedTask;
-
-                try
-                {
-                    await Cli.Wrap(_ffmpegPath)
-                        .WithArguments(args => args
-                            .Add("-i").Add(inputPath)
-                            .Add("-map").Add("0:v:0")
-                            .Add("-vf").Add(mfVfArg)
-                            .Add(Path.Combine(framesDir, "frame_%06d.png")))
-                        .WithValidation(CommandResultValidation.ZeroExitCode)
-                        .ExecuteAsync(cancellationToken);
-                }
-                finally
-                {
-                    mfPollerCts.Cancel();
-                    try { await mfPollerTask; }
-                    catch (OperationCanceledException) { /* poller cancelled */ }
-                }
-
-                var frameFiles = Directory.GetFiles(framesDir, "*.png")
-                    .OrderBy(f => f)
-                    .ToList();
-
-                if (frameFiles.Count == 0)
-                {
-                    throw new InvalidOperationException("No frames extracted");
-                }
-
-                _logger.LogInformation("Extracted {Count} frames. Processing with {InputFrames}-frame sliding window (SEQUENTIAL)",
-                    frameFiles.Count, inputFrames);
-
-                int halfWindow = (inputFrames - 1) / 2;
-                int totalFrames = frameFiles.Count;
-                int processedCount = 0;
-                var serviceUrl = Config.AiServiceUrl?.TrimEnd('/') ?? "http://localhost:5000";
-
-                var multiFrameClient = _httpClientFactory.CreateClient("AiUpscalerLongTimeout");
-
-                // SEQUENTIAL sliding window -- do NOT parallelize
-                job.Phase = "Upscaling";
-                for (int i = 0; i < totalFrames; i++)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-
-                    try
-                    {
-                        var windowPaths = new List<string>();
-                        int startIdx = i - halfWindow;
-                        for (int j = 0; j < inputFrames; j++)
-                        {
-                            int idx = Math.Clamp(startIdx + j, 0, totalFrames - 1);
-                            windowPaths.Add(frameFiles[idx]);
-                        }
-
-                        var window = new List<byte[]>();
-                        foreach (var path in windowPaths)
-                            window.Add(await File.ReadAllBytesAsync(path, cancellationToken));
-
-                        HttpContent CreateContent()
-                        {
-                            var content = new MultipartFormDataContent();
-                            for (int k = 0; k < window.Count; k++)
-                            {
-                                var byteContent = new ByteArrayContent(window[k]);
-                                byteContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
-                                content.Add(byteContent, $"frame_{k}", $"frame_{k}.png");
-                            }
-                            return content;
-                        }
-
-                        using var response = await HttpUpscalerService.PostWhenFreeAsync(
-                            multiFrameClient, $"{serviceUrl}/upscale-video-chunk", CreateContent, _logger, cancellationToken);
-
-                        if (response.IsSuccessStatusCode)
-                        {
-                            var resultBytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
-                            if (resultBytes.Length == 0)
-                                throw new InvalidDataException("Docker AI service returned an empty multi-frame image.");
-                            var source = SixLabors.ImageSharp.Image.Identify(frameFiles[i]);
-                            VideoFrameProcessor.ValidateNativeAiOutput(resultBytes, source.Width, source.Height);
-                            var outputFile = Path.Combine(processedDir, Path.GetFileName(frameFiles[i]));
-                            await File.WriteAllBytesAsync(outputFile, resultBytes, cancellationToken);
-                        }
-                        else
-                        {
-                            var detail = await response.Content.ReadAsStringAsync(cancellationToken);
-                            throw new AiUpscalingUnavailableException(
-                                $"Docker AI service rejected multi-frame frame {i} (HTTP {(int)response.StatusCode}): {detail}");
-                        }
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        throw new AiUpscalingUnavailableException(
-                            $"Docker AI service failed for multi-frame frame {i}: {ex.Message}");
-                    }
-
-                    processedCount++;
-                    var progress = (double)processedCount / totalFrames * 100;
-                    _logger.LogDebug("Multi-frame progress: {Progress:F1}% ({Processed}/{Total})",
-                        progress, processedCount, totalFrames);
-                }
-
-                _logger.LogInformation("Reconstructing video from {Count} processed frames with audio", totalFrames);
-                job.Phase = "Encoding";
-                await _frameProcessor.ReconstructVideoAsync(processedDir, inputPath, outputPath, job.OptimizedOptions, effectiveFps, cancellationToken, job.InputInfo);
-
-                return new VideoProcessingResult
-                {
-                    Success = true,
-                    OutputPath = outputPath,
-                    ProcessingTime = DateTime.UtcNow - job.StartTime,
-                    Method = ProcessingMethod.MultiFrame
-                };
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogError(ex, "Multi-frame processing failed");
-                return new VideoProcessingResult
-                {
-                    Success = false,
-                    Error = ex.Message,
-                    Method = ProcessingMethod.MultiFrame
-                };
-            }
-            finally
-            {
-                try
-                {
-                    if (Directory.Exists(tempDir))
-                        Directory.Delete(tempDir, true);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Failed to cleanup temp directory: {Dir}", tempDir);
-                }
             }
         }
 
@@ -811,13 +607,7 @@ namespace JellyfinUpscalerPlugin.Services
                         var currentFps = elapsed > 0 ? framesProcessed / elapsed : 0;
                         var realTimeRatio = effectiveFps > 0 ? currentFps / effectiveFps : 0;
 
-                        await _progressHub.SendFrameProgress(
-                            job.Id,
-                            Path.GetFileName(inputPath),
-                            framesProcessed,
-                            estimatedTotalFrames,
-                            currentFps
-                        );
+                        JobProgress.ReportFrames(job.Id, framesProcessed, estimatedTotalFrames, currentFps);
 
                         _logger.LogInformation(
                             "RealTimeAI: {Processed} frames, {Fps:F1} FPS, {Ratio:F2}x real-time",

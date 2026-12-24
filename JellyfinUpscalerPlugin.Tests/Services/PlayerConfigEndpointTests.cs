@@ -111,7 +111,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             // turned off. Plugin.Instance is null in unit tests, as it is before the plugin loads.
             var controller = new UpscalerController(
                 NullLogger<UpscalerController>.Instance,
-                null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!);
+                null!, null!, null!, null!, null!, null!, null!, null!, null!);
 
             controller.GetPlayerConfig().Result.Should().BeOfType<BadRequestResult>();
         }

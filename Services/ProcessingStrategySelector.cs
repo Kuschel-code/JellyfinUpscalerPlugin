@@ -116,23 +116,15 @@ namespace JellyfinUpscalerPlugin.Services
         public ProcessingMethod DetermineProcessingMethod(
             VideoInfo inputInfo,
             HardwareProfile hardwareProfile,
-            VideoProcessingOptions options,
-            int inputFrames = 1)
+            VideoProcessingOptions options)
         {
             if (HdrFrameContract.IsHdr(inputInfo))
             {
                 HdrFrameContract.Validate(inputInfo,
                     options.EnableRealTimeProcessing ? ProcessingMethod.RealTimeAI : ProcessingMethod.FrameByFrame,
-                    Config.OutputCodec, inputFrames);
+                    Config.OutputCodec);
                 if (!options.EnableAIUpscaling) throw new NotSupportedException("HDR requires the single-frame AI pipeline.");
                 return ProcessingMethod.FrameByFrame;
-            }
-
-            // Multi-frame VSR takes priority when model supports it
-            if (options.EnableAIUpscaling && inputFrames > 1)
-            {
-                _logger.LogInformation("Multi-frame model detected (input_frames={Frames}), using MultiFrame processing", inputFrames);
-                return ProcessingMethod.MultiFrame;
             }
 
             // Real-time AI upscaling: pipe-based decode -> upscale -> encode
@@ -177,35 +169,9 @@ namespace JellyfinUpscalerPlugin.Services
                 return false;
             }
 
-            // Only fast / video-fast category models are suitable for real-time.
-            // v1.6.1.18 - HashSet expanded to cover all category=video-fast entries (compact family
-            // + bhi-realplksr-x4 - the v1.6.1.17 "Speed Champion" was being silently rejected here).
-            // Source of truth: Resources/models-fallback.json (category in {fast, video-fast}).
-            // If you add a new fast/video-fast model to AVAILABLE_MODELS, add the ID here too.
-            var fastModels = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            {
-                // category=fast (CPU-friendly OpenCV)
-                "fsrcnn-x2", "fsrcnn-x3", "fsrcnn-x4",
-                "espcn-x2", "espcn-x3", "espcn-x4",
-                // category=nextgen but realtime-eligible (SPAN family)
-                "span-x2", "span-x4",
-                // category=video-fast (compact ONNX, <10 MB, designed for realtime video)
-                "clearreality-x4",
-                "nomosuni-compact-x2",
-                "lsdir-compact-x4",
-                "swinir-small-x2", "swinir-small-x4",
-                "bhi-realplksr-x4",
-            };
-
+            // The catalog knows which models are light enough; SPAN is, although it is listed elsewhere.
             var modelName = options.Model?.ToLowerInvariant() ?? "";
-            // v1.6.1.21 - the v1.6.1.18 substring matchers (compact, realplksr) were too broad:
-            //   - "compact" matched anime-compact-x4 (category=anime, NOT video-fast - dropped frames)
-            //   - "realplksr" matched nomos2-realplksr-x4 (category=video-quality, 30 MB DAT2-class)
-            // Both led to RealTime-AI accepting them and frames dropping mid-playback. Tightened
-            // to only architecture-prefix matchers (fsrcnn/espcn/span) which are unambiguous
-            // CPU-friendly architectures by name. New compact/realplksr entries that ARE realtime
-            // eligible must be added to the fastModels HashSet explicitly (e.g. bhi-realplksr-x4).
-            bool isFast = fastModels.Contains(modelName)
+            bool isFast = ModelAvailability.CategoryOf(modelName) is "fast" or "video-fast"
                 || modelName.Contains("fsrcnn")
                 || modelName.Contains("espcn")
                 || modelName.Contains("span");
@@ -238,38 +204,22 @@ namespace JellyfinUpscalerPlugin.Services
                 return 100.0;
             if (job.Status == ProcessingStatus.Cancelled || job.Status == ProcessingStatus.Failed)
                 return 0;
-            // v1.7.2 - removed unreachable `|| Status == Analyzing` arm. Analyzing was never assigned.
             if (job.Status == ProcessingStatus.Starting)
                 return ProgressStartingPercent;
 
             if (job.Status == ProcessingStatus.Processing)
             {
-                // v1.7.11 - phase-weighted progress (Gap 1 + Gap 2). When a job reports an extraction
-                // phase, reserve a 0..15% band for it and map real upscale frame progress into 15..99%,
-                // so the bar is MONOTONIC across extract -> upscale and never pins at 95% during the
-                // long frame extraction on slow hardware (#72). Pipe/realtime paths report no extraction
-                // (hadExtraction=false) -> band=0 -> frames map 0..99 exactly as the v1.7.10 fix did.
-                var extraction = UpscalerProgressHub.GetExtractionProgress(job.Id); // 0..100 or null
-                var frame = UpscalerProgressHub.GetFrameProgress(job.Id);           // >0, -1 sentinel, or null
-                var hadExtraction = extraction.HasValue;
-                const double band = 15.0; // % reserved for the extraction phase when present
-
-                // Upscaling: a real frame fraction (> 0) maps above the extraction band. A cached -1 is
-                // the "frames flowing, total unknown" sentinel (Gap 2) and null means no per-frame report
-                // yet - both fall through to the extraction / time-estimate branches below.
-                if (frame.HasValue && frame.Value > 0)
+                // Taking the frames out of the film gets the first 15 %, upscaling the rest, so the
+                // bar never jumps back between the two. Jobs without that phase start at zero.
+                const double band = 15.0;
+                var extraction = JobProgress.GetExtraction(job.Id);
+                if (JobProgress.GetFrames(job.Id) is { CurrentFrame: > 0, TotalFrames: > 0 } frames)
                 {
-                    // No extraction phase (pipe/realtime): keep the v1.7.10 mapping EXACTLY (frame% -> bar%),
-                    // so that path is unchanged. With an extraction phase: compress the real frame fraction
-                    // into [band, 99] above the reserved band so the bar stays monotonic across phases.
-                    return hadExtraction
-                        ? Math.Min(99.0, band + (frame.Value / 100.0) * (99.0 - band))
-                        : Math.Min(99.0, frame.Value); // reserve 100 for Status==Completed
+                    var done = 100.0 * frames.CurrentFrame / frames.TotalFrames;
+                    // 100 is reserved for the finished file.
+                    return Math.Min(99.0, extraction.HasValue ? band + done / 100.0 * (99.0 - band) : done);
                 }
-
-                // Still extracting (no upscale frames yet): show progress inside the band.
-                if (extraction.HasValue)
-                    return Math.Min(band, (extraction.Value / 100.0) * band);
+                if (extraction.HasValue) return extraction.Value / 100.0 * band;
 
                 // Fallback: time estimate (no frame/extraction report yet, or the final re-encode).
                 if (job.InputInfo != null && job.InputInfo.Duration.TotalSeconds > 0)

@@ -19,10 +19,6 @@ namespace JellyfinUpscalerPlugin
             // Core Logic Services
             serviceCollection.AddSingleton<UpscalerCore>();
             serviceCollection.AddSingleton<VideoProcessor>();
-            serviceCollection.AddSingleton<CacheManager>();
-            // ModelManager removed in v1.6.1.17 - was registered but never consumed (dead code).
-            // Live model catalog is fetched dynamically via HttpUpscalerService.GetModelsAsync().
-            serviceCollection.AddSingleton<UpscalerProgressHub>();
 
             // v1.8.3.35 - adds the player script tag to index.html as Jellyfin serves it,
             // so the player button no longer needs write access to the web folder (#75).
@@ -65,7 +61,7 @@ namespace JellyfinUpscalerPlugin
 
         /// <summary>
         /// Registers the named HttpClients used by the controller proxy. Timeouts are tiered:
-        /// 120s default, 300s benchmarks/multi-frame, and the download client at 570s.
+        /// 120s default, 300s benchmarks, and the download client at 570s.
         /// The 570s download client is deliberately *under* the 600s UI timeout
         /// (configurationpage.html face-restore + models/load): on an over-long download the PROXY
         /// fails first with a readable JSON body (which the UI error parser surfaces) instead of the

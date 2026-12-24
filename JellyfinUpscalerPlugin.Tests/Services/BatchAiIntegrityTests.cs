@@ -49,8 +49,7 @@ public sealed class BatchAiIntegrityTests : IDisposable
     private static VideoFrameProcessor Processor(Mock<IUpscalerCore> core, int concurrency = 1)
     {
         core.Setup(c => c.DetectHardwareAsync()).ReturnsAsync(new HardwareProfile { MaxConcurrentStreams = concurrency });
-        var hub = new UpscalerProgressHub(NullLogger<UpscalerProgressHub>.Instance, new Mock<ISessionManager>().Object);
-        return new VideoFrameProcessor(NullLogger.Instance, "never-executed", core.Object, hub,
+        return new VideoFrameProcessor(NullLogger.Instance, "never-executed", core.Object,
             new Mock<IHttpClientFactory>().Object, new ConcurrentDictionary<string, bool>());
     }
 
@@ -66,8 +65,7 @@ public sealed class BatchAiIntegrityTests : IDisposable
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(client);
         using var service = new HttpUpscalerService(NullLogger<HttpUpscalerService>.Instance, factory.Object);
-        using var core = new UpscalerCore(NullLogger<UpscalerCore>.Instance, new Mock<IMediaEncoder>().Object,
-            new Mock<IFileSystem>().Object, new Mock<IApplicationPaths>().Object, service);
+        var core = new UpscalerCore(NullLogger<UpscalerCore>.Instance, service);
 
         var result = await core.UpscaleImageAsync(ImageBytes(), "realesrgan-x4", 2, CancellationToken.None);
 
@@ -161,9 +159,9 @@ public sealed class BatchAiIntegrityTests : IDisposable
         {
             await Processor(core, 2).ProcessFramesAsync(Frames, Output, new VideoProcessingOptions(), jobId, CancellationToken.None);
             Assert.Equal(5, Directory.GetFiles(Output).Length);
-            Assert.Equal(100d, UpscalerProgressHub.GetFrameProgress(jobId));
+            Assert.Equal((5, 5), (JobProgress.GetFrames(jobId)!.CurrentFrame, JobProgress.GetFrames(jobId)!.TotalFrames));
         }
-        finally { UpscalerProgressHub.ClearFrameProgress(jobId); }
+        finally { JobProgress.Clear(jobId); }
     }
 
     [Fact]
@@ -180,8 +178,7 @@ public sealed class BatchAiIntegrityTests : IDisposable
     {
         using var service = new HttpUpscalerService(NullLogger<HttpUpscalerService>.Instance,
             new Mock<IHttpClientFactory>(MockBehavior.Strict).Object);
-        using var core = new UpscalerCore(NullLogger<UpscalerCore>.Instance, new Mock<IMediaEncoder>().Object,
-            new Mock<IFileSystem>().Object, new Mock<IApplicationPaths>().Object, service);
+        var core = new UpscalerCore(NullLogger<UpscalerCore>.Instance, service);
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => core.UpscaleImageAsync(

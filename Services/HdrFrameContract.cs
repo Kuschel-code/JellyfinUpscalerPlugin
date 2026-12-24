@@ -46,12 +46,12 @@ internal static class HdrFrameContract
             throw new NotSupportedException("HDR requires BT.2020 primaries and at least 10-bit input.");
     }
 
-    public static void Validate(VideoInfo? info, ProcessingMethod method, string codec, int inputFrames = 1)
+    public static void Validate(VideoInfo? info, ProcessingMethod method, string codec)
     {
         if (info == null || !IsHdr(info)) return;
         ValidateInput(info);
-        if (inputFrames > 1 || method is not (ProcessingMethod.FrameByFrame or ProcessingMethod.Batch))
-            throw new NotSupportedException("HDR realtime and multi-frame processing are not supported. Use individual RGB16 PNG frames.");
+        if (method is not (ProcessingMethod.FrameByFrame or ProcessingMethod.Batch))
+            throw new NotSupportedException("HDR realtime processing is not supported. Use individual RGB16 PNG frames.");
         if (codec != "libx265") throw new NotSupportedException("HDR output requires libx265 with yuv420p10le. Select libx265 before starting the job.");
     }
 

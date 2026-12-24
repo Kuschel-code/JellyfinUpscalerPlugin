@@ -79,7 +79,7 @@ public sealed class VideoPipelineTests : IDisposable
     [Fact]
     public void RealTimePathsRemainSingleArgumentsAndMatroskaKeepsTracks()
     {
-        var executor = new ProcessingMethodExecutor(NullLogger.Instance, "ffmpeg", null!, null!, null!, new());
+        var executor = new ProcessingMethodExecutor(NullLogger.Instance, "ffmpeg", null!, null!, new());
         var args = executor.BuildFFmpegCommand("source film.mkv", "new film.mkv", new(), new());
         Assert.Equal("source film.mkv", args[args.IndexOf("-i") + 1]);
         Assert.Equal("new film.mkv", args.Last());
@@ -111,7 +111,7 @@ public sealed class VideoPipelineTests : IDisposable
     [InlineData("smpte170m", 1920, 1080, false)]
     public void Only_untagged_hd_is_declared_bt709(string matrix, int width, int height, bool declared)
     {
-        var processor = new VideoFrameProcessor(NullLogger.Instance, "ffmpeg", null!, null!, null!, new());
+        var processor = new VideoFrameProcessor(NullLogger.Instance, "ffmpeg", null!, null!, new());
         var filter = processor.BuildExtractionFilter("in.mkv", 25, false, info: new() { ColorSpace = matrix, Width = width, Height = height });
         Assert.Equal(declared, filter.Contains("setparams=colorspace=bt709"));
     }
@@ -142,7 +142,7 @@ public sealed class VideoPipelineTests : IDisposable
     [Fact]
     public void The_piped_decoder_is_told_the_frame_rate_the_encoder_expects()
     {
-        var processor = new VideoFrameProcessor(NullLogger.Instance, "ffmpeg", null!, null!, null!, new());
+        var processor = new VideoFrameProcessor(NullLogger.Instance, "ffmpeg", null!, null!, new());
         var filter = processor.BuildExtractionFilter("in.mkv", 23.976, isInterlaced: true);
         Assert.StartsWith("bwdif=", filter);
         Assert.Contains("fps=23.976", filter);
@@ -159,7 +159,7 @@ public sealed class VideoPipelineTests : IDisposable
     [InlineData("vaapi", "high")]
     public void No_path_asks_ffmpeg_for_a_filter_it_does_not_have(string acceleration, string quality)
     {
-        var executor = new ProcessingMethodExecutor(NullLogger.Instance, "ffmpeg", null!, null!, null!, new());
+        var executor = new ProcessingMethodExecutor(NullLogger.Instance, "ffmpeg", null!, null!, new());
         var args = string.Join(" ", executor.BuildFFmpegCommand("in.mkv", "out.mkv",
             new() { HardwareAcceleration = acceleration, QualityLevel = quality, ScaleFactor = 2, EnableAIUpscaling = true },
             new() { GpuName = "NVIDIA RTX 4090" }));

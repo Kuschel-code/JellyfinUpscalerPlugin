@@ -29,11 +29,9 @@ public sealed class ImageUpscaleEndpointTests : IDisposable
     private readonly MockHttpMessageHandler _http = new();
     private HttpClient? _client;
     private HttpUpscalerService? _service;
-    private UpscalerCore? _core;
 
     public void Dispose()
     {
-        _core?.Dispose();
         _service?.Dispose();
         _client?.Dispose();
         _http.Dispose();
@@ -48,10 +46,9 @@ public sealed class ImageUpscaleEndpointTests : IDisposable
         {
             DelayAsync = (_, _) => Task.CompletedTask
         };
-        _core = new UpscalerCore(NullLogger<UpscalerCore>.Instance, new Mock<IMediaEncoder>().Object,
-            new Mock<IFileSystem>().Object, new Mock<IApplicationPaths>().Object, _service);
+        var core = new UpscalerCore(NullLogger<UpscalerCore>.Instance, _service);
         var controller = new UpscalerController(NullLogger<UpscalerController>.Instance,
-            null!, null!, null!, null!, null!, _core, null!, null!, null!, factory.Object, null!)
+            null!, null!, null!, null!, core, null!, null!, factory.Object, null!)
         {
             ControllerContext = new ControllerContext
             {

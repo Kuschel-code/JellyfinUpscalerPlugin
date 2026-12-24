@@ -36,9 +36,7 @@
   <!-- Embedded resources for configuration -->
   <ItemGroup>
     <EmbeddedResource Include="Configuration\configurationpage.html" />
-    <EmbeddedResource Include="Configuration\quick-menu.js" />
     <EmbeddedResource Include="Configuration\player-integration.js" />
-    <EmbeddedResource Include="Configuration\sidebar-upscaler.js" />
     <EmbeddedResource Include="Configuration\webgl-upscaler.js" />
     <EmbeddedResource Include="Configuration\webgpu-ai-realtime.js" />
     <EmbeddedResource Include="Configuration\anime4k.js" />
@@ -53,15 +51,12 @@
     <EmbeddedResource Include="Configuration\strings.en.json"
                       WithCulture="false"
                       LogicalName="JellyfinUpscalerPlugin.Configuration.strings.en.json" />
-    <!-- Auto-generated fallback model list, regenerate via Scripts/sync-fallback-models.ps1 -->
+    <!-- Written by Scripts/sync-models.py -->
     <EmbeddedResource Include="Resources\models-fallback.json" />
-    <EmbeddedResource Include="thumb.png" />
   </ItemGroup>
 
   <ItemGroup>
     <None Include="meta.json" CopyToOutputDirectory="Always" />
-    <None Include="Scripts\upscale-ffmpeg.sh" CopyToOutputDirectory="Always" />
-    <None Include="Scripts\upscale-ffmpeg.bat" CopyToOutputDirectory="Always" />
   </ItemGroup>
 
   <ItemGroup>

@@ -28,14 +28,11 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         public UpscalerCoreHardwareCapTests()
         {
             var logger = new Mock<ILogger<UpscalerCore>>().Object;
-            var mediaEncoder = new Mock<IMediaEncoder>().Object;
-            var fileSystem = new Mock<IFileSystem>().Object;
-            var appPaths = new Mock<IApplicationPaths>().Object;
             var httpUpscaler = new HttpUpscalerService(
                 new Mock<ILogger<HttpUpscalerService>>().Object,
                 new Mock<System.Net.Http.IHttpClientFactory>().Object);
 
-            _core = new UpscalerCore(logger, mediaEncoder, fileSystem, appPaths, httpUpscaler);
+            _core = new UpscalerCore(logger, httpUpscaler);
             UpscalerCore.UpdateHardwareTier(null);
         }
 
@@ -44,10 +41,10 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         public void Dispose() => UpscalerCore.UpdateHardwareTier(null);
 
         private AutoPick LiveActionRealtimeSd() => _core.ResolveModelForVideoDetailed(
-            genres: null, width: 640, height: 480, isBatch: false, inputFrames: 1, forceAuto: true);
+            genres: null, width: 640, height: 480, isBatch: false, forceAuto: true);
 
         private AutoPick LiveActionBatchHd() => _core.ResolveModelForVideoDetailed(
-            genres: null, width: 1920, height: 1080, isBatch: true, inputFrames: 1, forceAuto: true);
+            genres: null, width: 1920, height: 1080, isBatch: true, forceAuto: true);
 
         [Fact]
         public void Unknown_tier_reproduces_the_pre_cap_pick_and_says_so()
@@ -152,7 +149,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         public void An_SD_batch_job_still_gets_the_full_4x_restore()
         {
             var pick = _core.ResolveModelForVideoDetailed(
-                genres: null, width: 640, height: 480, isBatch: true, inputFrames: 1, forceAuto: true);
+                genres: null, width: 640, height: 480, isBatch: true, forceAuto: true);
 
             pick.Scale.Should().Be(4, "small sources are exactly where a 4x restore pays off");
         }
@@ -170,7 +167,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             // resolved to a 4x model, i.e. 7680x4320.
             var pick = _core.ResolveModelForVideoDetailed(
                 genres: new[] { "Animation" }, width: 1920, height: 1080,
-                isBatch: true, inputFrames: 1, forceAuto: true);
+                isBatch: true, forceAuto: true);
 
             pick.Scale.Should().BeLessThanOrEqualTo(2,
                 "anime is not exempt from 4x-on-1080p being 8K");
@@ -185,7 +182,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             UpscalerCore.UpdateHardwareTier("weak-cpu");
 
             var pick = _core.ResolveModelForVideoDetailed(
-                genres: null, width: 640, height: 480, isBatch: true, inputFrames: 1, forceAuto: true);
+                genres: null, width: 640, height: 480, isBatch: true, forceAuto: true);
 
             pick.Model.Should().NotBe("fsrcnn-x2",
                 "the last resort must stay a last resort, not the everyday answer");
@@ -199,7 +196,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
 
             var pick = _core.ResolveModelForVideoDetailed(
                 genres: new[] { "Animation" }, width: 1920, height: 1080,
-                isBatch: true, inputFrames: 1, forceAuto: true);
+                isBatch: true, forceAuto: true);
 
             HardwareBudget.WeightOf(pick.Model).Should().Be(HardwareBudget.Weight.Light);
             pick.Model.Should().NotBe("fsrcnn-x2", "a generic 2x model is a poor answer for anime");
@@ -241,7 +238,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
                 foreach (var genres in new[] { null, new[] { "Animation" } })
                 {
                     var pick = _core.ResolveModelForVideoDetailed(
-                        genres: genres, width: w, height: h, isBatch: true, inputFrames: 1, forceAuto: true);
+                        genres: genres, width: w, height: h, isBatch: true, forceAuto: true);
 
                     var target = ModelScale.TargetScaleFor(w, h);
                     var why = $"{tier} / {w}x{h} / anime={genres != null} resolved to {pick.Model}";
@@ -263,7 +260,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         {
             // No tier: nothing caps the pick, so this is the policy in its pure form.
             var pick = _core.ResolveModelForVideoDetailed(
-                genres: null, width: 3840, height: 2160, isBatch: true, inputFrames: 1, forceAuto: true);
+                genres: null, width: 3840, height: 2160, isBatch: true, forceAuto: true);
 
             pick.Scale.Should().Be(1, "enlarging 4K produces something no client can display");
             pick.Reason.Should().Contain("already 4K");
@@ -277,7 +274,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             UpscalerCore.UpdateHardwareTier("weak-cpu");
 
             var pick = _core.ResolveModelForVideoDetailed(
-                genres: null, width: 640, height: 480, isBatch: true, inputFrames: 1, forceAuto: true);
+                genres: null, width: 640, height: 480, isBatch: true, forceAuto: true);
 
             pick.Scale.Should().Be(4);
             HardwareBudget.WeightOf(pick.Model).Should().Be(HardwareBudget.Weight.Light);
@@ -290,8 +287,8 @@ namespace JellyfinUpscalerPlugin.Tests.Services
 
             foreach (var pick in new[] { LiveActionRealtimeSd(), LiveActionBatchHd() })
             {
-                ModelAvailability.IsKnownUnavailable(pick.Model).Should().BeFalse(
-                    $"'{pick.Model}' has no public ONNX build — the cap must not route users into a dead end");
+                ModelAvailability.IsUsableUpscaler(pick.Model).Should().BeTrue(
+                    $"'{pick.Model}' cannot be loaded: the cap must not route users into a dead end");
             }
         }
     }

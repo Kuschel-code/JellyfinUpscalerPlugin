@@ -40,7 +40,7 @@ public sealed class ModelLoadCategoryTests
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(client);
         var controller = new UpscalerController(NullLogger<UpscalerController>.Instance,
-            null!, null!, null!, null!, null!, null!, null!, null!, null!, factory.Object, null!)
+            null!, null!, null!, null!, null!, null!, null!, factory.Object, null!)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };

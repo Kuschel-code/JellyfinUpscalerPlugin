@@ -279,18 +279,14 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
             }
 
             // Phase 2: Process low-res videos through the AI upscaling pipeline
-            // Get service status for multi-frame model detection
-            var serviceStatus = await _httpUpscalerService.GetServiceStatusAsync();
-            int serviceInputFrames = serviceStatus?.InputFrames ?? 1;
-
             var scaleFactor = config.ScaleFactor > 0 ? config.ScaleFactor : 2;
             var successCount = 0;
             var failCount = 0;
             var scaleMismatchLogged = false;
 
             _logger.LogInformation(
-                "AI Upscaler: Starting upscaling of {Count} videos, scale={Scale}x, service input_frames={InputFrames}",
-                lowResVideos.Count, scaleFactor, serviceInputFrames);
+                "AI Upscaler: Starting upscaling of {Count} videos, scale={Scale}x",
+                lowResVideos.Count, scaleFactor);
 
             for (int i = 0; i < lowResVideos.Count; i++)
             {
@@ -320,8 +316,7 @@ namespace JellyfinUpscalerPlugin.ScheduledTasks
                         genres: video.Genres,
                         width: width,
                         height: height,
-                        isBatch: true,
-                        inputFrames: serviceInputFrames);
+                        isBatch: true);
                     model = autoPick.Model;
                     if (autoPick.Scale > 0) effectiveScale = autoPick.Scale;
                     if (autoPick.SubstitutedFrom != null)

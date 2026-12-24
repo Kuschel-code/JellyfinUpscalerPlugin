@@ -44,7 +44,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         [InlineData("quantum-tpu")]
         public void FitsTier_unknown_tier_admits_even_the_heaviest_model(string? tier)
         {
-            HardwareBudget.FitsTier("realbasicvsr-x4", tier).Should().BeTrue(
+            HardwareBudget.FitsTier("ultrasharp-v2-x4", tier).Should().BeTrue(
                 "an unreachable service must leave behaviour exactly as it was before v1.8.3.14");
         }
 
@@ -55,7 +55,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         [InlineData("realesrgan-animevideo-x4", "Medium")]
         [InlineData("realesrgan-x4", "Heavy")]
         [InlineData("nomos2-dat2-x4", "Heavy")]
-        [InlineData("realbasicvsr-x4", "Heavy")]
+        [InlineData("ultrasharp-v2-x4", "Heavy")]
         public void WeightOf_classifies_the_curated_catalog(string modelId, string expected)
         {
             HardwareBudget.WeightOf(modelId).ToString().Should().Be(expected);
@@ -64,10 +64,9 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         [Theory]
         [InlineData("some-new-dat2-variant-x4")]
         [InlineData("swinir-huge-x8")]
-        [InlineData("myvsr-x4")]
         public void WeightOf_unlisted_restoration_architectures_fall_back_to_Heavy(string modelId)
         {
-            // A newly imported DAT/SwinIR/VSR model must not be mistaken for cheap just
+            // A newly imported DAT/SwinIR model must not be mistaken for cheap just
             // because nobody added it to the explicit table yet.
             HardwareBudget.WeightOf(modelId).Should().Be(HardwareBudget.Weight.Heavy);
         }
@@ -114,7 +113,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         [Fact]
         public void A_gpu_admits_everything()
         {
-            HardwareBudget.FitsTier("realbasicvsr-x4", "strong-gpu").Should().BeTrue();
+            HardwareBudget.FitsTier("ultrasharp-v2-x4", "strong-gpu").Should().BeTrue();
             HardwareBudget.FitsTier("nomos2-dat2-x4", "mid-gpu").Should().BeTrue();
         }
 

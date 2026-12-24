@@ -3,11 +3,6 @@ using System.Collections.Generic;
 
 namespace JellyfinUpscalerPlugin.Models
 {
-    // v1.7.3 - removed dead type `UpscalerSettings`. Audit-Verify caught that `CPUInfo` and
-    // `MemoryInfo` are transitively reachable via BenchmarkResults.CPUInfo/MemoryInfo properties
-    // - they stay. `UpscalerSettings` was a settings-patch-DTO that had 0 consumers (the actual
-    // import flow uses JsonElement/TryApply, never DTOs).
-
     /// <summary>
     /// Video processing request model
     /// </summary>
@@ -38,39 +33,6 @@ namespace JellyfinUpscalerPlugin.Models
         public bool PreserveSubtitles { get; set; } = true;
         public bool EnableAIUpscaling { get; set; } = true;
 
-        /// <summary>Enable face enhancement post-processing.</summary>
-        public bool EnableFaceEnhancement { get; set; } = false;
-
-        /// <summary>Face enhancement blend strength (0.0-1.0).</summary>
-        public double FaceEnhanceStrength
-        {
-            get => _faceEnhanceStrength;
-            set => _faceEnhanceStrength = Math.Clamp(value, 0.0, 1.0);
-        }
-        private double _faceEnhanceStrength = 0.7;
-
-        /// <summary>Enable film grain removal before upscaling.</summary>
-        public bool EnableGrainRemoval { get; set; } = false;
-
-        /// <summary>Grain denoise strength (1-30).</summary>
-        public int GrainDenoiseStrength
-        {
-            get => _grainDenoiseStrength;
-            set => _grainDenoiseStrength = Math.Clamp(value, 1, 30);
-        }
-        private int _grainDenoiseStrength = 5;
-
-        /// <summary>Grain re-addition intensity after upscaling (0 = off, max 50).</summary>
-        public double GrainReaddIntensity
-        {
-            get => _grainReaddIntensity;
-            set => _grainReaddIntensity = Math.Clamp(value, 0.0, 50.0);
-        }
-        private double _grainReaddIntensity = 0.0;
-
-        /// <summary>Compute PSNR/SSIM quality metrics after upscaling.</summary>
-        public bool EnableQualityMetrics { get; set; } = false;
-
         public VideoProcessingOptions() { }
 
         public VideoProcessingOptions(VideoProcessingOptions other)
@@ -83,12 +45,6 @@ namespace JellyfinUpscalerPlugin.Models
             PreserveAudio = other.PreserveAudio;
             PreserveSubtitles = other.PreserveSubtitles;
             EnableAIUpscaling = other.EnableAIUpscaling;
-            EnableFaceEnhancement = other.EnableFaceEnhancement;
-            FaceEnhanceStrength = other.FaceEnhanceStrength;
-            EnableGrainRemoval = other.EnableGrainRemoval;
-            GrainDenoiseStrength = other.GrainDenoiseStrength;
-            GrainReaddIntensity = other.GrainReaddIntensity;
-            EnableQualityMetrics = other.EnableQualityMetrics;
         }
     }
 
@@ -164,15 +120,6 @@ namespace JellyfinUpscalerPlugin.Models
         public Dictionary<string, object> Metrics { get; set; } = new();
     }
 
-    public class PerformanceMetrics
-    {
-        public string ModelName { get; set; } = "";
-        public long TotalFrames { get; set; }
-        public TimeSpan TotalTime { get; set; }
-        public double AverageFps { get; set; }
-        public double PeakMemoryMB { get; set; }
-    }
-
     /// <summary>
     /// Hardware profile information
     /// </summary>
@@ -213,49 +160,6 @@ namespace JellyfinUpscalerPlugin.Models
     }
 
     /// <summary>
-    /// Cache entry information
-    /// </summary>
-    public class CacheEntry
-    {
-        public string Key { get; set; } = "";
-        public string InputPath { get; set; } = "";
-        public string FilePath { get; set; } = "";
-        public string Model { get; set; } = "";
-        public int Scale { get; set; }
-        public string Quality { get; set; } = "";
-        public long FileSize { get; set; }
-        public DateTime CreatedAt { get; set; }
-        public DateTime LastAccessedAt { get; set; }
-        public int AccessCount { get; set; }
-        public TimeSpan ProcessingTime { get; set; }
-        public Dictionary<string, object> Metadata { get; set; } = new();
-    }
-
-    /// <summary>
-    /// Cache lookup result
-    /// </summary>
-    public class CacheResult
-    {
-        public bool Hit { get; set; }
-        public string FilePath { get; set; } = "";
-        public CacheEntry? Entry { get; set; }
-    }
-
-    /// <summary>
-    /// Cache statistics
-    /// </summary>
-    public class CacheStatistics
-    {
-        public int TotalEntries { get; set; }
-        public long TotalSize { get; set; }
-        public long MaxSize { get; set; }
-        public double HitRate { get; set; }
-        public int TotalHits { get; set; }
-        public int TotalMisses { get; set; }
-        public double UsagePercentage { get; set; }
-    }
-
-    /// <summary>
     /// Processing method enumeration
     /// </summary>
     public enum ProcessingMethod
@@ -263,7 +167,6 @@ namespace JellyfinUpscalerPlugin.Models
         RealTime,
         FrameByFrame,
         Batch,
-        MultiFrame,
         RealTimeAI
     }
 
@@ -380,18 +283,5 @@ namespace JellyfinUpscalerPlugin.Models
         public bool EnableAutoFallback { get; set; }
         public string FallbackModel { get; set; } = "";
         public int MaxConcurrentStreams { get; set; }
-    }
-
-    public class PreProcessRequest
-    {
-        public string InputPath { get; set; } = "";
-        public string? Model { get; set; }
-        public int? Scale { get; set; }
-        public string? Quality { get; set; }
-    }
-
-    public class PreProcessingCacheRequest
-    {
-        public bool Enabled { get; set; }
     }
 }

@@ -56,10 +56,8 @@ public sealed class JobListTests : IDisposable
         {
             DelayAsync = (_, _) => Task.CompletedTask
         };
-        _core = new UpscalerCore(NullLogger<UpscalerCore>.Instance, encoder.Object,
-            new Mock<IFileSystem>().Object, new Mock<IApplicationPaths>().Object, _ai);
+        _core = new UpscalerCore(NullLogger<UpscalerCore>.Instance, _ai);
         _processor = new VideoProcessor(NullLogger<VideoProcessor>.Instance, encoder.Object, _core, _ai,
-            new UpscalerProgressHub(NullLogger<UpscalerProgressHub>.Instance, _sessionManager.Object),
             _library.Object, _factory.Object);
         _worker = new UpscalerService(NullLogger<UpscalerService>.Instance, _sessionManager.Object, _queue, _processor, _ai)
         {
@@ -72,7 +70,6 @@ public sealed class JobListTests : IDisposable
     {
         _worker.Dispose();
         _processor.Dispose();
-        _core.Dispose();
         _ai.Dispose();
         _client.Dispose();
         _http.Dispose();
@@ -81,7 +78,7 @@ public sealed class JobListTests : IDisposable
     private JsonElement Jobs()
     {
         var controller = new UpscalerController(NullLogger<UpscalerController>.Instance,
-            null!, null!, null!, null!, null!, _core, _processor, null!, _queue, _factory.Object, null!);
+            null!, null!, null!, null!, _core, _processor, _queue, _factory.Object, null!);
         var answer = Assert.IsType<OkObjectResult>(controller.GetActiveJobs().Result);
         return JsonDocument.Parse(JsonSerializer.Serialize(answer.Value)).RootElement;
     }

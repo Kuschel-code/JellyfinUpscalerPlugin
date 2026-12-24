@@ -33,9 +33,6 @@ namespace JellyfinUpscalerPlugin.Tests.Services
                 new Mock<System.Net.Http.IHttpClientFactory>().Object);
             _core = new UpscalerCore(
                 new Mock<ILogger<UpscalerCore>>().Object,
-                new Mock<IMediaEncoder>().Object,
-                new Mock<IFileSystem>().Object,
-                new Mock<IApplicationPaths>().Object,
                 httpUpscaler);
         }
 

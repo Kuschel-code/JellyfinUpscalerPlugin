@@ -23,7 +23,6 @@ namespace JellyfinUpscalerPlugin.Services
         private readonly UpscalerCore _upscalerCore;
         private readonly HttpUpscalerService _httpUpscalerService;
         private readonly ILibraryMonitor _libraryMonitor;
-        private readonly UpscalerProgressHub _progressHub;
 
         // Sub-services
         private readonly VideoAnalyzer _videoAnalyzer;
@@ -50,7 +49,6 @@ namespace JellyfinUpscalerPlugin.Services
             IMediaEncoder mediaEncoder,
             UpscalerCore upscalerCore,
             HttpUpscalerService httpUpscalerService,
-            UpscalerProgressHub progressHub,
             ILibraryMonitor libraryMonitor,
             IHttpClientFactory httpClientFactory)
         {
@@ -59,7 +57,6 @@ namespace JellyfinUpscalerPlugin.Services
             _upscalerCore = upscalerCore;
             _httpUpscalerService = httpUpscalerService;
             _libraryMonitor = libraryMonitor;
-            _progressHub = progressHub;
 
             // Limit concurrent processing based on hardware
             _processingSemaphore = new SemaphoreSlim(Math.Max(1, Config.MaxConcurrentStreams));
@@ -76,14 +73,12 @@ namespace JellyfinUpscalerPlugin.Services
                 _logger,
                 _ffmpegPath,
                 upscalerCore,
-                progressHub,
                 httpClientFactory,
                 _pausedJobs);
 
             _methodExecutor = new ProcessingMethodExecutor(
                 _logger,
                 _ffmpegPath,
-                progressHub,
                 httpClientFactory,
                 _frameProcessor,
                 _pausedJobs);
@@ -245,17 +240,13 @@ namespace JellyfinUpscalerPlugin.Services
                 // A loaded fallback may have a different scale from the original choice.
                 ModelScale.ApplyNativeScale(optimizedOptions);
 
-                // 4. Check multi-frame model support
-                var serviceStatus = await _upscalerCore.GetServiceStatusAsync();
-                int inputFrames = serviceStatus?.InputFrames ?? 1;
-
-                // 5. Choose processing method
-                var processingMethod = _strategySelector.DetermineProcessingMethod(inputInfo, hardwareProfile, optimizedOptions, inputFrames);
+                // 4. Choose processing method
+                var processingMethod = _strategySelector.DetermineProcessingMethod(inputInfo, hardwareProfile, optimizedOptions);
                 job.ProcessingMethod = processingMethod;
 
-                // 6. Execute processing
+                // 5. Execute processing
                 job.Status = ProcessingStatus.Processing;
-                result = await _methodExecutor.ExecuteProcessingAsync(inputPath, partialPath, job, inputFrames, cts.Token); // v1.8.3.1: job's linked cancel token (cts), not the bare param, so jobs/{id}/cancel actually reaches the pipeline
+                result = await _methodExecutor.ExecuteProcessingAsync(inputPath, partialPath, job, cts.Token); // v1.8.3.1: job's linked cancel token (cts), not the bare param, so jobs/{id}/cancel actually reaches the pipeline
 
                 if (result.Success) PartialOutput.Commit(partialPath, outputPath);
                 result.OutputPath = outputPath;
@@ -301,8 +292,7 @@ namespace JellyfinUpscalerPlugin.Services
                     removedCts.Dispose();
                 }
                 _pausedJobs.TryRemove(jobId, out _);
-                UpscalerProgressHub.ClearFrameProgress(jobId); // v1.7.10 - clean frame-progress cache on every terminal path (cancel/exception too)
-                UpscalerProgressHub.ClearExtractionProgress(jobId); // v1.7.11 - same for the extraction-phase cache
+                JobProgress.Clear(jobId);
             }
 
             await FinishAsync(job, result);
@@ -319,7 +309,6 @@ namespace JellyfinUpscalerPlugin.Services
                 job.Status, job.ProcessingDuration.TotalSeconds.ToString("F1"), name);
             if (job.Status == ProcessingStatus.Cancelled) return;
 
-            await _progressHub.SendJobCompleted(job.Id, name, result.Success, result.Error);
             _ = _upscalerCore.SendWebhookAsync(result.Success ? "complete" : "failure", name, result.Success, result.Success ? null : result.Error)
                 .ContinueWith(t => _logger.LogWarning(t.Exception, "Webhook notification failed"), TaskContinuationOptions.OnlyOnFaulted);
 

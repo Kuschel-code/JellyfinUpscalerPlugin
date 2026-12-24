@@ -10,7 +10,7 @@ using JellyfinUpscalerPlugin.Models;
 namespace JellyfinUpscalerPlugin.Services
 {
     /// <summary>
-    /// AI Upscaler Background Service — monitors sessions and processes queued jobs.
+    /// Works through the queued jobs in the background.
     /// </summary>
     public class UpscalerService : IHostedService, IDisposable
     {
@@ -19,7 +19,6 @@ namespace JellyfinUpscalerPlugin.Services
         private readonly ProcessingQueue _queue;
         private readonly VideoProcessor _videoProcessor;
         private readonly HttpUpscalerService _httpUpscaler;
-        private Timer? _monitorTimer;
         private CancellationTokenSource? _queueCts;
         private Task? _queueWorkerTask;
         internal Func<PluginConfiguration?> Settings { get; set; } = () => Plugin.Instance?.Configuration;
@@ -48,9 +47,6 @@ namespace JellyfinUpscalerPlugin.Services
             var dataPath = Plugin.Instance?.DataFolderPath;
             _queue.Initialize(dataPath);
 
-            // Start session monitor timer (every 30s)
-            _monitorTimer = new Timer(MonitorSessions, null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30));
-
             // Start queue worker loop
             _queueCts = new CancellationTokenSource();
             _queueWorkerTask = Task.Run(() => QueueWorkerLoopAsync(_queueCts.Token), _queueCts.Token);
@@ -62,8 +58,6 @@ namespace JellyfinUpscalerPlugin.Services
         public async Task StopAsync(CancellationToken cancellationToken)
         {
             _logger.LogInformation("AI Upscaler Service: Stopping background service");
-
-            _monitorTimer?.Change(Timeout.Infinite, 0);
 
             // Cancel queue worker
             if (_queueCts != null)
@@ -192,41 +186,6 @@ namespace JellyfinUpscalerPlugin.Services
             return available ? null : "The AI service did not answer for ten minutes";
         }
 
-        /// <summary>
-        /// Monitor active video sessions for status reporting.
-        /// </summary>
-        private void MonitorSessions(object? state)
-        {
-            try
-            {
-                var config = Plugin.Instance?.Configuration;
-                if (config == null || !config.EnablePlugin) return;
-
-                var count = 0;
-                foreach (var session in _sessionManager.Sessions)
-                {
-                    if (session.PlayState?.PlayMethod != null &&
-                        session.NowPlayingItem != null &&
-                        (session.NowPlayingItem.Type == BaseItemKind.Video ||
-                         session.NowPlayingItem.Type == BaseItemKind.Movie ||
-                         session.NowPlayingItem.Type == BaseItemKind.Episode))
-                    {
-                        count++;
-                    }
-                }
-
-                if (count > 0)
-                {
-                    _logger.LogDebug("AI Upscaler: {Count} active video sessions, queue size: {Queue}",
-                        count, _queue.QueueSize);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "AI Upscaler Service: Error in session monitor");
-            }
-        }
-
         // Same rule as Smart Night Mode: a film left on pause overnight is not playback.
         private bool HasActiveVideoSessions()
         {
@@ -247,7 +206,6 @@ namespace JellyfinUpscalerPlugin.Services
 
         public void Dispose()
         {
-            _monitorTimer?.Dispose();
             _queueCts?.Cancel();
             _queueCts?.Dispose();
         }

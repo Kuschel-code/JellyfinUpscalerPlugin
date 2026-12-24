@@ -32,7 +32,7 @@ function loadEsc(file) {
 
 const HOSTILE = 'Movie" onmouseover="alert(1)" style="position:fixed;inset:0" x=\'.mkv';
 
-for (const file of ['configurationpage.html', 'sidebar-upscaler.js']) {
+for (const file of ['configurationpage.html']) {
   test(`${file}: esc() output cannot leave a double- or single-quoted attribute`, () => {
     const esc = loadEsc(file);
     const out = esc(HOSTILE);

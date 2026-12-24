@@ -50,11 +50,9 @@ namespace JellyfinUpscalerPlugin.Controllers
         private readonly ILibraryManager _libraryManager;
         private readonly IMediaSourceManager _mediaSourceManager;
         private readonly IMediaEncoder _mediaEncoder;
-        private readonly ISessionManager _sessionManager;
         private readonly HardwareBenchmarkService _benchmarkService;
         private readonly UpscalerCore _upscalerCore;
         private readonly VideoProcessor _videoProcessor;
-        private readonly CacheManager _cacheManager;
         private readonly ProcessingQueue _processingQueue;
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly Services.ImportCatalogService _importCatalog;
@@ -64,11 +62,9 @@ namespace JellyfinUpscalerPlugin.Controllers
             ILibraryManager libraryManager,
             IMediaSourceManager mediaSourceManager,
             IMediaEncoder mediaEncoder,
-            ISessionManager sessionManager,
             HardwareBenchmarkService benchmarkService,
             UpscalerCore upscalerCore,
             VideoProcessor videoProcessor,
-            CacheManager cacheManager,
             ProcessingQueue processingQueue,
             IHttpClientFactory httpClientFactory,
             Services.ImportCatalogService importCatalog)
@@ -78,11 +74,9 @@ namespace JellyfinUpscalerPlugin.Controllers
             _libraryManager = libraryManager;
             _mediaSourceManager = mediaSourceManager;
             _mediaEncoder = mediaEncoder;
-            _sessionManager = sessionManager;
             _benchmarkService = benchmarkService;
             _upscalerCore = upscalerCore;
             _videoProcessor = videoProcessor;
-            _cacheManager = cacheManager;
             _processingQueue = processingQueue;
             _httpClientFactory = httpClientFactory;
         }
@@ -158,7 +152,6 @@ namespace JellyfinUpscalerPlugin.Controllers
         // first-load auto-downloads (~380MB) and CPU benchmarks on weak hardware (#72-class boxes).
         private HttpClient GetDownloadClient() => _httpClientFactory.CreateClient("AiUpscalerDownload");   // 570s (< 600s UI)
         private HttpClient GetBenchmarkClient() => _httpClientFactory.CreateClient("AiUpscalerLongTimeout"); // 300s
-        private HttpClient GetMultiFrameClient() => _httpClientFactory.CreateClient("AiUpscalerLongTimeout");
 
         /// <summary>
         /// Per-user fixed-window rate limiter for explicit image actions only.
@@ -401,37 +394,6 @@ namespace JellyfinUpscalerPlugin.Controllers
             var config = Plugin.Instance?.Configuration;
             if (config == null) return BadRequest();
             return Ok(UpscalerPlayerConfig.From(config));
-        }
-
-        [HttpPost("test")]
-        [Authorize(Policy = "RequiresElevation")]
-        [Produces(MediaTypeNames.Application.Json)]
-        public async Task<ActionResult<object>> TestUpscaling()
-        {
-            var config = Plugin.Instance?.Configuration;
-            if (config == null) return BadRequest();
-
-            try
-            {
-                var hardware = await _upscalerCore.DetectHardwareAsync();
-                return Ok(new
-                {
-                    success = true,
-                    model = config.Model,
-                    scale = config.ScaleFactor,
-                    quality = config.QualityLevel,
-                    hardwareAcceleration = config.HardwareAcceleration,
-                    gpuModel = hardware.GpuModel,
-                    supportsCUDA = hardware.SupportsCUDA,
-                    estimatedPerformance = hardware.SupportsCUDA ? "High (GPU/CUDA)" : (hardware.SupportsDirectML ? "Medium (GPU/DirectML)" : "Low (CPU)"),
-                    message = $"AI upscaling test successful on {hardware.GpuModel ?? "CPU"} with {config.Model} model at {config.ScaleFactor}x scale"
-                });
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "AI Upscaler: Error during test");
-                return StatusCode(500, new { success = false, message = "Test failed due to an internal error" });
-            }
         }
 
         // ── Managed API tokens ───────────────────────────────────────────
@@ -916,72 +878,6 @@ namespace JellyfinUpscalerPlugin.Controllers
             }
         }
 
-        /// <summary>Request body for <see cref="ComputeVmaf"/>.</summary>
-        public class VmafRequest
-        {
-            public string? Reference { get; set; }
-            public string? Distorted { get; set; }
-        }
-
-        /// <summary>
-        /// v1.8.2 — objective VMAF quality score (0–100) of an upscaled/distorted file
-        /// against a reference, via ffmpeg+libvmaf. Returns 501 if this ffmpeg build
-        /// lacks libvmaf. Admin-only — it reads arbitrary server file paths.
-        /// </summary>
-        [HttpPost("vmaf")]
-        [Authorize(Policy = "RequiresElevation")]
-        [Produces(MediaTypeNames.Application.Json)]
-        public async Task<ActionResult> ComputeVmaf([FromBody] VmafRequest body)
-        {
-            if (body == null || string.IsNullOrWhiteSpace(body.Reference) || string.IsNullOrWhiteSpace(body.Distorted))
-                return BadRequest(new { error = "reference and distorted paths are required" });
-            if (body.Reference.Contains("..") || body.Distorted.Contains(".."))
-                return BadRequest(new { error = "invalid path" });
-            if (!System.IO.File.Exists(body.Reference) || !System.IO.File.Exists(body.Distorted))
-                return NotFound(new { error = "reference or distorted file not found" });
-
-            try
-            {
-                using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
-                var res = await new Services.VmafService()
-                    .ComputeVmafAsync(_mediaEncoder.EncoderPath, body.Distorted, body.Reference, cts.Token);
-                return Ok(new { vmaf = res.Mean, min = res.Min, max = res.Max, harmonic_mean = res.Harmonic });
-            }
-            catch (Services.VmafUnavailableException ex)
-            {
-                return StatusCode(501, new { error = ex.Message });
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "VMAF computation failed");
-                return StatusCode(500, new { error = "VMAF computation failed" });
-            }
-        }
-
-        [HttpGet("info")]
-        [Produces(MediaTypeNames.Application.Json)]
-        public ActionResult<object> GetPluginInfo()
-        {
-            var assembly = typeof(Plugin).Assembly;
-            var version = assembly.GetName().Version?.ToString(3) ?? "1.5.2";
-
-            return Ok(new
-            {
-                name = "AI Upscaler Plugin",
-                version = version,
-                description = "AI-powered video upscaling with modern UI integration and hardware benchmarking",
-                author = "Kuschel-code",
-                features = new[]
-                {
-                    "Real-time AI video upscaling",
-                    "Multiple AI models",
-                    "Hardware acceleration support",
-                    "Player integration",
-                    "Automated hardware benchmarking"
-                }
-            });
-        }
-
         [HttpPost("benchmark")]
         [Authorize(Policy = "RequiresElevation")]
         [Produces(MediaTypeNames.Application.Json)]
@@ -1017,58 +913,10 @@ namespace JellyfinUpscalerPlugin.Controllers
             }
         }
 
-        [HttpGet("hardware-info")]
-        [Produces(MediaTypeNames.Application.Json)]
-        public async Task<ActionResult<object>> GetHardwareInfo()
-        {
-            try
-            {
-                // v1.8.3.27 - all three of these used to be assertions, not observations.
-                // GpuAvailable returned the HardwareAcceleration CONFIG TOGGLE (default on),
-                // so a CPU-only server was told it had a GPU; FFmpegAvailable and OnnxRuntime
-                // were literal true / "Available" and had never checked anything. Caught on a
-                // live box whose /gpu-verify said gpu_list: [], nvidia-smi missing, /dev/dri
-                // absent - while this endpoint cheerfully reported a GPU.
-                var config = Plugin.Instance?.Configuration;
-                var status = await _benchmarkService.GetServiceStatusAsync();
-
-                // null is not false. "The service has not answered yet" and "there is no GPU"
-                // are different facts, and reporting the second for the first is how the old
-                // version came to claim a GPU on a box that has none.
-                bool? gpuAvailable = status == null ? null : status.UsingGpu;
-
-                var ffmpegPath = _mediaEncoder?.EncoderPath;
-
-                return Ok(new
-                {
-                    GpuAvailable = gpuAvailable,
-                    // What the user asked for, kept separate from what actually exists. The
-                    // old field conflated the two and only ever reported this one.
-                    GpuAccelerationRequested = config?.HardwareAcceleration ?? false,
-                    FFmpegAvailable = !string.IsNullOrEmpty(ffmpegPath) && IOFile.Exists(ffmpegPath),
-                    FFmpegPath = ffmpegPath,
-                    OnnxRuntime = status == null
-                        ? "unknown (service not reached)"
-                        : (status.AvailableProviders.Length > 0
-                            ? string.Join(", ", status.AvailableProviders)
-                            : "unavailable"),
-                    Platform = Environment.OSVersion.Platform.ToString(),
-                    PluginVersion = typeof(Plugin).Assembly.GetName().Version?.ToString(4) ?? "1.5.2.9"
-                });
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to get hardware info");
-                return StatusCode(500, new { success = false, error = "Internal server error" });
-            }
-        }
-
         /// <summary>
         /// Benchmark-derived settings recommendations from the LOCAL hardware benchmark
-        /// service. Distinct from <c>/recommend</c> (proxies the AI service's own
-        /// hardware-aware model pick) and <c>/recommend-model</c> (content-based pick
-        /// for a specific video). All three are consumed by different UI surfaces —
-        /// they look alike but are not aliases of each other.
+        /// service. Not <c>/recommend</c> (the AI service's pick for its hardware) and not
+        /// <c>/recommend-model</c> (the pick for one video).
         /// </summary>
         [HttpGet("hardware-benchmark")]
         [Produces(MediaTypeNames.Application.Json)]
@@ -1085,44 +933,9 @@ namespace JellyfinUpscalerPlugin.Controllers
             }
         }
 
-        // v1.8.3.20 - one of the three "recommend" names is not a recommendation at all.
-        //
-        // /recommend proxies the service's hardware model pick, /recommend-model picks a
-        // model for one video - and this one runs the LOCAL benchmark and returns
-        // hardware.cpuCores, hardware.cudaAvailable and system.platform. Three names that
-        // read as variants of each other, one of which answers a different question.
-        //
-        // The honest fix is a correct name, not a shared schema: folding this onto the
-        // /recommend shape would delete the hardware.* and system.* fields that the
-        // sidebar, the quick menu and the System tab render. So the payload is untouched
-        // and only the route is renamed; this alias keeps every external caller working.
-        private static int _deprecatedRecommendationsHits;
-
-        /// <summary>
-        /// Deprecated alias of <see cref="GetHardwareBenchmark"/>. Identical payload.
-        /// Use <c>GET /Upscaler/hardware-benchmark</c>.
-        /// </summary>
-        [HttpGet("recommendations")]
-        [Produces(MediaTypeNames.Application.Json)]
-        public async Task<ActionResult<object>> GetHardwareRecommendations()
-        {
-            // Warn once per server lifetime: this is polled by the sidebar, so logging per
-            // request would bury the log it is trying to be visible in.
-            if (System.Threading.Interlocked.Exchange(ref _deprecatedRecommendationsHits, 1) == 0)
-            {
-                _logger.LogWarning(
-                    "GET /Upscaler/recommendations is deprecated and will be removed in a future release - " +
-                    "it returns a hardware benchmark, not a model recommendation. Use /Upscaler/hardware-benchmark " +
-                    "(identical payload).");
-            }
-            return await GetHardwareBenchmark();
-        }
-
         /// <summary>
         /// Get the recommended AI model for specific content parameters (genres,
         /// resolution). Used by the in-player panel when Auto-Mode is enabled.
-        /// Distinct from <c>/recommend</c> (service hardware pick) and
-        /// <c>/recommendations</c> (local benchmark results) — see the note there.
         /// </summary>
         [HttpGet("recommend-model")]
         [Produces(MediaTypeNames.Application.Json)]
@@ -1134,9 +947,6 @@ namespace JellyfinUpscalerPlugin.Controllers
         {
             try
             {
-                var serviceStatus = await _upscalerCore.GetServiceStatusAsync();
-                int inputFrames = serviceStatus?.InputFrames ?? 1;
-
                 var genreList = string.IsNullOrEmpty(genres)
                     ? Array.Empty<string>()
                     : genres.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -1155,7 +965,6 @@ namespace JellyfinUpscalerPlugin.Controllers
                     width: width,
                     height: height,
                     isBatch: isBatch,
-                    inputFrames: inputFrames,
                     forceAuto: true);
                 var recommendedModel = pick.Model;
 
@@ -1184,7 +993,6 @@ namespace JellyfinUpscalerPlugin.Controllers
                     // v1.8.3.20 - the filter is a SUGGESTION now, never applied for the
                     // user, so it has to say what it is based on or it cannot be judged.
                     filter_reason = filterPick.Reason,
-                    input_frames = inputFrames,
                     auto_selection_enabled = config?.EnableAutoModelSelection ?? false,
                     parameters = new { genres = genreList, width, height, is_batch = isBatch }
                 });
@@ -1906,55 +1714,6 @@ namespace JellyfinUpscalerPlugin.Controllers
             return Ok(new { success = true, paused = false });
         }
 
-        [HttpGet("cache/stats")]
-        [Authorize(Policy = "RequiresElevation")]
-        [Produces(MediaTypeNames.Application.Json)]
-        public ActionResult<object> GetCacheStats()
-        {
-            try
-            {
-                var stats = _cacheManager.GetCacheStatistics();
-                return Ok(stats);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to get cache statistics");
-                return StatusCode(500, new { success = false, error = "Internal server error" });
-            }
-        }
-
-        [HttpPost("cache/clear")]
-        [Authorize(Policy = "RequiresElevation")]
-        [Produces(MediaTypeNames.Application.Json)]
-        public async Task<ActionResult<object>> ClearCache()
-        {
-            try
-            {
-                await _cacheManager.ClearCacheAsync();
-                return Ok(new { success = true });
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to clear cache");
-                return StatusCode(500, new { success = false, error = "Internal server error" });
-            }
-        }
-
-        [HttpGet("hardware")]
-        [Produces(MediaTypeNames.Application.Json)]
-        public async Task<ActionResult<object>> GetHardwareProfile()
-        {
-            try
-            {
-                return Ok(await _upscalerCore.DetectHardwareAsync());
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to get hardware profile");
-                return StatusCode(500, new { success = false, error = "Internal server error" });
-            }
-        }
-
         private static string ImageContentType(byte[] image) => image switch
         {
             [0x89, (byte)'P', (byte)'N', (byte)'G', ..] => "image/png",
@@ -2011,43 +1770,6 @@ namespace JellyfinUpscalerPlugin.Controllers
                 return StatusCode(500, new { error = "Internal server error" });
             }
         }
-
-        [HttpPost("preprocess")]
-        [Authorize(Policy = "RequiresElevation")]
-        [Consumes(MediaTypeNames.Application.Json)]
-        [Produces(MediaTypeNames.Application.Json)]
-        public async Task<ActionResult<object>> PreProcessVideo([FromBody] PreProcessRequest request)
-        {
-            try
-            {
-                if (string.IsNullOrEmpty(request.InputPath))
-                    return BadRequest(new { success = false, error = "InputPath required" });
-
-                // Path traversal protection — allowlist (must be in a Jellyfin library)
-                var normalizedPath = Path.GetFullPath(request.InputPath);
-                // v1.8.3.22 - shared helper (separator-safe prefix; see IsInsideMediaLibrary).
-                if (!IsInsideMediaLibrary(normalizedPath))
-                    return BadRequest(new { success = false, error = "Input path must be within a Jellyfin media library" });
-
-                var success = await _cacheManager.PreProcessContentAsync(
-                    normalizedPath,
-                    request.Model ?? "auto",
-                    request.Scale ?? 2,
-                    request.Quality ?? "medium",
-                    _videoProcessor);
-
-                return Ok(new { success = success });
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Pre-processing failed");
-                return StatusCode(500, new { success = false, error = "Internal server error" });
-            }
-        }
-
-        // v1.7.3 - removed dead endpoint `POST /Upscaler/cache/config`. It wrote
-        // `EnablePreProcessingCache` which is a Ghost-Property (removed from UI in v22,
-        // 0 service-consumers). The endpoint persisted a value that nothing read.
 
         [HttpGet("settings/export")]
         [Authorize(Policy = "RequiresElevation")]
@@ -2601,104 +2323,6 @@ namespace JellyfinUpscalerPlugin.Controllers
         }
 
         /// <summary>
-        /// Proxy: Detailed health endpoint from Docker service (includes circuit breaker state).
-        /// </summary>
-        [HttpGet("health/detailed")]
-        [Authorize(Policy = "RequiresElevation")]
-        [Produces(MediaTypeNames.Application.Json)]
-        public async Task<ActionResult> HealthDetailed()
-        {
-            try
-            {
-                var serviceUrl = GetValidatedServiceUrl();
-                using var response = await GetAiServiceClient().GetAsync($"{serviceUrl}/health/detailed", HttpContext.RequestAborted);
-                var content = await response.Content.ReadAsStringAsync();
-                return Content(content, "application/json");
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Failed to get detailed health");
-                return StatusCode(503, new { error = "AI service unavailable" });
-            }
-        }
-
-        /// <summary>
-        /// Proxy: Update Docker AI service configuration (max_concurrent, GPU settings).
-        /// </summary>
-        [HttpPost("service-config")]
-        [Authorize(Policy = "RequiresElevation")]
-        [Produces(MediaTypeNames.Application.Json)]
-        public async Task<ActionResult> UpdateServiceConfig([FromQuery] bool? use_gpu, [FromQuery] int? max_concurrent, [FromQuery] int? gpu_device_id)
-        {
-            try
-            {
-                var serviceUrl = GetValidatedServiceUrl();
-
-                var formData = new List<KeyValuePair<string, string>>();
-                if (use_gpu.HasValue) formData.Add(new("use_gpu", use_gpu.Value.ToString().ToLower()));
-                if (max_concurrent.HasValue) formData.Add(new("max_concurrent", max_concurrent.Value.ToString()));
-                if (gpu_device_id.HasValue) formData.Add(new("gpu_device_id", gpu_device_id.Value.ToString()));
-
-                using var content = new FormUrlEncodedContent(formData);
-                using var response = await GetAiServiceClient().PostAsync($"{serviceUrl}/config", content, HttpContext.RequestAborted);
-                var result = await response.Content.ReadAsStringAsync();
-                return Content(result, "application/json");
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Failed to update service config");
-                return StatusCode(503, new { error = "AI service unavailable" });
-            }
-        }
-
-        /// <summary>
-        /// Proxy: Model disk usage from Docker service.
-        /// </summary>
-        [HttpGet("models/disk-usage")]
-        [Authorize(Policy = "RequiresElevation")]
-        [Produces(MediaTypeNames.Application.Json)]
-        public async Task<ActionResult> ModelsDiskUsage()
-        {
-            try
-            {
-                var serviceUrl = GetValidatedServiceUrl();
-                using var response = await GetAiServiceClient().GetAsync($"{serviceUrl}/models/disk-usage", HttpContext.RequestAborted);
-                var content = await response.Content.ReadAsStringAsync();
-                return Content(content, "application/json");
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Failed to get model disk usage");
-                return StatusCode(503, new { error = "AI service unavailable" });
-            }
-        }
-
-        /// <summary>
-        /// Proxy: Model cleanup on Docker service (LRU removal of unused models).
-        /// </summary>
-        [HttpPost("models/cleanup")]
-        [Authorize(Policy = "RequiresElevation")]
-        [Produces(MediaTypeNames.Application.Json)]
-        public async Task<ActionResult> ModelsCleanup([FromQuery] int max_age_days = 30, [FromQuery] bool dry_run = true)
-        {
-            try
-            {
-                var serviceUrl = GetValidatedServiceUrl();
-                using var response = await GetAiServiceClient().PostAsync(
-                    $"{serviceUrl}/models/cleanup?max_age_days={max_age_days}&dry_run={dry_run.ToString().ToLower()}",
-                    null,
-                    HttpContext.RequestAborted);
-                var content = await response.Content.ReadAsStringAsync();
-                return Content(content, "application/json");
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Failed to cleanup models");
-                return StatusCode(503, new { error = "AI service unavailable" });
-            }
-        }
-
-        /// <summary>
         /// Proxy: Real-time frame upscaling. Raw JPEG body in, JPEG out. Returns 503 when AI service is busy.
         /// </summary>
         [HttpPost("upscale-frame")]
@@ -2749,62 +2373,6 @@ namespace JellyfinUpscalerPlugin.Controllers
             {
                 _logger.LogError(ex, "Frame upscale proxy failed");
                 return StatusCode(500, "Frame upscale proxy error");
-            }
-        }
-
-        /// <summary>
-        /// Proxy: Multi-frame video chunk upscaling. Forwards multipart form with N PNG frames to Docker service.
-        /// </summary>
-        [HttpPost("upscale-video-chunk")]
-        [RequestSizeLimit(52_428_800)]
-        public async Task<ActionResult> UpscaleVideoChunk()
-        {
-            var serviceUrl = GetValidatedServiceUrl();
-
-            try
-            {
-                // Forward the entire multipart form to the AI service
-                var form = await Request.ReadFormAsync(HttpContext.RequestAborted);
-                using var content = new MultipartFormDataContent();
-
-                foreach (var file in form.Files)
-                {
-                    using var ms = new MemoryStream();
-                    await file.CopyToAsync(ms, HttpContext.RequestAborted);
-                    var byteContent = new ByteArrayContent(ms.ToArray());
-                    // Hardcode Content-Type to prevent header injection from user-controlled values
-                    byteContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
-                    // Sanitize name/filename to prevent header injection via CRLF in multipart
-                    var safeName = ValidModelNameRegex.IsMatch(file.Name) ? file.Name : "frame";
-                    var rawFileName = file.FileName ?? file.Name;
-                    var safeFileName = ValidModelNameRegex.IsMatch(Path.GetFileNameWithoutExtension(rawFileName))
-                        ? rawFileName : "frame.png";
-                    content.Add(byteContent, safeName, safeFileName);
-                }
-
-                var transfer = form["transfer"].ToString();
-                if (string.IsNullOrEmpty(transfer)) transfer = Request.Headers["X-Color-Transfer"].ToString();
-                if (!string.IsNullOrEmpty(transfer)) content.Add(new StringContent(transfer), "transfer");
-                using var response = await GetMultiFrameClient().PostAsync($"{serviceUrl}/upscale-video-chunk", content, HttpContext.RequestAborted);
-                CopyRetryAfter(response);
-
-                if (response.IsSuccessStatusCode)
-                {
-                    var resultBytes = await response.Content.ReadAsByteArrayAsync();
-                    return File(resultBytes, "image/png");
-                }
-
-                return StatusCode((int)response.StatusCode,
-                    new { error = "Video chunk upscaling failed", detail = await ServiceReply.DetailAsync(response) });
-            }
-            catch (TaskCanceledException)
-            {
-                return StatusCode(504, "AI service timeout (multi-frame inference)");
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Multi-frame inference proxy error");
-                return StatusCode(502, "AI service error");
             }
         }
 

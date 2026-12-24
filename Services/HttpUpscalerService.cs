@@ -58,7 +58,7 @@ namespace JellyfinUpscalerPlugin.Services
 
         /// <summary>
         /// Send one frame, waiting out a busy service like <see cref="UpscaleImageAsync"/> does. The
-        /// HDR, multi-frame and piped paths post on their own, and a single 429 used to abort a film
+        /// HDR and piped paths post on their own, and a single 429 used to abort a film
         /// hours into the job. The request is built per attempt; a client timeout is reported as
         /// one instead of looking like the user cancelled.
         /// </summary>
@@ -538,7 +538,5 @@ namespace JellyfinUpscalerPlugin.Services
         [JsonPropertyName("max_concurrent")]
         public int MaxConcurrent { get; set; }
 
-        [JsonPropertyName("input_frames")]
-        public int InputFrames { get; set; } = 1;
     }
 }

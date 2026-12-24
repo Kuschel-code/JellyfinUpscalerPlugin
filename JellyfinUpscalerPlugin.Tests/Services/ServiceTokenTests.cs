@@ -43,9 +43,9 @@ public sealed class ServiceTokenTests : IDisposable
 
     private async Task<JsonElement> Health()
     {
-        using var hardware = new HardwareBenchmarkService(NullLogger<HardwareBenchmarkService>.Instance, new Mock<IApplicationPaths>().Object, _ai);
+        using var hardware = new HardwareBenchmarkService(NullLogger<HardwareBenchmarkService>.Instance, _ai);
         var controller = new UpscalerController(NullLogger<UpscalerController>.Instance,
-            null!, null!, null!, null!, hardware, null!, null!, null!, null!, null!, null!);
+            null!, null!, null!, hardware, null!, null!, null!, null!, null!);
         var answer = Assert.IsType<OkObjectResult>((await controller.CheckServiceHealth()).Result);
         return JsonDocument.Parse(JsonSerializer.Serialize(answer.Value)).RootElement;
     }

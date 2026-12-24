@@ -64,14 +64,13 @@ public class HdrFrameContractTests
     }
 
     [Theory]
-    [InlineData(ProcessingMethod.MultiFrame)]
     [InlineData(ProcessingMethod.RealTime)]
     [InlineData(ProcessingMethod.RealTimeAI)]
     public async Task UnsupportedMethodsFailBeforeLaunchingAProcess(ProcessingMethod method)
     {
-        var executor = new ProcessingMethodExecutor(NullLogger.Instance, "must-not-run", null!, null!, null!, new());
+        var executor = new ProcessingMethodExecutor(NullLogger.Instance, "must-not-run", null!, null!, new());
         var job = new ProcessingJob { InputInfo = Pq(), ProcessingMethod = method };
-        await Assert.ThrowsAsync<NotSupportedException>(() => executor.ExecuteProcessingAsync("none", "none", job, 1, CancellationToken.None));
+        await Assert.ThrowsAsync<NotSupportedException>(() => executor.ExecuteProcessingAsync("none", "none", job, CancellationToken.None));
     }
 
     [Theory]
@@ -124,10 +123,10 @@ public class HdrFrameContractTests
         {
             var frames = Path.Combine(root, "out"); Directory.CreateDirectory(frames);
             var input = Path.Combine(root, "frame.png"); await File.WriteAllBytesAsync(input, Ramp());
-            var handler = new ResponseHandler(Ramp(4), succeeds ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable);
+            var handler = new ResponseHandler(Ramp(4), succeeds ? HttpStatusCode.OK : HttpStatusCode.InternalServerError);
             using var client = new HttpClient(handler);
             var factory = new Mock<IHttpClientFactory>(); factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(client);
-            var processor = new VideoFrameProcessor(NullLogger.Instance, "not-used", null!, null!, factory.Object, new ConcurrentDictionary<string, bool>());
+            var processor = new VideoFrameProcessor(NullLogger.Instance, "not-used", null!, factory.Object, new ConcurrentDictionary<string, bool>());
             var action = () => processor.UpscaleSingleFrameAsync(input, frames, new VideoProcessingOptions { ScaleFactor = 2 }, true, CancellationToken.None);
             if (succeeds)
             {
@@ -161,7 +160,7 @@ public class HdrFrameContractTests
                     It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(ImageUpscaleResult.Failed("service unavailable"));
             var processor = new VideoFrameProcessor(
-                NullLogger.Instance, "not-used", core.Object, null!, new Mock<IHttpClientFactory>().Object,
+                NullLogger.Instance, "not-used", core.Object, new Mock<IHttpClientFactory>().Object,
                 new ConcurrentDictionary<string, bool>());
 
             var error = await Assert.ThrowsAsync<AiUpscalingUnavailableException>(() =>
@@ -189,7 +188,7 @@ public class HdrFrameContractTests
         var info = new VideoInfo { ColorTransfer = transfer, ColorPrimaries = primaries, BitDepth = bitDepth };
         Assert.False(HdrFrameContract.IsHdr(info));
         HdrFrameContract.ValidateInput(info);
-        HdrFrameContract.Validate(info, ProcessingMethod.MultiFrame, "libx264");
+        HdrFrameContract.Validate(info, ProcessingMethod.RealTime, "libx264");
     }
 
     [Theory]

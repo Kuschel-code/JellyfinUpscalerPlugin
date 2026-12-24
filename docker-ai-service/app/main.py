@@ -889,7 +889,6 @@ AVAILABLE_MODELS = {
         "type": "ncnn",
         "category": "vulkan",
         "model_type": "realesrgan",
-        "ncnn_model": "realesr-animevideov3-x2",
         "ncnn_files": {
             ".param": ("models/realesr-animevideov3-x2.param", "b88ff4f00ebf019a7fdac17fdd45a7fd3665d37509efc5baf2e4da2e24420a04"),
             ".bin": ("models/realesr-animevideov3-x2.bin", "548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d"),
@@ -905,7 +904,6 @@ AVAILABLE_MODELS = {
         "type": "ncnn",
         "category": "vulkan",
         "model_type": "realesrgan",
-        "ncnn_model": "realesrgan-x4plus",
         "ncnn_files": {
             ".param": ("models/realesrgan-x4plus.param", "35330ececcea33b6c397a72548e788d5d53becee4734c50b7fada36e89f10a86"),
             ".bin": ("models/realesrgan-x4plus.bin", "713ee713b0353afaa27976f0563a64a5043bd70b9bd8936c2e26e25ebcdbcddf"),
@@ -921,7 +919,6 @@ AVAILABLE_MODELS = {
         "type": "ncnn",
         "category": "vulkan",
         "model_type": "realesrgan",
-        "ncnn_model": "realesrgan-x4plus-anime",
         "ncnn_files": {
             ".param": ("models/realesrgan-x4plus-anime.param", "2b8fb6e0ae4d2d85704ca08c119a2f5ea40add4f2ecd512eb7f4cd44b6127ed4"),
             ".bin": ("models/realesrgan-x4plus-anime.bin", "fe01c269cfd10cdef8e018ab66ebe750cf79c7af4d1f9c16c737e1295229bacc"),
@@ -1924,26 +1921,8 @@ def ncnn_model_files(model_name: str) -> "tuple[Path, Path]":
     return model_path.with_suffix(".param"), model_path.with_suffix(".bin")
 
 
-def ncnn_missing_files_message(model_name: str) -> Optional[str]:
-    """None when both ncnn files are in place, otherwise what to put where.
-
-    Entries with "ncnn_files" are downloaded by download_model(); the others have no
-    source this service can verify, so the user has to supply the pair.
-    """
-    param_path, bin_path = ncnn_model_files(model_name)
-    missing = [p.name for p in (param_path, bin_path) if not p.exists()]
-    if not missing:
-        return None
-    info = AVAILABLE_MODELS.get(model_name, {})
-    if info.get("ncnn_files"):
-        return f"{model_name} is not downloaded yet (missing: {', '.join(missing)}). Download it first."
-    original = info.get("ncnn_model", model_name)
-    return (
-        f"{model_name} needs the ncnn files {param_path.name} and {bin_path.name} in "
-        f"{param_path.parent} (missing: {', '.join(missing)}). They are not downloaded "
-        f"automatically: copy the .param and .bin of the {original} model from its ncnn "
-        f"release there under those names."
-    )
+def ncnn_model_present(model_name: str) -> bool:
+    return all(path.exists() for path in ncnn_model_files(model_name))
 
 
 def _vulkan_device_usable(gpu_id: int) -> bool:
@@ -1964,10 +1943,9 @@ async def load_ncnn_model(model_name: str, model_info: dict, model_path: Path) -
     scale = model_info.get("scale", 4)
     gpu_id = state.gpu_device_id
 
-    problem = ncnn_missing_files_message(model_name)
-    if problem:
-        logger.error(problem)
-        state.last_load_error = problem
+    if not ncnn_model_present(model_name):
+        state.last_load_error = f"The files of {model_name} are missing"
+        logger.error(state.last_load_error)
         return False
     param_path, bin_path = ncnn_model_files(model_name)
 
@@ -2820,7 +2798,7 @@ async def _download_ncnn_model(model_name: str, model_info: dict, progress_cb=No
     with _download_locks_guard:
         dl_lock = _download_locks.setdefault(model_name, asyncio.Lock())
     async with dl_lock:
-        if ncnn_missing_files_message(model_name) is None:
+        if ncnn_model_present(model_name):
             return True
         param_path, bin_path = ncnn_model_files(model_name)
         temp_zip = param_path.with_suffix(f".tmp.{uuid.uuid4().hex[:8]}")
@@ -2871,11 +2849,8 @@ async def download_model(model_name: str, progress_cb=None) -> bool:
 
     # Report an ncnn model "ready" only when its .param/.bin pair is really there.
     if model_info.get("type") == "ncnn":
-        problem = ncnn_missing_files_message(model_name)
-        if problem and model_info.get("ncnn_files"):
+        if not ncnn_model_present(model_name):
             return await _download_ncnn_model(model_name, model_info, progress_cb)
-        if problem:
-            return _download_failed(model_name, problem)
         logger.info(f"Model {model_name}: ncnn files already in place")
         return True
 
@@ -4532,7 +4507,7 @@ async def list_models():
             "category": info.get("category", "general"),
             "type": info.get("type", "pb"),
             "downloaded": (
-                (ncnn_missing_files_message(model_id) is None
+                (ncnn_model_present(model_id)
                  if info.get("type") == "ncnn" else model_path.exists())
                 if is_available else False
             ),
@@ -4563,10 +4538,6 @@ async def download_model_endpoint(model_name: str = Form(...), request: Request 
     if not model_info.get("available", True):
         raise HTTPException(status_code=400, detail=f"Model {model_name} is not yet available. Real-ESRGAN ONNX support coming soon!")
     
-    if model_info.get("type") == "ncnn" and not model_info.get("ncnn_files"):
-        problem = ncnn_missing_files_message(model_name)
-        if problem:
-            raise HTTPException(status_code=409, detail=problem)
     success = await download_model(model_name)
     if not success:
         raise HTTPException(status_code=500, detail=f"Failed to download model {model_name}: {_download_errors.get(model_name)}")
@@ -4626,7 +4597,7 @@ async def download_model_async_endpoint(model_name: str = Form(...), request: Re
         raise HTTPException(status_code=400, detail=f"Model {model_name} is not yet available")
 
     # already on disk -> short-circuit, no job needed (an ncnn model is its .param/.bin pair)
-    if (ncnn_missing_files_message(model_name) is None
+    if (ncnn_model_present(model_name)
             if AVAILABLE_MODELS[model_name].get("type") == "ncnn"
             else get_model_path(model_name).exists()):
         return {"status": "completed", "model": model_name, "job_id": None, "already_present": True}
@@ -4678,16 +4649,8 @@ async def load_model_endpoint(
 
     model_path = get_model_path(model_name)
 
-    # Auto-download the model if it is not present. An ncnn model without a verified source
-    # has to be supplied by hand, so name the missing files.
-    if model_info.get("type") == "ncnn":
-        problem = ncnn_missing_files_message(model_name)
-        if problem and not model_info.get("ncnn_files"):
-            raise HTTPException(status_code=409, detail=problem)
-        missing = bool(problem)
-    else:
-        missing = not model_path.exists()
-    if missing:
+    present = ncnn_model_present(model_name) if model_info.get("type") == "ncnn" else model_path.exists()
+    if not present:
         logger.info(f"Model {model_name} not downloaded — auto-downloading...")
         dl_success = await download_model(model_name)
         if not dl_success:

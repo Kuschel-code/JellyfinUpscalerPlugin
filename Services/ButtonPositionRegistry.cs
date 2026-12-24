@@ -6,7 +6,7 @@ namespace JellyfinUpscalerPlugin.Services
     /// <summary>
     /// Single source of truth for the ButtonPosition value set. Mirrors the
     /// &lt;option value="..."&gt; values inside &lt;select id="ButtonPosition"&gt; in
-    /// configurationpage.html. Used by Settings-Import (TryApply) validation and
+    /// configurationpage.html. Used by SettingsTransfer and
     /// player-integration.js (renders the player button at this position via the
     /// matching <c>.ai-menu--{value}</c> CSS class).
     /// </summary>

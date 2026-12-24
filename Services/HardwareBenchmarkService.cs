@@ -7,20 +7,16 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Hosting;
-using MediaBrowser.Common.Configuration;
 using JellyfinUpscalerPlugin.Models;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Processing;
 
 namespace JellyfinUpscalerPlugin.Services
 {
     /// <summary>
-    /// Hardware Benchmarking Service v1.5.5.4 - Docker-based Hardware Detection
+    /// Asks the AI service what it runs on and derives recommendations from it.
     /// </summary>
     public class HardwareBenchmarkService : IHostedService, IDisposable
     {
         private readonly ILogger<HardwareBenchmarkService> _logger;
-        private readonly IApplicationPaths _appPaths;
         private readonly HttpUpscalerService _httpUpscaler;
         private Timer? _benchmarkTimer;
         private bool _disposed;
@@ -29,18 +25,14 @@ namespace JellyfinUpscalerPlugin.Services
         
         public HardwareBenchmarkService(
             ILogger<HardwareBenchmarkService> logger, 
-            IApplicationPaths appPaths,
             HttpUpscalerService httpUpscaler)
         {
             _logger = logger;
-            _appPaths = appPaths;
             _httpUpscaler = httpUpscaler;
         }
 
         public Task StartAsync(CancellationToken cancellationToken)
         {
-            _logger.LogInformation("AI Upscaler Hardware Benchmark Service v1.5.5.4 (Docker) starting...");
-            
             if (Config.EnableAutoBenchmarking)
             {
                 // Start benchmark timer - run initial check after 30 seconds, then every hour
@@ -53,7 +45,6 @@ namespace JellyfinUpscalerPlugin.Services
 
         public Task StopAsync(CancellationToken cancellationToken)
         {
-            _logger.LogInformation("AI Upscaler Hardware Benchmark Service stopping...");
             _benchmarkTimer?.Change(Timeout.Infinite, 0);
             return Task.CompletedTask;
         }
@@ -120,11 +111,7 @@ namespace JellyfinUpscalerPlugin.Services
                         SupportsCUDA = HasProvider(status.AvailableProviders, "CUDA", "Tensorrt"),
                         SupportsDirectML = HasProvider(status.AvailableProviders, "DirectML"),
                         DetectionTime = DateTime.UtcNow,
-                        // v1.6.1.20 - route status.CurrentModel through EnsureModelAvailable.
-                        // Was bypassed in v1.6.1.19 - if the Docker service reports a self-host
-                        // model as current_model (e.g. user manually self-hosted realbasicvsr-x4),
-                        // it would be silently propagated as RecommendedModel without validation.
-                        RecommendedModel = EnsureModelAvailable(status.CurrentModel ?? "realesrgan-x4"),
+                        RecommendedModel = status.CurrentModel ?? "realesrgan-x4",
                         RecommendedScale = 2,
                         MaxConcurrentStreams = status.MaxConcurrent
                     };
@@ -218,26 +205,6 @@ namespace JellyfinUpscalerPlugin.Services
             };
         }
 
-        /// <summary>
-        /// v1.6.1.19 - validate a hardcoded model ID against <see cref="ModelAvailability"/> before
-        /// emitting it to the user. Today both <c>realesrgan-x4</c> and <c>fsrcnn-x2</c> are
-        /// always-available so this is a regression-guard, not a behavior fix. If a future change
-        /// flips one of them to <c>available: False</c> upstream, this helper logs a warning and
-        /// returns the plugin default instead of recommending an unreachable model.
-        /// </summary>
-        private string EnsureModelAvailable(string preferred)
-        {
-            if (!ModelAvailability.IsKnownUnavailable(preferred))
-            {
-                return preferred;
-            }
-            _logger.LogWarning(
-                "HardwareBenchmark: hardcoded model '{Preferred}' is now in KnownUnavailable, " +
-                "falling back to realesrgan-x4. Update HardwareBenchmarkService to pick a different default.",
-                preferred);
-            return "realesrgan-x4";
-        }
-
         private HardwareProfile CreateDefaultHardwareProfile()
         {
             return new HardwareProfile
@@ -245,7 +212,7 @@ namespace JellyfinUpscalerPlugin.Services
                 ServiceAvailable = false,
                 CpuCores = Environment.ProcessorCount,
                 DetectionTime = DateTime.UtcNow,
-                RecommendedModel = EnsureModelAvailable("fsrcnn-x2"),
+                RecommendedModel = "fsrcnn-x2",
                 RecommendedScale = 2,
                 MaxConcurrentStreams = 1
             };
@@ -261,27 +228,27 @@ namespace JellyfinUpscalerPlugin.Services
 
             if (hw.CudaAvailable)
             {
-                settings.RecommendedModel = EnsureModelAvailable("realesrgan-x4");
+                settings.RecommendedModel = "realesrgan-x4";
                 settings.RecommendedQuality = "high";
                 settings.Reason = $"NVIDIA CUDA detected ({hw.CpuCores} CPU cores) - Real-ESRGAN 4x at high quality is within budget.";
                 settings.MaxConcurrentStreams = Math.Min(4, hw.CpuCores / 2);
-                settings.FallbackModel = EnsureModelAvailable("fsrcnn-x2");
+                settings.FallbackModel = "fsrcnn-x2";
             }
             else if (hw.DirectMlAvailable)
             {
-                settings.RecommendedModel = EnsureModelAvailable("realesrgan-x4");
+                settings.RecommendedModel = "realesrgan-x4";
                 settings.RecommendedQuality = "medium";
                 settings.Reason = "DirectML GPU detected - Real-ESRGAN 4x at medium quality balances speed and detail.";
                 settings.MaxConcurrentStreams = 2;
-                settings.FallbackModel = EnsureModelAvailable("fsrcnn-x2");
+                settings.FallbackModel = "fsrcnn-x2";
             }
             else
             {
-                settings.RecommendedModel = EnsureModelAvailable("fsrcnn-x2");
+                settings.RecommendedModel = "fsrcnn-x2";
                 settings.RecommendedQuality = "low";
                 settings.Reason = $"No GPU acceleration available ({hw.CpuCores} CPU cores) - FSRCNN 2x is the only model that stays usable on CPU.";
                 settings.MaxConcurrentStreams = 1;
-                settings.FallbackModel = EnsureModelAvailable("fsrcnn-x2");
+                settings.FallbackModel = "fsrcnn-x2";
             }
 
             // Resolution recommendation based on hardware

@@ -25,7 +25,7 @@ namespace JellyfinUpscalerPlugin.Services
             Light,
             /// <summary>Compact ONNX super-resolution (SPAN, RealPLKSR, compact ESRGAN). Fine on a strong CPU or any GPU.</summary>
             Medium,
-            /// <summary>Full ESRGAN/DAT/SwinIR-class restoration and multi-frame VSR. GPU territory.</summary>
+            /// <summary>Full ESRGAN/DAT/SwinIR-class restoration. GPU territory.</summary>
             Heavy,
         }
 
@@ -90,7 +90,7 @@ namespace JellyfinUpscalerPlugin.Services
             ["dejpg-realplksr-1x"] = Weight.Medium,
             ["denoise-realplksr-1x"] = Weight.Medium,
 
-            // Heavy — full restoration nets and multi-frame VSR
+            // Heavy — full restoration nets
             ["realesrgan-x4"] = Weight.Heavy,
             ["realesrgan-x2-plus"] = Weight.Heavy,
             ["ultrasharp-v2-x4"] = Weight.Heavy,
@@ -99,11 +99,7 @@ namespace JellyfinUpscalerPlugin.Services
             ["swinir-x4"] = Weight.Heavy,
             ["swinir-small-x2"] = Weight.Medium,
             ["swinir-small-x4"] = Weight.Medium,
-            ["drct-l-x4"] = Weight.Heavy,
             ["fsdedither-x4"] = Weight.Heavy,
-            ["edvr-m-x4"] = Weight.Heavy,
-            ["realbasicvsr-x4"] = Weight.Heavy,
-            ["animesr-v2-x4"] = Weight.Heavy,
         };
 
         /// <summary>
@@ -125,10 +121,7 @@ namespace JellyfinUpscalerPlugin.Services
 
             if (id.Contains("dat", StringComparison.Ordinal) ||
                 id.Contains("swinir", StringComparison.Ordinal) ||
-                id.Contains("hat", StringComparison.Ordinal) ||
-                id.Contains("drct", StringComparison.Ordinal) ||
-                id.Contains("vsr", StringComparison.Ordinal) ||
-                id.Contains("edvr", StringComparison.Ordinal))
+                id.Contains("hat", StringComparison.Ordinal))
                 return Weight.Heavy;
 
             return Weight.Medium;

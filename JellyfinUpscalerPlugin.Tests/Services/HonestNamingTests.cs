@@ -83,7 +83,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         public void Vaapi_keeps_frames_on_the_device_and_sharpens_once(string quality, string graph)
         {
             var executor = new JellyfinUpscalerPlugin.Services.ProcessingMethodExecutor(
-                Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, "ffmpeg", null!, null!, null!, new());
+                Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, "ffmpeg", null!, null!, new());
             var args = executor.BuildFFmpegCommand("source.mkv", "out.mkv",
                 new() { HardwareAcceleration = "vaapi", QualityLevel = quality, ScaleFactor = 2 },
                 new() { AvailableHwAccels = new() { "vaapi" } });

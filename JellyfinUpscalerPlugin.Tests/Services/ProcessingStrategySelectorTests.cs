@@ -18,10 +18,10 @@ namespace JellyfinUpscalerPlugin.Tests.Services
     /// Both led to RealTime-AI accepting models that drop frames mid-playback.
     ///
     /// These tests lock the post-v1.6.1.21 behavior:
-    /// - Models that legitimately belong to fast/video-fast (in HashSet) → accepted.
+    /// - Models that legitimately belong to fast/video-fast (catalog category) → accepted.
     /// - Architecture-prefix matches (fsrcnn/espcn/span) → accepted (unambiguous CPU-friendly arch).
-    /// - Models matching only the v1.6.1.18 substring matchers (compact/realplksr) but NOT in
-    ///   HashSet → rejected. This is the regression-guard.
+    /// - Models matching only the v1.6.1.18 substring matchers (compact/realplksr) but NOT
+    ///   listed as fast → rejected. This is the regression-guard.
     /// </remarks>
     public class ProcessingStrategySelectorTests
     {
@@ -42,19 +42,19 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             new() { Model = model, EnableRealTimeProcessing = true };
 
         // ──────────────────────────────────────────────────────────────────────
-        // Models that ARE in fastModels HashSet must be accepted.
+        // Models the catalog lists as fast must be accepted.
         // ──────────────────────────────────────────────────────────────────────
 
         [Theory]
-        [InlineData("bhi-realplksr-x4")]      // category=video-fast, "Speed Champion" since v1.6.1.17
+        [InlineData("realesr-general-x4v3")]  // category=video-fast
         [InlineData("nomosuni-compact-x2")]   // category=video-fast, 2.4 MB compact
         [InlineData("lsdir-compact-x4")]      // category=video-fast, 2.5 MB compact
         [InlineData("swinir-small-x2")]       // category=video-fast, 8 MB lightweight transformer
         [InlineData("clearreality-x4")]       // category=video-fast, 1.7 MB
-        public void ModelInHashSet_IsRealTimeFeasible(string modelId)
+        public void FastCatalogModel_IsRealTimeFeasible(string modelId)
         {
             var feasible = _selector.IsRealTimeAIFeasible(HdInput(), CapableHardware(), OptionsFor(modelId));
-            feasible.Should().BeTrue($"{modelId} is in the v1.6.1.18 fastModels HashSet");
+            feasible.Should().BeTrue($"{modelId} is listed as fast in the catalog");
         }
 
         // ──────────────────────────────────────────────────────────────────────

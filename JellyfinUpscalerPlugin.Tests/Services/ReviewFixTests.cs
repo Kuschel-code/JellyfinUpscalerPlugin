@@ -39,8 +39,8 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             // carries only [Authorize] - so any authenticated non-admin could name any file.
             var ctrl = RepoFile("Controllers", "UpscalerController.cs");
             Regex.Matches(ctrl, @"IsInsideMediaLibrary\(").Count
-                .Should().BeGreaterThanOrEqualTo(4,
-                    "the helper is defined once and must be called by ProcessVideo, EnqueueJob and PreProcessVideo");
+                .Should().BeGreaterThanOrEqualTo(3,
+                    "the helper is defined once and must be called by ProcessVideo and EnqueueJob");
         }
 
         // The containment rule is now exercised, not described. The previous version of this
@@ -179,16 +179,6 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             // original frame through and reported the job successful.
             RepoFile("Services", "VideoFrameProcessor.cs")
                 .Should().Contain("TrimEnd('/')");
-        }
-
-        [Fact]
-        public void An_expired_cache_entry_takes_its_file_with_it()
-        {
-            // Removing the index entry alone orphaned multi-GB files that nothing would ever
-            // look at again, while the inflated size counter evicted valid entries early.
-            var src = RepoFile("Services", "CacheManager.cs");
-            src.Should().Contain("staleEntry.FilePath");
-            src.Should().Contain("-staleEntry.FileSize");
         }
 
         // ── The destructive script that would have deleted every current tag ──

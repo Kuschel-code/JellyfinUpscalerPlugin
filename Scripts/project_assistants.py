@@ -58,9 +58,8 @@ def check_sources(tag, version, meta):
     for field in ("Version", "AssemblyVersion", "FileVersion"):
         if f"<{field}>{version}</{field}>" not in project:
             raise ValueError(f"{field} differs from release tag")
-    for file in ("player-integration", "sidebar-upscaler", "quick-menu"):
-        if f"PLUGIN_VERSION = '{version}'" not in source(f"Configuration/{file}.js", tag):
-            raise ValueError(f"Incorrect version in {file}")
+    if f"PLUGIN_VERSION = '{version}'" not in source("Configuration/player-integration.js", tag):
+        raise ValueError("Incorrect version in player-integration")
     page = source("Configuration/configurationpage.html", tag)
     if f'upscaler-header-meta">{tag} ' not in page or f"config.PluginVersion = '{version}'" not in page:
         raise ValueError("Incorrect dashboard version")

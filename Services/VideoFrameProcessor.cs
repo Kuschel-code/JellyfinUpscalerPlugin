@@ -40,7 +40,6 @@ namespace JellyfinUpscalerPlugin.Services
 
         // v1.7.3.1 - depends on IUpscalerCore interface (test-seam) instead of concrete.
         private readonly IUpscalerCore _upscalerCore;
-        private readonly UpscalerProgressHub _progressHub;
         private readonly IHttpClientFactory _httpClientFactory;
         // Older service images share one mutable OpenCV network across requests.
         private static readonly SemaphoreSlim OpenCvFrameGate = new(1, 1);
@@ -52,20 +51,18 @@ namespace JellyfinUpscalerPlugin.Services
             ILogger logger,
             string ffmpegPath,
             IUpscalerCore upscalerCore,
-            UpscalerProgressHub progressHub,
             IHttpClientFactory httpClientFactory,
             System.Collections.Concurrent.ConcurrentDictionary<string, bool> pausedJobs)
         {
             _logger = logger;
             _ffmpegPath = ffmpegPath;
             _upscalerCore = upscalerCore;
-            _progressHub = progressHub;
             _httpClientFactory = httpClientFactory;
             _pausedJobs = pausedJobs;
         }
 
         /// <summary>
-        /// The filter every AI path decodes through. The piped and multi-frame paths used to build
+        /// The filter every AI path decodes through. The piped path used to build
         /// their own: they ignored the denoise prefilter and the chosen look, and the piped one set
         /// no frame rate, so a variable-rate source ran out of sync with its audio.
         /// </summary>
@@ -155,7 +152,7 @@ namespace JellyfinUpscalerPlugin.Services
                             await Task.Delay(TimeSpan.FromSeconds(2), pollerCts.Token);
                             var n = Directory.Exists(framesDir)
                                 ? Directory.GetFiles(framesDir, "frame_*.png").Length : 0;
-                            await _progressHub.SendExtractionProgress(jobId, n, estimatedTotalFrames);
+                            JobProgress.ReportExtraction(jobId, n, estimatedTotalFrames);
                         }
                     }
                     catch (OperationCanceledException) { /* normal: extraction finished or job cancelled */ }
@@ -389,7 +386,7 @@ namespace JellyfinUpscalerPlugin.Services
                     {
                         var elapsed = (DateTime.UtcNow - startTime).TotalSeconds;
                         var fps = elapsed > 0 ? completed / elapsed : 0;
-                        await _progressHub.SendFrameProgress(processingJobId, Path.GetFileName(frameFile), completed, totalFrames, fps);
+                        JobProgress.ReportFrames(processingJobId, completed, totalFrames, fps);
                         _logger.LogInformation("Processed {ProcessedFrames}/{TotalFrames} frames ({Fps} FPS)",
                             completed, totalFrames, fps.ToString("F1"));
                     }

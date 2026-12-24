@@ -153,8 +153,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             libraryManager.Setup(m => m.GetItemList(It.IsAny<InternalItemsQuery>())).Returns(() => library.ToList());
             var controller = new UpscalerController(
                 NullLogger<UpscalerController>.Instance,
-                libraryManager.Object,
-                null!, null!, null!, null!, null!, null!, null!, null!, null!, null!);
+                libraryManager.Object, null!, null!, null!, null!, null!, null!, null!, null!);
             return (controller, library);
         }
 
