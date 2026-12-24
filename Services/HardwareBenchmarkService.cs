@@ -187,6 +187,8 @@ namespace JellyfinUpscalerPlugin.Services
             return await _httpUpscaler.GetServiceStatusAsync();
         }
 
+        public Task<string?> GetTokenStateAsync() => _httpUpscaler.GetTokenStateAsync();
+
         private bool HasProvider(string[] providers, params string[] names)
         {
             foreach (var provider in providers)

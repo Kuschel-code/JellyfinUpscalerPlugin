@@ -202,6 +202,41 @@ namespace JellyfinUpscalerPlugin.Services
             return result;
         }
 
+        private (string Key, string? State, DateTime Until)? _tokenState;
+
+        /// <summary>
+        /// Whether the service accepts the plugin's token: "ok", "unset" (the service has none and
+        /// refuses everyone), "missing" (none in the plugin settings), "wrong", or null when the
+        /// service did not say. /health answers without a token and proves nothing.
+        /// </summary>
+        public async Task<string?> GetTokenStateAsync(CancellationToken cancellationToken = default)
+        {
+            var token = Plugin.Instance?.Configuration?.AiServiceApiToken;
+            var url = GetServiceUrl();
+            var key = url + "\n" + token;
+            // The dashboard asks every few seconds; a changed address or token is checked at once.
+            if (_tokenState is { } known && known.Key == key && DateTime.UtcNow < known.Until) return known.State;
+
+            string? state = null;
+            try
+            {
+                using var response = await GetClient().GetAsync(url + "/auth/tokens", cancellationToken);
+                if (response.IsSuccessStatusCode) state = "ok";
+                else if (response.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized)
+                    state = DescribeTokenRefusal(await ServiceReply.DetailAsync(response, cancellationToken), token);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+            {
+                _logger.LogDebug("Token check failed: {Message}", ex.Message);
+            }
+            _tokenState = (key, state, DateTime.UtcNow.AddSeconds(15));
+            return state;
+        }
+
+        internal static string DescribeTokenRefusal(string? detail, string? token) =>
+            detail?.StartsWith("API_TOKEN not configured", StringComparison.Ordinal) == true ? "unset"
+            : string.IsNullOrWhiteSpace(token) ? "missing" : "wrong";
+
         /// <summary>
         /// Get the current status of the AI service.
         /// </summary>

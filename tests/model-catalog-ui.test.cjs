@@ -37,10 +37,9 @@ function harness(models, config = {}) {
         nodes['#' + id] = element();
     }
     const rows = {};
-    const page = {_allModels: models, querySelector: id => nodes[id] || null, querySelectorAll: () => []};
+    const page = {_allModels: models, querySelector: id => nodes[id] || rows[id.match(/^\[id="(.*)"\]$/)?.[1]] || null, querySelectorAll: () => []};
     const sandbox = {console, notices, setTimeout() {}, setInterval() {}, clearInterval() {},
-        document: {addEventListener() {}, getElementById: id => rows[id] || null,
-            querySelector: id => id === '#UpscalerConfigurationPage' ? page : null,
+        document: {addEventListener() {}, querySelector: () => null, querySelectorAll: () => [],
             createElement(type) {
                 const el = element();
                 if (type === 'tr') {
@@ -103,7 +102,7 @@ test('catalog and single-model benchmark do not offer detector, RIFE, face or un
     const html = h.nodes['#model-catalog-body'].innerHTML;
     assert.equal((html.match(/data-bench-model=/g) || []).length, 1);
     assert.match(html, /data-bench-model="my-import-x2"/);
-    for (const model of mixedModels.slice(0, -1)) h.sandbox.AiUpscaler._benchModel(model.id);
+    for (const model of mixedModels.slice(0, -1)) h.sandbox.AiUpscaler._benchModel(model.id, h.page);
     assert.equal(h.requests.filter(url => url.includes('models/load')).length, 0);
 });
 

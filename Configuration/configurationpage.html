@@ -260,6 +260,12 @@
         #UpscalerConfigurationPage .form-row { grid-template-columns: minmax(0, 1fr); }
         #UpscalerConfigurationPage .upscaler-header-meta { margin-left: 0; }
         #UpscalerConfigurationPage .upscaler-tab { flex: 0 0 auto; }
+        #UpscalerConfigurationPage .stack-table, #UpscalerConfigurationPage .stack-table tbody,
+        #UpscalerConfigurationPage .stack-table tr, #UpscalerConfigurationPage .stack-table td { display: block; }
+        #UpscalerConfigurationPage .stack-table thead { display: none; }
+        #UpscalerConfigurationPage .stack-table tr { padding: 8px 0; border-bottom: 1px solid var(--border); }
+        #UpscalerConfigurationPage .stack-table td { padding: 4px 0; border: 0; }
+        #UpscalerConfigurationPage .stack-table .file-path { max-width: none; white-space: normal; word-break: break-word; }
     }
     @media (prefers-reduced-motion: reduce) {
         #UpscalerConfigurationPage *, .upscaler-toast { animation: none !important; transition: none !important; }
@@ -407,7 +413,7 @@
                             <div class="stat-card" style="width:18%;min-width:90px;"><div class="stat-value" style="color:var(--accent);" id="perf-frames">0</div><div class="stat-label">Frames Total</div></div>
                             <div class="stat-card" style="width:18%;min-width:90px;"><div class="stat-value" id="perf-circuit">Closed</div><div class="stat-label">Circuit Breaker</div></div>
                         </div>
-                        <div style="font-size:0.78rem;color:var(--text-muted);margin-top:0.4rem;" id="perf-status">Polling service metrics every 5s...</div>
+                        <div style="font-size:0.78rem;color:var(--text-muted);margin-top:0.4rem;" id="perf-status"></div>
                     </div>
                 </div>
 
@@ -847,24 +853,16 @@
 
             <!-- ==================== TAB: JOBS ==================== -->
             <div id="tab-jobs" class="tab-content" style="display:none;">
-                <div style="margin-bottom:0.75rem;">
-                    <button type="button" id="btn-refresh-jobs" class="quick-action-btn">Refresh Jobs</button>
+                <div class="quick-actions">
+                    <button type="button" id="btn-refresh-jobs" class="quick-action-btn">Refresh</button>
+                    <button type="button" id="btn-pause-queue" class="quick-action-btn">Pause queue</button>
                 </div>
                 <div class="upscaler-card">
-                    <table id="jobs-table">
+                    <table id="jobs-table" class="stack-table">
                         <thead>
-                            <tr>
-                                <th>File</th>
-                                <th>Status</th>
-                                <th>Progress</th>
-                                <th>Method</th>
-                                <th>Duration</th>
-                                <th style="text-align:center;">Action</th>
-                            </tr>
+                            <tr><th>File</th><th>Status</th><th>Details</th><th>Time</th><th>Action</th></tr>
                         </thead>
-                        <tbody id="jobs-tbody">
-                            <tr><td colspan="6" style="text-align:center;padding:1.5rem;opacity:0.5;">No jobs found</td></tr>
-                        </tbody>
+                        <tbody id="jobs-tbody"></tbody>
                     </table>
                 </div>
             </div>
@@ -1176,7 +1174,6 @@
         var pluginId = 'f87f700e-679d-43e6-9c7c-b3a410dc3f22';
         var modelsData = [];
         var refreshInterval = null;
-        var _initialized = false;
 
         function esc(s) { if (!s) return ''; return String(s).replace(/[&<>"']/g, function(c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 
@@ -1249,8 +1246,8 @@
                     var target = page.querySelector('#tab-' + tabId);
                     if (target) target.style.display = '';
 
-                    if (tabId === 'dashboard') { refreshDashboard(page); startPerfMonitor(page); }
-                    else if (tabId === 'jobs') refreshJobs(page);
+                    if (tabId === 'dashboard') { refreshDashboard(page); loadAutoPick(page); }
+                    else if (tabId === 'jobs') loadJobs(page);
                     else if (tabId === 'preupscaled') refreshPreUpscaled(page);
                     else if (tabId === 'cache') refreshCache(page);
                     else if (tabId === 'system') refreshSystem(page);
@@ -1267,55 +1264,60 @@
         }
 
         // ===== SERVICE HEALTH =====
+        // The service answers a health check without a token, so an address that works is not yet
+        // a service that works: every upscale can still be refused.
+        var TOKEN_ADVICE = {
+            unset: 'The AI service has no token and refuses every request. Give its container the environment variable API_TOKEN=<a secret of your choice> and enter the same value under Settings, AI Service API Token.',
+            missing: 'The AI service asks for a token. Enter the API_TOKEN of its container under Settings, AI Service API Token, and save.',
+            wrong: 'The AI service refuses the token from the plugin settings. It must have the same value as API_TOKEN of the container.'
+        };
+
+        function describeService(data) {
+            if (!data || !data.available) {
+                return { pill: 'offline', badge: 'Offline', text: 'The AI service does not answer at the address in the settings. Video filters work without it.' };
+            }
+            if (TOKEN_ADVICE[data.tokenState]) return { pill: 'offline', badge: 'Token refused', text: TOKEN_ADVICE[data.tokenState] };
+            return {
+                ok: true, pill: 'online', badge: 'Online', text: 'AI service connected and running',
+                details: (data.currentModel ? 'Model: ' + data.currentModel + ' | ' : '') + data.latencyMs + 'ms'
+            };
+        }
+
         function checkServiceHealth(page) {
-            var apiUrl = ApiClient.getUrl('Upscaler/service-health');
-            ApiClient.ajax({ type: 'GET', url: apiUrl, dataType: 'json' }).then(function(data) {
-                var badge = page.querySelector('#service-badge');
-                var banner = page.querySelector('#service-banner');
-                var bannerText = page.querySelector('#banner-text');
-                var bannerDetails = page.querySelector('#banner-details');
-
-                if (data.available) {
-                    badge.className = 'status-pill status-pill--online';
-                    badge.textContent = 'Online';
-                    banner.className = 'service-banner online';
-                    bannerText.textContent = 'AI service connected and running';
-                    bannerDetails.textContent = data.currentModel ? ('Model: ' + data.currentModel + ' | ' + data.latencyMs + 'ms') : (data.latencyMs + 'ms');
-
-                    page.querySelector('#svc-docker').textContent = 'Online';
-                    page.querySelector('#svc-docker').style.color = '#4ade80';
-                    page.querySelector('#svc-gpu').textContent = data.usingGpu ? 'Active' : 'CPU Mode';
-                    page.querySelector('#svc-gpu').style.color = data.usingGpu ? '#4ade80' : '#fbbf24';
-                    page.querySelector('#svc-latency').textContent = data.latencyMs + 'ms';
-                    page.querySelector('#svc-latency').style.color = data.latencyMs < 100 ? '#4ade80' : '#fbbf24';
-                    page.querySelector('#svc-model').textContent = data.currentModel || '-';
-                    page.querySelector('#svc-model').style.color = '#e2e8f0';
-                    page.querySelector('#svc-processing').textContent = data.processingCount + '/' + data.maxConcurrent;
-                    page.querySelector('#svc-processing').style.color = '#e2e8f0';
-                } else {
-                    badge.className = 'status-pill status-pill--offline';
-                    badge.textContent = 'Offline';
-                    banner.className = 'service-banner offline';
-                    bannerText.textContent = 'AI service is not reachable';
-                    bannerDetails.textContent = '';
-
-                    page.querySelector('#svc-docker').textContent = 'Offline';
-                    page.querySelector('#svc-docker').style.color = '#f87171';
+            return ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Upscaler/service-health'), dataType: 'json' }).then(function(data) {
+                var state = describeService(data);
+                function put(id, text, color) {
+                    var el = page.querySelector(id);
+                    if (el) { el.textContent = text; el.style.color = color || '#e2e8f0'; }
                 }
-            }).catch(function() {
                 var badge = page.querySelector('#service-badge');
-                badge.className = 'status-pill status-pill--standalone';
-                badge.textContent = 'Standalone';
-                var banner = page.querySelector('#service-banner');
-                var bannerText = page.querySelector('#banner-text');
-                var bannerDetails = page.querySelector('#banner-details');
-                if (banner) banner.className = 'service-banner standalone';
-                if (bannerText) bannerText.textContent = 'Running in standalone mode \u2014 video filters are fully functional';
-                if (bannerDetails) bannerDetails.textContent = 'Configure AI Service URL in Settings to enable AI upscaling';
-                ['#svc-docker','#svc-gpu','#svc-latency','#svc-model','#svc-processing'].forEach(function(sel) {
-                    var el = page.querySelector(sel);
-                    if (el) { el.textContent = 'Not configured'; el.style.color = '#94a3b8'; }
-                });
+                badge.className = 'status-pill status-pill--' + state.pill;
+                badge.textContent = state.badge;
+                page.querySelector('#service-banner').className = 'service-banner ' + state.pill;
+                page.querySelector('#banner-text').textContent = state.text;
+                page.querySelector('#banner-details').textContent = state.details || '';
+
+                put('#svc-docker', state.badge, state.ok ? '#4ade80' : '#f87171');
+                put('#svc-gpu', !data.available ? '-' : data.usingGpu ? 'Active' : 'CPU Mode', data.usingGpu ? '#4ade80' : '#fbbf24');
+                put('#svc-latency', data.available ? data.latencyMs + 'ms' : '-', data.latencyMs < 100 ? '#4ade80' : '#fbbf24');
+                put('#svc-model', data.currentModel || '-');
+                put('#svc-processing', data.available ? data.processingCount + '/' + data.maxConcurrent : '-');
+                put('#perf-model', data.currentModel || '-', 'var(--accent)');
+                return state;
+            }).catch(function() {
+                var state = { pill: 'offline', badge: 'Unknown', text: 'Jellyfin did not answer. Reload the page.' };
+                page.querySelector('#service-badge').textContent = state.badge;
+                page.querySelector('#banner-text').textContent = state.text;
+                return state;
+            });
+        }
+
+        // What went wrong, in the words of the server. ApiClient.ajax rejects with the Response.
+        function errorText(err) {
+            if (!err || typeof err.json !== 'function') return Promise.resolve(String(err && err.message || err || 'no answer'));
+            return err.json().catch(function() { return null; }).then(function(j) {
+                var words = [j && j.message, j && j.error, j && j.detail].filter(function(w) { return typeof w === 'string' && w; });
+                return words.length ? words.join(': ') : 'HTTP ' + err.status;
             });
         }
 
@@ -1347,40 +1349,8 @@
         // ===== DASHBOARD =====
         function refreshDashboard(page) {
             checkServiceHealth(page);
-            loadAutoPick(page);
-            ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Upscaler/jobs'), dataType: 'json' }).then(function(data) {
-                if (data && data.jobs) {
-                    var active = 0, completed = 0, failed = 0;
-                    var jobsHtml = '';
-                    data.jobs.forEach(function(j) {
-                        if (j.status === 'Processing' || j.status === 'Starting' || j.status === 'Analyzing') active++;
-                        else if (j.status === 'Completed') completed++;
-                        else if (j.status === 'Failed') failed++;
-
-                        if (j.status === 'Processing' || j.status === 'Starting') {
-                            var prog = Math.min(Math.max(Math.round(j.progress || 0), 0), 100);
-                            jobsHtml += '<div style="padding:0.4rem 0;border-bottom:1px solid rgba(255,255,255,0.06);font-size:0.85rem;">' +
-                                '<span style="display:inline-block;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;">' + esc(j.inputPath || 'Unknown') + '</span>' +
-                                ' <span style="font-size:0.75rem;color:var(--text-secondary);vertical-align:middle;">' + prog + '%</span>' +
-                                '</div>';
-                        }
-                    });
-                    _lastJobsHistory = data.history || null;
-                    renderActivityStrip(page, data.jobs);
-                    page.querySelector('#stat-active').textContent = active;
-                    page.querySelector('#stat-completed').textContent = completed;
-                    page.querySelector('#stat-failed').textContent = failed;
-                    if (jobsHtml) {
-                        page.querySelector('#active-jobs-list').innerHTML = jobsHtml;
-                    } else {
-                        page.querySelector('#active-jobs-list').innerHTML = '<div style="opacity:0.5;text-align:center;padding:1.5rem;">No active jobs</div>';
-                    }
-                }
-            }).catch(function() {
-                var el = page.querySelector('#active-jobs-list');
-                if (el) el.innerHTML = '<div style="text-align:center;padding:1.5rem;"><span style="color:#94a3b8;">Not configured</span></div>';
-            });
-
+            loadJobs(page);
+            loadMetrics(page);
             ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Upscaler/cache/stats'), dataType: 'json' }).then(function(data) {
                 if (data) {
                     page.querySelector('#stat-cache-hit').textContent = data.HitRate ? data.HitRate.toFixed(1) + '%' : '0%';
@@ -1392,61 +1362,124 @@
         }
 
         // ===== JOBS =====
-        function refreshJobs(page) {
-            ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Upscaler/jobs'), dataType: 'json' }).then(function(data) {
-                var tbody = page.querySelector('#jobs-tbody');
-                if (!data || !data.jobs || data.jobs.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:1.5rem;opacity:0.5;">No jobs found</td></tr>';
-                    return;
-                }
-                var html = '';
-                data.jobs.forEach(function(j) {
-                    var prog = Math.min(Math.max(Math.round(j.progress || 0), 0), 100);
-                    var dur = j.duration ? j.duration.toFixed(1) + 's' : '-';
-                    var statusIcon = j.status === 'Completed' ? 'check_circle' : j.status === 'Failed' ? 'error' : j.status === 'Processing' ? 'play_circle' : 'pending';
-                    var statusClass = j.status === 'Completed' ? 'online' : j.status === 'Failed' ? 'offline' : j.status === 'Processing' ? 'processing' : 'warning';
-                    var safeJobId = esc(j.jobId || '');
-                    var actions = '';
-                    if (j.status === 'Processing' || j.status === 'Starting') {
-                        if (j.isPaused) {
-                            actions = '<button type="button" data-action="resume" data-jobid="' + safeJobId + '" class="quick-action-btn" style="padding:0.2rem 0.5rem;">Resume</button>';
-                        } else {
-                            actions = '<button type="button" data-action="pause" data-jobid="' + safeJobId + '" class="quick-action-btn" style="padding:0.2rem 0.5rem;">Pause</button> ' +
-                                      '<button type="button" data-action="cancel" data-jobid="' + safeJobId + '" class="quick-action-btn" style="padding:0.2rem 0.5rem;color:var(--danger);">Cancel</button>';
-                        }
-                    }
-                    html += '<tr>' +
-                        '<td class="file-path" title="' + esc(j.inputPath || '') + '">' + esc(j.inputPath || '-') + '</td>' +
-                        '<td><span class="status-pill status-pill--' + statusClass + '">' + esc(j.status || '-') + '</span></td>' +
-                        '<td>' + prog + '%</td>' +
-                        '<td>' + esc(j.method || '-') + '</td>' +
-                        '<td>' + dur + '</td>' +
-                        '<td style="text-align:center;">' + actions + '</td>' +
-                        '</tr>';
-                });
-                tbody.innerHTML = html;
+        var _queuePaused = false;
+        var WAIT_REASONS = {
+            playback: 'Starts when nobody is watching a video (setting "Pause queue during playback")',
+            ffmpeg: 'Waits until Jellyfin has found ffmpeg',
+            service: 'Waits for the AI service to answer'
+        };
+
+        function loadJobs(page) {
+            return ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Upscaler/jobs'), dataType: 'json' }).then(function(data) {
+                renderJobs(page, data || {});
             }).catch(function() {
-                page.querySelector('#jobs-tbody').innerHTML = '<tr><td colspan="6" style="text-align:center;padding:1.5rem;color:var(--danger);">Error loading jobs</td></tr>';
+                page.querySelector('#jobs-tbody').innerHTML = '<tr><td colspan="5" style="text-align:center;padding:1.5rem;color:var(--danger);">The job list could not be loaded</td></tr>';
             });
         }
 
-        // Delegated job control
-        document.addEventListener('click', function(e) {
+        function renderJobs(page, data) {
+            var running = data.jobs || [], waiting = data.waiting || [], history = data.history || {};
+            _queuePaused = !!data.queuePaused;
+            _lastJobsHistory = history;
+            renderActivityStrip(page, running);
+            page.querySelector('#btn-pause-queue').textContent = _queuePaused ? 'Continue queue' : 'Pause queue';
+            page.querySelector('#stat-active').textContent = running.length;
+            page.querySelector('#stat-completed').textContent = history.completed || 0;
+            page.querySelector('#stat-failed').textContent = history.failed || 0;
+            page.querySelector('#perf-status').textContent = running.length ? (running[0].phase || 'Processing') + '\u2026' : 'Idle';
+
+            page.querySelector('#active-jobs-list').innerHTML = running.map(function(j) {
+                return '<div class="info-row"><span class="label file-path">' + esc(j.inputPath) + '</span><span class="value">' + _percent(j) + '%</span></div>';
+            }).join('') + (waiting.length ? '<div class="info-row"><span class="label">Waiting</span><span class="value">' + waiting.length + '</span></div>' : '') ||
+                '<div style="opacity:0.5;text-align:center;padding:1.5rem;">No active jobs</div>';
+
+            page.querySelector('#jobs-tbody').innerHTML = running.map(_runningRow).join('') + waiting.map(_waitingRow).join('') +
+                (data.finished || []).map(_finishedRow).join('') ||
+                '<tr><td colspan="5" style="text-align:center;padding:1.5rem;opacity:0.5;">No jobs since the server started. Add films in the Pre-upscaled Videos tab.</td></tr>';
+        }
+
+        function _percent(job) {
+            return Math.min(Math.max(Math.round(job.progress || 0), 0), 100);
+        }
+
+        function _jobRow(name, pill, status, details, time, buttons) {
+            return '<tr><td class="file-path" title="' + esc(name) + '">' + esc(name || '-') + '</td>' +
+                '<td><span class="status-pill status-pill--' + pill + '">' + esc(status) + '</span></td>' +
+                '<td>' + esc(details) + '</td><td>' + esc(time) + '</td><td>' + (buttons || '') + '</td></tr>';
+        }
+
+        function _jobButton(action, jobId, label, danger) {
+            return '<button type="button" class="quick-action-btn" data-action="' + action + '" data-jobid="' + esc(jobId) +
+                '" style="padding:0.2rem 0.5rem;margin:0 4px 4px 0;' + (danger ? 'color:var(--danger);' : '') + '">' + label + '</button>';
+        }
+
+        function _runningRow(j) {
+            var details = [j.phase || (j.status === 'Starting' ? 'Starting' : '')];
+            if (j.currentFrame > 0) details.push('frame ' + j.currentFrame + (j.totalFrames > 0 ? ' of ' + j.totalFrames : ''));
+            if (j.fps > 0) details.push(j.fps.toFixed(1) + ' fps');
+            if (j.etaSeconds > 0) details.push(_durationText(j.etaSeconds) + ' left');
+            if (j.model) details.push(j.model);
+            return _jobRow(j.inputPath, j.isPaused ? 'warning' : 'processing', (j.isPaused ? 'Paused ' : 'Running ') + _percent(j) + '%',
+                details.filter(Boolean).join(', '), _durationText(j.duration || 0),
+                (j.isPaused ? _jobButton('resume', j.jobId, 'Resume') : _jobButton('pause', j.jobId, 'Pause')) + _jobButton('cancel', j.jobId, 'Cancel', true));
+        }
+
+        function _waitingRow(j, index) {
+            var details = WAIT_REASONS[j.waitingFor] || (_queuePaused ? 'The queue is paused' : 'Number ' + (index + 1) + ' in the queue');
+            return _jobRow(j.name, 'warning', 'Waiting', details, 'added ' + _agoText(Date.now() - new Date(j.enqueuedAt).getTime()),
+                (index > 0 ? _jobButton('queue-first', j.jobId, 'Next') : '') + _jobButton('queue-cancel', j.jobId, 'Cancel', true));
+        }
+
+        function _finishedRow(j) {
+            var pill = j.status === 'Completed' ? 'online' : j.status === 'Failed' ? 'offline' : 'standalone';
+            return _jobRow(j.name, pill, j.status, j.status === 'Failed' ? (j.error || 'No reason was given') + _errorHint(j.error) : j.model,
+                _agoText(Date.now() - new Date(j.finishedUtc).getTime()) + (j.seconds > 0 ? ', took ' + _durationText(j.seconds) : ''));
+        }
+
+        var JOB_ACTIONS = {
+            pause: 'jobs/{id}/pause', resume: 'jobs/{id}/resume', cancel: 'jobs/{id}/cancel',
+            'queue-cancel': 'queue/{id}/cancel', 'queue-first': 'queue/{id}/priority?priority=1'
+        };
+
+        // The rows are rendered again every few seconds, so the page itself listens for them.
+        function onRowClick(page, e) {
             var btn = e.target.closest('[data-action][data-jobid]');
-            if (!btn) return;
-            var action = btn.getAttribute('data-action');
-            var jobId = btn.getAttribute('data-jobid');
-            if (!jobId || !/^[a-zA-Z0-9\-_]+$/.test(jobId)) return;
-            var endpoint = 'Upscaler/jobs/' + encodeURIComponent(jobId) + '/' + action;
-            ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl(endpoint) }).then(function() {
-                var page = document.querySelector('#UpscalerConfigurationPage');
-                if (!page) return;
-                refreshJobs(page);
-                // v1.8.3.14 - these buttons now also live in the dashboard activity strip,
-                // which would otherwise keep showing the pre-click state until its next poll.
-                refreshDashboard(page);
+            if (btn) {
+                var jobId = btn.getAttribute('data-jobid'), route = JOB_ACTIONS[btn.getAttribute('data-action')];
+                if (route && /^[a-zA-Z0-9\-_]+$/.test(jobId)) postJobAction(page, route.replace('{id}', jobId));
+                return;
+            }
+            btn = e.target.closest('[data-action="enqueue-video"]');
+            if (btn) enqueueVideo(btn);
+        }
+
+        function postJobAction(page, route) {
+            ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('Upscaler/' + route) }).then(function() {
+                loadJobs(page);
+            }).catch(function(err) {
+                errorText(err).then(function(text) { showToast(text, '#f87171'); });
+                loadJobs(page);
             });
-        });
+        }
+
+        function enqueueVideo(btn) {
+            var path = btn.getAttribute('data-path'), name = btn.getAttribute('data-name');
+            if (!path) return;
+            var label = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = 'Adding\u2026';
+            ApiClient.ajax({
+                type: 'POST', dataType: 'json',
+                url: ApiClient.getUrl('Upscaler/queue/add?inputPath=' + encodeURIComponent(path) + '&itemName=' + encodeURIComponent(name || ''))
+            }).then(function(r) {
+                btn.textContent = r && r.already_queued ? 'Already queued' : 'Queued';
+                showToast(btn.textContent + ': ' + (name || path));
+            }).catch(function(err) {
+                btn.disabled = false;
+                btn.textContent = label;
+                errorText(err).then(function(text) { showToast('Not queued: ' + text, '#f87171'); });
+            });
+        }
 
         // ===== PRE-UPSCALED VIDEOS =====
         var _preupscaledPage = 1;
@@ -1548,28 +1581,6 @@
                 if (tbody) tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:2rem;color:var(--danger);">Error loading library videos: ' + esc(err.message || err) + '</td></tr>';
             });
         }
-
-        // Delegated video enqueue action
-        document.addEventListener('click', function(e) {
-            var btn = e.target.closest('[data-action="enqueue-video"]');
-            if (!btn) return;
-            var path = btn.getAttribute('data-path');
-            var name = btn.getAttribute('data-name');
-            if (!path) return;
-            btn.disabled = true;
-            btn.textContent = 'Enqueuing...';
-            ApiClient.ajax({
-                type: 'POST',
-                url: ApiClient.getUrl('Upscaler/queue/add?inputPath=' + encodeURIComponent(path) + '&itemName=' + encodeURIComponent(name || ''))
-            }).then(function() {
-                showToast('Enqueued: ' + (name || path), '#4ade80');
-                btn.textContent = 'Enqueued \u2713';
-            }).catch(function(err) {
-                btn.disabled = false;
-                btn.textContent = 'Enqueue';
-                showToast('Failed to enqueue video: ' + (err && err.message || err), '#f87171');
-            });
-        });
 
         // ===== CACHE =====
         function refreshCache(page) {
@@ -1754,12 +1765,6 @@
                 var mode = (modeCb && modeCb.checked)
                     ? t('strip.autoActive', null, 'Auto mode active')
                     : t('strip.customMode', null, 'Custom mode');
-                // v1.8.3.20 - this counted `status === 'Completed'` inside the jobs list,
-                // a set that is ALWAYS empty: VideoProcessor removes a job from _activeJobs
-                // in its finally block on every terminal path, so /jobs only ever returns
-                // running ones. The "N jobs completed" the strip promised since v1.8.3.13
-                // could never appear. The numbers come from the performance history now
-                // (same response, new `history` field), which is where they always lived.
                 var h = _lastJobsHistory || {};
                 var lastMs = h.lastFinishedUtc ? new Date(h.lastFinishedUtc).getTime() : NaN;
                 el.innerHTML = '<span style="color:#4ade80;">●</span> Ready · ' + mode +
@@ -1855,7 +1860,7 @@
                 if (!activeTab) return;
                 var tab = activeTab.getAttribute('data-tab');
                 if (tab === 'dashboard') refreshDashboard(page);
-                else if (tab === 'jobs') refreshJobs(page);
+                else if (tab === 'jobs') loadJobs(page);
                 else if (tab === 'preupscaled') refreshPreUpscaled(page);
             }, _stripLive ? 3000 : 15000);
         }
@@ -2716,7 +2721,7 @@
                             }
                             var btn = e.target.closest('[data-bench-model]');
                             if (btn) {
-                                window.AiUpscaler._benchModel(btn.getAttribute('data-bench-model'));
+                                window.AiUpscaler._benchModel(btn.getAttribute('data-bench-model'), page);
                             }
                         });
                     }
@@ -2758,7 +2763,7 @@
         };
 
         window.AiUpscaler._downloadModel = function(modelId, page) {
-            var cell = document.getElementById('bench-' + modelId);
+            var cell = page.querySelector('[id="bench-' + modelId + '"]');
             var getBtn = cell && cell.querySelector('[data-get-model]');
             if (getBtn) { getBtn.disabled = true; getBtn.textContent = '...'; }
             function say(text, color) {
@@ -2799,11 +2804,10 @@
                 .catch(function(err) { finish(false, (err && err.message) || 'Download failed'); });
         };
 
-        window.AiUpscaler._benchModel = function(modelId) {
-            var cell = document.getElementById('bench-' + modelId);
+        window.AiUpscaler._benchModel = function(modelId, page) {
+            var cell = page.querySelector('[id="bench-' + modelId + '"]');
             // Check if model needs downloading first
-            var configPage = document.querySelector('#UpscalerConfigurationPage');
-            var modelInfo = (configPage && configPage._allModels || []).find(function(m) { return m.id === modelId; });
+            var modelInfo = (page._allModels || []).find(function(m) { return m.id === modelId; });
             if (!isUpscalerModel(modelInfo)) {
                 showToast('This model is not an available image upscaler.', '#94a3b8');
                 return;
@@ -2858,37 +2862,7 @@
         };
 
         // ===== LIVE PERFORMANCE MONITOR =====
-        var perfInterval = null;
-
-        function startPerfMonitor(page) {
-            stopPerfMonitor();
-            updatePerfMonitor(page);
-            perfInterval = setInterval(function() { updatePerfMonitor(page); }, 5000);
-        }
-
-        function stopPerfMonitor() {
-            if (perfInterval) { clearInterval(perfInterval); perfInterval = null; }
-        }
-
-        function updatePerfMonitor(page) {
-            // Fetch service health for current model + processing count
-            ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Upscaler/service-health'), dataType: 'json' }).then(function(data) {
-                if (!data || !data.available) {
-                    page.querySelector('#perf-status').textContent = 'Service offline';
-                    return;
-                }
-                page.querySelector('#perf-model').textContent = data.currentModel || '-';
-                page.querySelector('#perf-status').textContent = data.processingCount > 0 ? 'Processing active...' : 'Idle — waiting for jobs';
-                // v1.7.11 - plugin-side batch jobs (extraction/upscale) aren't counted by the Docker
-                // service's processingCount, so they showed "Idle". Surface the active job's phase;
-                // fall back to the service-health text above when there is none.
-                ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Upscaler/jobs'), dataType: 'json' }).then(function(jobs) {
-                    var list = Array.isArray(jobs) ? jobs : (jobs && jobs.jobs) || [];
-                    var phased = list.filter(function(j) { return j.status === 'Processing' && j.phase && j.phase.length; });
-                    if (phased.length) { page.querySelector('#perf-status').textContent = phased[0].phase + '…'; }
-                }).catch(function() {});
-            }).catch(function() {});
-
+        function loadMetrics(page) {
             // Fetch Prometheus metrics via Jellyfin proxy (avoids CORS)
             ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Upscaler/metrics'), dataType: 'text' }).then(function(text) {
                 var lines = text.split('\n');
@@ -2983,7 +2957,7 @@
                 page.querySelector('#live-bench-bar').style.width = pct + '%';
                 page.querySelector('#live-bench-status').textContent = 'Testing ' + (m.name || m.id) + ' (' + (i + 1) + '/' + models.length + ')...';
 
-                var row = document.getElementById('lbr-' + m.id);
+                var row = page.querySelector('[id="lbr-' + m.id + '"]');
                 if (row) row.querySelector('.lbr-fps').innerHTML = '<span style="color:var(--warning);">...</span>';
 
                 try {
@@ -3226,57 +3200,51 @@
                 });
             }
 
+            function connectionStatus(text, color) {
+                var el = page.querySelector('#connection-status');
+                el.textContent = text;
+                el.style.color = color;
+            }
+
             page.querySelector('#btn-test-connection').addEventListener('click', function() {
-                var status = page.querySelector('#connection-status');
-                status.textContent = 'Testing...';
-                status.style.color = '#fbbf24';
-                checkServiceHealth(page);
-                ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Upscaler/service-health'), dataType: 'json' }).then(function(data) {
-                    if (data.available) {
-                        status.textContent = 'Connected (' + data.latencyMs + 'ms)';
-                        status.style.color = '#4ade80';
-                    } else {
-                        status.textContent = 'Unreachable';
-                        status.style.color = '#f87171';
-                    }
-                }).catch(function() {
-                    status.textContent = 'AI service not connected';
-                    status.style.color = '#94a3b8';
+                connectionStatus('Testing\u2026', '#fbbf24');
+                checkServiceHealth(page).then(function(state) {
+                    connectionStatus(state.ok ? 'Connected. ' + state.details : state.text, state.ok ? '#4ade80' : '#f87171');
                 });
             });
 
             page.querySelector('#btn-test-upscale').addEventListener('click', function() {
-                var status = page.querySelector('#connection-status');
-                status.textContent = 'Upscaling test image...';
-                status.style.color = '#fbbf24';
-                // Create a tiny 4x4 red PNG test image (68 bytes)
-                var png = new Uint8Array([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,4,0,0,0,4,8,2,0,0,0,38,147,9,41,0,0,0,22,73,68,65,84,120,156,99,252,15,4,12,12,12,140,24,0,0,0,52,0,1,79,154,188,86,0,0,0,0,73,69,78,68,174,66,96,130]);
-                var model = page.querySelector('#Model')?.value || 'realesrgan-x4';
-                fetch(ApiClient.getUrl('Upscaler/upscale/image') + '?model=' + encodeURIComponent(model) + '&scale=2', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/octet-stream', 'Authorization': 'MediaBrowser Token="' + ApiClient.accessToken() + '"' },
-                    body: png.buffer
-                }).then(function(resp) {
-                    if (resp.ok) {
-                        return resp.blob().then(function(blob) {
-                            status.textContent = 'Upscale OK! Output: ' + blob.size + ' bytes (' + model + ')';
-                            status.style.color = '#4ade80';
-                        });
-                    } else if (resp.status === 429) {
-                        status.textContent = 'Rate limited - try again in a minute';
-                        status.style.color = '#fbbf24';
-                    } else {
-                        status.textContent = 'Upscale failed (HTTP ' + resp.status + ')';
-                        status.style.color = '#f87171';
-                    }
-                }).catch(function() {
-                    status.textContent = 'AI service not connected — start the Docker container first';
-                    status.style.color = '#94a3b8';
+                var model = page.querySelector('#Model').value || 'auto';
+                var canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 64;
+                var pen = canvas.getContext('2d');
+                ['#1f2937', '#00a4dc', '#f5b94a', '#e5e7eb'].forEach(function(color, i) {
+                    pen.fillStyle = color;
+                    pen.fillRect(i * 8, i * 8, 64 - i * 16, 64 - i * 16);
                 });
+                connectionStatus('Upscaling a test picture\u2026', '#fbbf24');
+                canvas.toBlob(function(picture) {
+                    var started = performance.now(), used;
+                    fetch(ApiClient.getUrl('Upscaler/upscale/image') + '?scale=2&model=' + encodeURIComponent(model), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/octet-stream', 'Authorization': 'MediaBrowser Token="' + ApiClient.accessToken() + '"' },
+                        body: picture
+                    }).then(function(resp) {
+                        if (!resp.ok) return errorText(resp).then(function(text) { throw new Error(text); });
+                        used = resp.headers.get('X-Upscaler-Model');
+                        return resp.blob();
+                    }).then(function(blob) { return createImageBitmap(blob); }).then(function(result) {
+                        connectionStatus('Upscale works: 64\u00d764 to ' + result.width + '\u00d7' + result.height + ' in ' +
+                            Math.round(performance.now() - started) + ' ms' + (used ? ' with ' + used : ''), '#4ade80');
+                    }).catch(function(err) {
+                        connectionStatus('Upscale failed: ' + err.message + _errorHint(err.message), '#f87171');
+                    });
+                }, 'image/png');
             });
 
             page.querySelector('#btn-refresh-status').addEventListener('click', function() { refreshDashboard(page); });
-            page.querySelector('#btn-refresh-jobs').addEventListener('click', function() { refreshJobs(page); });
+            page.querySelector('#btn-refresh-jobs').addEventListener('click', function() { loadJobs(page); });
+            page.querySelector('#btn-pause-queue').addEventListener('click', function() { postJobAction(page, _queuePaused ? 'queue/resume' : 'queue/pause'); });
             page.querySelector('#btn-refresh-preupscaled')?.addEventListener('click', function() { refreshPreUpscaled(page, undefined, true); });
             page.querySelector('#btn-refresh-cache').addEventListener('click', function() { refreshCache(page); });
 
@@ -3773,7 +3741,7 @@
             page.querySelector('#btn-compare').addEventListener('click', function() {
                 var itemId = page.querySelector('#comparison-item').value;
                 if (!itemId) { showToast('Please select an item', '#fbbf24'); return; }
-                var model = page.querySelector('#Model').value || 'realesrgan-x4';
+                var model = page.querySelector('#Model').value || 'auto';
                 var scale = page.querySelector('#ScaleFactor').value || 2;
                 page.querySelector('#comparison-container').style.display = 'none';
                 page.querySelector('#btn-compare').textContent = 'Generating...';
@@ -3786,9 +3754,9 @@
                     }
                     page.querySelector('#comparison-container').style.display = '';
                     page.querySelector('#btn-compare').textContent = 'Generate Comparison';
-                }).catch(function() {
-                    showToast('AI service not connected \u2014 configure AI Service URL in Settings', '#94a3b8');
+                }).catch(function(err) {
                     page.querySelector('#btn-compare').textContent = 'Generate Comparison';
+                    errorText(err).then(function(text) { showToast(text + _errorHint(text), '#f87171'); });
                 });
             });
 
@@ -3881,76 +3849,60 @@
         }
 
         // ===== INITIALIZATION =====
-        var _pageShowRunning = false;
-        function onPageShow() {
-            if (_pageShowRunning) return; // debounce double-fire from pageshow + setTimeout
-            _pageShowRunning = true;
-            setTimeout(function() { _pageShowRunning = false; }, 200);
+        // Jellyfin runs this script again on every visit and keeps the pages of earlier visits in
+        // memory. Listeners on `document` piled up with every visit, and one click queued a film
+        // once for each of them. So every run owns one page element and listens on that alone.
+        function attachPage(page) {
+            page._upscalerOwned = true;
+            var visible = false;
 
-            var page = document.querySelector('#UpscalerConfigurationPage');
-            if (!page) { _pageShowRunning = false; return; }
-
-            // v1.8.3.20 - load the i18n helper and its catalogue before the first
-            // render. Both are page resources: one fetch each on first open, cached
-            // afterwards. A failure is non-fatal - t() falls back to the inline text.
-            _ensureI18n();
-
-            if (!_initialized) {
-                initNav(page);
-                attachEvents(page);
-                attachImportEvents(page);
-                attachFavoriteEvents(page);
-                attachFavoritesCardEvents(page);
-                attachRangeLabels(page);
-                attachSettingsSearch(page);
-                attachDashboardMode(page);
-                initFilterTab(page);
-                _initialized = true;
+            function show() {
+                clearTimeout(late);
+                if (visible) return;
+                visible = true;
+                _ensureI18n(); // not awaited: t() falls back to the inline text
+                loadModels(page).catch(function() {}).then(function() { loadConfig(page); });
+                loadMediaItems(page);
+                loadGpuList(page);
+                loadImportableModels(page);
+                loadAutoPick(page);
+                refreshDashboard(page);
+                _scheduleRefresh(page);
+            }
+            function hide() {
+                clearTimeout(late);
+                visible = false;
+                clearInterval(refreshInterval);
+                refreshInterval = null;
             }
 
-            loadModels(page).then(function() {
-                loadConfig(page);
-            }).catch(function() {
-                loadConfig(page);
-            });
-            loadMediaItems(page);
-            loadGpuList(page);
-            loadImportableModels(page);
-            refreshDashboard(page);
-            startPerfMonitor(page);
-
-            if (refreshInterval) clearInterval(refreshInterval);
-            refreshInterval = null;
-            _scheduleRefresh(page);
+            initNav(page);
+            attachEvents(page);
+            attachImportEvents(page);
+            attachFavoriteEvents(page);
+            attachFavoritesCardEvents(page);
+            attachRangeLabels(page);
+            attachSettingsSearch(page);
+            attachDashboardMode(page);
+            initFilterTab(page);
+            page.addEventListener('click', function(e) { onRowClick(page, e); });
+            ['viewshow', 'pageshow'].forEach(function(type) { page.addEventListener(type, show); });
+            ['viewbeforehide', 'viewdestroy'].forEach(function(type) { page.addEventListener(type, hide); });
+            // The show event may have been sent before this script ran.
+            var late = setTimeout(show, 500);
         }
 
-        var events = ['pageshow', 'viewshow'];
-        events.forEach(function(evt) {
-            document.addEventListener(evt, function(e) {
-                var page = e.target;
-                if (page && page.id === 'UpscalerConfigurationPage') {
-                    onPageShow();
-                }
+        function claimPage() {
+            var page = Array.from(document.querySelectorAll('#UpscalerConfigurationPage')).filter(function(p) { return !p._upscalerOwned; })[0];
+            if (page) attachPage(page);
+            return !!page;
+        }
+
+        if (!claimPage()) {
+            document.addEventListener('viewshow', function claim() {
+                if (claimPage()) document.removeEventListener('viewshow', claim);
             });
-        });
-
-        setTimeout(function() {
-            if (document.querySelector('#UpscalerConfigurationPage')) {
-                onPageShow();
-            }
-        }, 500);
-
-        document.addEventListener('viewbeforehide', function(e) {
-            if (e.target && e.target.id === 'UpscalerConfigurationPage') {
-                if (refreshInterval) {
-                    clearInterval(refreshInterval);
-                    refreshInterval = null;
-                }
-                // Stop perf monitor polling to prevent interval accumulation in SPA
-                stopPerfMonitor();
-                _initialized = false;
-            }
-        });
+        }
     })();
     </script>
 </div>

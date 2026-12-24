@@ -2145,6 +2145,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                 {
                     success = true,
                     available = isAvailable,
+                    tokenState = isAvailable ? await _benchmarkService.GetTokenStateAsync() : null,
                     latencyMs = stopwatch.ElapsedMilliseconds,
                     currentModel = status?.CurrentModel,
                     usingGpu = status?.UsingGpu ?? false,
