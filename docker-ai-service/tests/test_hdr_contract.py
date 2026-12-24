@@ -156,12 +156,3 @@ def test_hdr_endpoint_rejects_transfer_before_model_work(client, transfer):
     response = client.post('/upscale-hdr', headers={'X-Api-Token': 'hdr-contract-test'}, files={'file': ('frame.png', ramp()[1], 'image/png')}, data={'transfer': transfer})
     assert response.status_code == 422
     assert 'Only PQ' in response.json()['detail']
-
-
-def test_multiframe_endpoint_never_downconverts_16bit(client):
-    from app import main
-    main.state.current_model = 'synthetic'
-    main.state.current_model_input_frames = 1
-    response = client.post('/upscale-video-chunk', headers={'X-Api-Token': 'hdr-contract-test'}, files={'frame_0': ('frame.png', ramp()[1], 'image/png')})
-    assert response.status_code == 422
-    assert 'HDR realtime and multi-frame' in response.json()['detail']

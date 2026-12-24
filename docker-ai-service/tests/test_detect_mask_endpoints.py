@@ -90,11 +90,11 @@ def _nms_head_model():
 def service():
     """The real app: no mocked cv2, no mocked onnxruntime, auth off."""
     with tempfile.TemporaryDirectory() as tmp:
-        dirs = {k: os.path.join(tmp, k) for k in ("models", "cache", "static", "config")}
+        dirs = {k: os.path.join(tmp, k) for k in ("models", "static", "config")}
         for d in dirs.values():
             os.makedirs(d)
         env = {
-            "MODELS_DIR": dirs["models"], "CACHE_DIR": dirs["cache"],
+            "MODELS_DIR": dirs["models"],
             "STATIC_DIR": dirs["static"], "CONFIG_DIR": dirs["config"],
             "API_TOKEN": "disable",
         }

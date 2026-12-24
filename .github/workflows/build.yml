@@ -1,15 +1,14 @@
 name: Build (CI)
 
-# Auto-release on tag push removed after v1.6.1.12 — this workflow was uploading
-# `zip -r publish/*` (unfiltered, underscore-named, 13.9 MB with test leak-through)
-# alongside the dash-named ZIP from build-and-release.yml, both clobbering the
-# hand-curated plugin ZIP attached by `gh release create`. Now build/test only.
+# Builds and tests only. Releases are cut by hand (AGENTS.md): two workflows that uploaded ZIPs
+# themselves once overwrote the checked file with a broken one.
 on:
   push:
     branches: [ main ]
     tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   build:
@@ -62,9 +61,6 @@ jobs:
       if: always()
       run: python3 Scripts/assert-test-results.py TestResults/csharp.trx
 
-    - name: Validate the TRX validator
-      run: python3 -m unittest discover -s tests -p test_ci_test_results.py -v
-
     - name: Run player behavior tests
       run: node --test tests/*.test.cjs
 
@@ -106,7 +102,7 @@ jobs:
         run: pip install -r docker-ai-service/requirements-test.txt
 
       - name: Run unit tests
-        run: pytest docker-ai-service/tests/ -v --tb=short
+        run: python -m pytest docker-ai-service/tests tests -v --tb=short
 
       - name: Install pip-audit
         run: pip install pip-audit

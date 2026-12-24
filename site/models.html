@@ -12,193 +12,145 @@
 <main class="container">
   <h1>AI model catalog</h1>
   <p>The alpha channel also offers optional StarSample V2 Lite FP32 (2×), Lite NS FP32 (1×) and LiveAction V1 SPAN (2×, noncommercial) imports. See <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.39-alpha.2/README.md#ai-models">sources and licenses</a> or <a href="lab.html">compare sample outputs</a>.</p>
-  <p class="lead" style="color: var(--text-dim);">78 models registered (including one object detector), 17 marked <em>[self-host required]</em>. Weights are pulled on demand - none of them are bundled in the Docker image.</p>
-  <p style="color: var(--text-dim); font-size: .95rem;">Looking for more? <a href="models-import.html">660+ importable community models</a> from OpenModelDB, with license and checksum info.</p>
-
-  <!-- AUTO-GENERATED FROM docker-ai-service/app/main.py:AVAILABLE_MODELS -->
-  <!-- Generator: Scripts/sync-fallback-models.ps1 -->
-  <!-- DO NOT EDIT BY HAND. Regenerate the JSON, then re-render this section. -->
-  <p style="color: var(--text-dim); font-size: 0.9em;">Last regenerated: <code>2026-07-03</code> from <code>docker-ai-service/app/main.py:AVAILABLE_MODELS</code></p>
-
-  <h2>Object detection</h2>
-  <p><code>tiny-yolov3</code> detects objects for playback masking. It does not upscale frames.</p>
+  <!-- models:start (written by Scripts/sync-models.py) -->
+  <p class="lead" style="color: var(--text-dim);">56 models. None is part of the Docker image: the service downloads a model when you first use it.</p>
 
   <h2>Real-ESRGAN <small>(2)</small></h2>
   <table>
-    <thead><tr><th>Model</th><th>Scale</th><th>Type</th><th>Status</th><th>Description</th></tr></thead>
+    <thead><tr><th>Model</th><th>Scale</th><th>License</th><th>Description</th></tr></thead>
     <tbody>
-      <tr><td><code>realesrgan-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Best quality 4x for photos &amp; anime (67MB ONNX)</td></tr>
-      <tr><td><code>realesrgan-x4-256</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Optimized for 256px tiles, better for low VRAM</td></tr>
+      <tr><td><code>realesrgan-x4</code></td><td>4×</td><td>BSD-3-Clause</td><td style="font-size: 0.85em; color: var(--text-dim);">Best quality 4x for photos &amp; anime (67MB ONNX)</td></tr>
+      <tr><td><code>realesrgan-x4-256</code></td><td>4×</td><td>BSD-3-Clause</td><td style="font-size: 0.85em; color: var(--text-dim);">Optimized for 256px tiles, better for low VRAM</td></tr>
     </tbody>
   </table>
 
   <h2>Fast (OpenCV) <small>(6)</small></h2>
   <table>
-    <thead><tr><th>Model</th><th>Scale</th><th>Type</th><th>Status</th><th>Description</th></tr></thead>
+    <thead><tr><th>Model</th><th>Scale</th><th>License</th><th>Description</th></tr></thead>
     <tbody>
-      <tr><td><code>fsrcnn-x2</code></td><td>x2</td><td>pb</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Very fast 2x upscaling, good for real-time</td></tr>
-      <tr><td><code>fsrcnn-x3</code></td><td>x3</td><td>pb</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Fast 3x upscaling</td></tr>
-      <tr><td><code>fsrcnn-x4</code></td><td>x4</td><td>pb</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Fast 4x upscaling, lower quality but quick</td></tr>
-      <tr><td><code>espcn-x2</code></td><td>x2</td><td>pb</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Fastest model, minimal quality improvement</td></tr>
-      <tr><td><code>espcn-x3</code></td><td>x3</td><td>pb</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Fastest 3x model</td></tr>
-      <tr><td><code>espcn-x4</code></td><td>x4</td><td>pb</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Fastest 4x model</td></tr>
+      <tr><td><code>fsrcnn-x2</code></td><td>2×</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">Very fast 2x upscaling, good for real-time</td></tr>
+      <tr><td><code>fsrcnn-x3</code></td><td>3×</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">Fast 3x upscaling</td></tr>
+      <tr><td><code>fsrcnn-x4</code></td><td>4×</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">Fast 4x upscaling, lower quality but quick</td></tr>
+      <tr><td><code>espcn-x2</code></td><td>2×</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">Fastest model, minimal quality improvement</td></tr>
+      <tr><td><code>espcn-x3</code></td><td>3×</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">Fastest 3x model</td></tr>
+      <tr><td><code>espcn-x4</code></td><td>4×</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">Fastest 4x model</td></tr>
     </tbody>
   </table>
 
   <h2>Quality (OpenCV) <small>(6)</small></h2>
   <table>
-    <thead><tr><th>Model</th><th>Scale</th><th>Type</th><th>Status</th><th>Description</th></tr></thead>
+    <thead><tr><th>Model</th><th>Scale</th><th>License</th><th>Description</th></tr></thead>
     <tbody>
-      <tr><td><code>lapsrn-x2</code></td><td>x2</td><td>pb</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Good quality 2x upscaling</td></tr>
-      <tr><td><code>lapsrn-x4</code></td><td>x4</td><td>pb</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Good quality 4x upscaling</td></tr>
-      <tr><td><code>lapsrn-x8</code></td><td>x8</td><td>pb</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Extreme 8x upscaling</td></tr>
-      <tr><td><code>edsr-x2</code></td><td>x2</td><td>pb</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Best quality 2x with OpenCV, requires more compute</td></tr>
-      <tr><td><code>edsr-x3</code></td><td>x3</td><td>pb</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Best quality 3x with OpenCV</td></tr>
-      <tr><td><code>edsr-x4</code></td><td>x4</td><td>pb</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Best quality 4x with OpenCV, slowest but best</td></tr>
+      <tr><td><code>lapsrn-x2</code></td><td>2×</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">Good quality 2x upscaling</td></tr>
+      <tr><td><code>lapsrn-x4</code></td><td>4×</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">Good quality 4x upscaling</td></tr>
+      <tr><td><code>lapsrn-x8</code></td><td>8×</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">Extreme 8x upscaling</td></tr>
+      <tr><td><code>edsr-x2</code></td><td>2×</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">Best quality 2x with OpenCV, requires more compute</td></tr>
+      <tr><td><code>edsr-x3</code></td><td>3×</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">Best quality 3x with OpenCV</td></tr>
+      <tr><td><code>edsr-x4</code></td><td>4×</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">Best quality 4x with OpenCV, slowest but best</td></tr>
     </tbody>
   </table>
 
-  <h2>Next-Gen (SPAN/SwinIR/APISR/OmniSR/DAT-light/MAN/CRAFT/RGT) <small>(16)</small></h2>
+  <h2>Newer architectures (SPAN, SwinIR, OmniSR, RealPLKSR, RGT) <small>(9)</small></h2>
   <table>
-    <thead><tr><th>Model</th><th>Scale</th><th>Type</th><th>Status</th><th>Description</th></tr></thead>
+    <thead><tr><th>Model</th><th>Scale</th><th>License</th><th>Description</th></tr></thead>
     <tbody>
-      <tr><td><code>span-x2</code></td><td>x2</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">SPAN — fastest quality model, NTIRE 2023 winner. Best for real-time video.</td></tr>
-      <tr><td><code>span-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">SPAN 4x — fast quality upscaling, great speed/quality balance.</td></tr>
-      <tr><td><code>realesrgan-x2-plus</code></td><td>x2</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Real-ESRGAN x2 Plus — high quality 2x for photos and live-action.</td></tr>
-      <tr><td><code>realesrgan-animevideo-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Real-ESRGAN trained specifically for anime video. Optimized for temporal consistency.</td></tr>
-      <tr><td><code>swinir-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">SwinIR — Swin Transformer for image restoration. Best quality for photos &amp; live-action.</td></tr>
-      <tr><td><code>apisr-x3</code></td><td>x3</td><td>onnx</td><td><span style="color: #d3a35c;">self-host</span></td><td style="font-size: 0.85em; color: var(--text-dim);">CVPR 2024 — general 3x for photos &amp; video. Ideal for 720p to 1080p. ~25MB. [Upstream Xenova repo gat…</td></tr>
-      <tr><td><code>purephoto-realplksr-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">RealPLKSR tuned for realistic photos and portraits. 30MB, 67ms/64px-tile CPU. ('RealPLSKR' in the UR…</td></tr>
-      <tr><td><code>omnisr-x2</code></td><td>x2</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">OmniSR x2 - CVPR 2023, omni-axis self-attention. HFA2k training set (anime-leaning), ~4.6MB. Faster…</td></tr>
-      <tr><td><code>omnisr-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">OmniSR x4 - CVPR 2023 official weights (epoch895 export). ~5.6MB. Sweet spot between SwinIR and FSRC…</td></tr>
-      <tr><td><code>dat-light-x2</code></td><td>x2</td><td>onnx</td><td><span style="color: #d3a35c;">self-host</span></td><td style="font-size: 0.85em; color: var(--text-dim);">DAT-light x2 - smaller/faster sibling of DAT2. Upstream HF repo removed; no ONNX mirror found. See d…</td></tr>
-      <tr><td><code>dat-light-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #d3a35c;">self-host</span></td><td style="font-size: 0.85em; color: var(--text-dim);">DAT-light x4 - smaller/faster sibling of DAT2. Upstream HF repo removed; no ONNX mirror found. See d…</td></tr>
-      <tr><td><code>man-x2</code></td><td>x2</td><td>onnx</td><td><span style="color: #d3a35c;">self-host</span></td><td style="font-size: 0.85em; color: var(--text-dim);">MAN x2 - Multi-scale Attention Network, ICME 2023. Upstream HF repo removed; no ONNX mirror found. S…</td></tr>
-      <tr><td><code>man-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #d3a35c;">self-host</span></td><td style="font-size: 0.85em; color: var(--text-dim);">MAN x4 - Multi-scale Attention Network, ICME 2023. Upstream HF repo removed; no ONNX mirror found. S…</td></tr>
-      <tr><td><code>craft-x2</code></td><td>x2</td><td>onnx</td><td><span style="color: #d3a35c;">self-host</span></td><td style="font-size: 0.85em; color: var(--text-dim);">CRAFT x2 - Compositional Refinement texture-aware SR, 2023. Upstream ships only .pth via Google Driv…</td></tr>
-      <tr><td><code>craft-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #d3a35c;">self-host</span></td><td style="font-size: 0.85em; color: var(--text-dim);">CRAFT x4 - Compositional Refinement, 2023. Upstream ships only .pth via Google Drive; no public ONNX…</td></tr>
-      <tr><td><code>textures-rgt-s-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">RGT-S (Recursive Generalization Transformer, small) - new architecture not previously in catalog, st…</td></tr>
+      <tr><td><code>span-x2</code></td><td>2×</td><td>CC-BY-NC-SA-4.0</td><td style="font-size: 0.85em; color: var(--text-dim);">SPAN — fastest quality model, NTIRE 2023 winner. Best for real-time video. License CC-BY-NC-SA-4.0: personal/home use only, no commercial deployments.</td></tr>
+      <tr><td><code>span-x4</code></td><td>4×</td><td>CC-BY-SA-4.0</td><td style="font-size: 0.85em; color: var(--text-dim);">SPAN 4x — fast quality upscaling, great speed/quality balance.</td></tr>
+      <tr><td><code>realesrgan-x2-plus</code></td><td>2×</td><td>BSD-3-Clause</td><td style="font-size: 0.85em; color: var(--text-dim);">Real-ESRGAN x2 Plus — high quality 2x for photos and live-action.</td></tr>
+      <tr><td><code>realesrgan-animevideo-x4</code></td><td>4×</td><td>BSD-3-Clause</td><td style="font-size: 0.85em; color: var(--text-dim);">Real-ESRGAN trained specifically for anime video. Optimized for temporal consistency.</td></tr>
+      <tr><td><code>swinir-x4</code></td><td>4×</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">SwinIR — Swin Transformer for image restoration. Best quality for photos &amp; live-action.</td></tr>
+      <tr><td><code>purephoto-realplksr-x4</code></td><td>4×</td><td>CC-BY-SA-4.0</td><td style="font-size: 0.85em; color: var(--text-dim);">RealPLKSR tuned for realistic photos and portraits. 30MB, 67ms/64px-tile CPU. ('RealPLSKR' in the URL is the author's original file name.)</td></tr>
+      <tr><td><code>omnisr-x2</code></td><td>2×</td><td>CC-BY-4.0</td><td style="font-size: 0.85em; color: var(--text-dim);">OmniSR x2 - CVPR 2023, omni-axis self-attention. HFA2k training set (anime-leaning), ~4.6MB. Faster than SwinIR at comparable PSNR; good for 720p-&gt;1440p.</td></tr>
+      <tr><td><code>omnisr-x4</code></td><td>4×</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">OmniSR x4 - CVPR 2023 official weights (epoch895 export). ~5.6MB. Sweet spot between SwinIR and FSRCNN for 480p-&gt;1920p.</td></tr>
+      <tr><td><code>textures-rgt-s-x4</code></td><td>4×</td><td>CC-BY-4.0</td><td style="font-size: 0.85em; color: var(--text-dim);">RGT-S (Recursive Generalization Transformer, small) - new architecture not previously in catalog, strong on textures/fine detail. ~46MB.</td></tr>
     </tbody>
   </table>
 
-  <h2>Video Fast (Compact / Speed) <small>(9)</small></h2>
+  <h2>Fast video models <small>(8)</small></h2>
   <table>
-    <thead><tr><th>Model</th><th>Scale</th><th>Type</th><th>Status</th><th>Description</th></tr></thead>
+    <thead><tr><th>Model</th><th>Scale</th><th>License</th><th>Description</th></tr></thead>
     <tbody>
-      <tr><td><code>clearreality-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">SPAN architecture, only 1.7MB. Real-time 4x for clean video. Best for faces, nature, hair. Measured…</td></tr>
-      <tr><td><code>nomosuni-compact-x2</code></td><td>x2</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Compact 2x with medium degradation handling. 2.4MB, ideal for real-time video playback.</td></tr>
-      <tr><td><code>lsdir-compact-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Compact 4x trained on 85k images. 2.5MB, fast enough for near-real-time video.</td></tr>
-      <tr><td><code>swinir-small-x2</code></td><td>x2</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Lightweight SwinIR 2x, only 7.9MB. Good quality/speed balance for video.</td></tr>
-      <tr><td><code>swinir-small-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Lightweight SwinIR 4x, only 8MB. Best quality in the fast category.</td></tr>
-      <tr><td><code>bhi-realplksr-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #d3a35c;">self-host</span></td><td style="font-size: 0.85em; color: var(--text-dim);">BHI-RealPLKSR x4 - 2x faster than DAT2 at comparable quality. Release asset renamed upstream; no sta…</td></tr>
-      <tr><td><code>realesr-general-x4v3</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Real-ESRGAN general-purpose v3 - tiny (~5MB), fast, dynamic-shape all-rounder. Best modern default f…</td></tr>
-      <tr><td><code>lsdir-compact-v2-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">v2 upgrade of LSDIR Compact - tiny (~2.5MB), fast real-time 4x for low-power/low-VRAM devices.</td></tr>
-      <tr><td><code>spanx2-ch48</code></td><td>x2</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">SPAN 2x with 48 channels - very fast (~1.7MB), good for real-time on modest GPUs (T600/Arc A380).</td></tr>
+      <tr><td><code>clearreality-x4</code></td><td>4×</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">SPAN architecture, only 1.7MB. Real-time 4x for clean video. Best for faces, nature, hair. Measured 32x faster than realesrgan-x4 on CPU (4ms vs 129ms per 64px tile).</td></tr>
+      <tr><td><code>nomosuni-compact-x2</code></td><td>2×</td><td>CC-BY-4.0</td><td style="font-size: 0.85em; color: var(--text-dim);">Compact 2x with medium degradation handling. 2.4MB, ideal for real-time video playback.</td></tr>
+      <tr><td><code>lsdir-compact-x4</code></td><td>4×</td><td>CC-BY-4.0</td><td style="font-size: 0.85em; color: var(--text-dim);">Compact 4x trained on 85k images. 2.5MB, fast enough for near-real-time video.</td></tr>
+      <tr><td><code>swinir-small-x2</code></td><td>2×</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">Lightweight SwinIR 2x, only 7.9MB. Good quality/speed balance for video.</td></tr>
+      <tr><td><code>swinir-small-x4</code></td><td>4×</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">Lightweight SwinIR 4x, only 8MB. Best quality in the fast category.</td></tr>
+      <tr><td><code>realesr-general-x4v3</code></td><td>4×</td><td>BSD-3-Clause</td><td style="font-size: 0.85em; color: var(--text-dim);">Real-ESRGAN general-purpose v3 - tiny (~5MB), fast, dynamic-shape all-rounder. Best modern default for mixed live-action/anime streaming content.</td></tr>
+      <tr><td><code>lsdir-compact-v2-x4</code></td><td>4×</td><td>CC-BY-4.0</td><td style="font-size: 0.85em; color: var(--text-dim);">v2 upgrade of LSDIR Compact - tiny (~2.5MB), fast real-time 4x for low-power/low-VRAM devices.</td></tr>
+      <tr><td><code>spanx2-ch48</code></td><td>2×</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">SPAN 2x with 48 channels - very fast (~1.7MB), good for real-time on modest GPUs (T600/Arc A380).</td></tr>
     </tbody>
   </table>
 
-  <h2>Video Quality (DAT2 / DRCT-L / RealPLKSR / ESRGAN / HAT-L) <small>(9)</small></h2>
+  <h2>Video models with more detail <small>(8)</small></h2>
   <table>
-    <thead><tr><th>Model</th><th>Scale</th><th>Type</th><th>Status</th><th>Description</th></tr></thead>
+    <thead><tr><th>Model</th><th>Scale</th><th>License</th><th>Description</th></tr></thead>
     <tbody>
-      <tr><td><code>ultrasharp-v2-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">DAT2 Transformer — best overall quality for photos and video. 49MB. License CC-BY-NC-SA-4.0: persona…</td></tr>
-      <tr><td><code>nomos2-dat2-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">DAT2 trained on Nomos v2 dataset. Fixes noise, compression, blur. 53MB.</td></tr>
-      <tr><td><code>nomos2-realplksr-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Modern RealPLKSR architecture. 30MB — best quality-to-size ratio for video.</td></tr>
-      <tr><td><code>drct-l-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #d3a35c;">self-host</span></td><td style="font-size: 0.85em; color: var(--text-dim);">DRCT-L x4 - Dense-Residual Connected Transformer. The only verified public ONNX (Phhofm RealWebPhoto…</td></tr>
-      <tr><td><code>realwebphoto-v4-dat2-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">DAT2 trained specifically on degraded web/compressed images - best match for h264/h265 streaming fra…</td></tr>
-      <tr><td><code>nomoswebphoto-realplksr-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">RealPLKSR trained on web photos - efficient quality restore for compressed sources. ~30MB.</td></tr>
-      <tr><td><code>foolhardy-remacri-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">4x_foolhardy_Remacri - legendary general-purpose ESRGAN upscaler, sharp detail without over-smoothin…</td></tr>
-      <tr><td><code>nmkd-siax-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">4x_NMKD-Siax_200k - top-rated ESRGAN for detail/general content, 200k iterations. ~67MB.</td></tr>
-      <tr><td><code>nomos8k-hat-l-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Full HAT-L (vs HAT-S in catalog) - highest photo quality, very heavy (~162MB, high VRAM). Poster/bac…</td></tr>
+      <tr><td><code>ultrasharp-v2-x4</code></td><td>4×</td><td>CC-BY-NC-SA-4.0</td><td style="font-size: 0.85em; color: var(--text-dim);">DAT2 Transformer — best overall quality for photos and video. 49MB. License CC-BY-NC-SA-4.0: personal/home use only, no commercial deployments.</td></tr>
+      <tr><td><code>nomos2-dat2-x4</code></td><td>4×</td><td>CC-BY-4.0</td><td style="font-size: 0.85em; color: var(--text-dim);">DAT2 trained on Nomos v2 dataset. Fixes noise, compression, blur. 53MB.</td></tr>
+      <tr><td><code>nomos2-realplksr-x4</code></td><td>4×</td><td>CC-BY-4.0</td><td style="font-size: 0.85em; color: var(--text-dim);">Modern RealPLKSR architecture. 30MB — best quality-to-size ratio for video.</td></tr>
+      <tr><td><code>realwebphoto-v4-dat2-x4</code></td><td>4×</td><td>CC-BY-4.0</td><td style="font-size: 0.85em; color: var(--text-dim);">DAT2 trained specifically on degraded web/compressed images - best match for h264/h265 streaming frames with blocking + ringing. ~49MB.</td></tr>
+      <tr><td><code>nomoswebphoto-realplksr-x4</code></td><td>4×</td><td>CC-BY-4.0</td><td style="font-size: 0.85em; color: var(--text-dim);">RealPLKSR trained on web photos - efficient quality restore for compressed sources. ~30MB.</td></tr>
+      <tr><td><code>foolhardy-remacri-x4</code></td><td>4×</td><td>CC-BY-NC-SA-4.0</td><td style="font-size: 0.85em; color: var(--text-dim);">4x_foolhardy_Remacri - legendary general-purpose ESRGAN upscaler, sharp detail without over-smoothing. ~67MB. License CC-BY-NC-SA-4.0: personal/home use only, no commercial deployments.</td></tr>
+      <tr><td><code>nmkd-siax-x4</code></td><td>4×</td><td>WTFPL</td><td style="font-size: 0.85em; color: var(--text-dim);">4x_NMKD-Siax_200k - top-rated ESRGAN for detail/general content, 200k iterations. ~67MB.</td></tr>
+      <tr><td><code>nomos8k-hat-l-x4</code></td><td>4×</td><td>CC-BY-4.0</td><td style="font-size: 0.85em; color: var(--text-dim);">Full HAT-L (vs HAT-S in catalog) - highest photo quality, very heavy (~162MB, high VRAM). Poster/backdrop refresh only, not real-time.</td></tr>
     </tbody>
   </table>
 
-  <h2>Film Restoration <small>(7)</small></h2>
+  <h2>Film restoration <small>(6)</small></h2>
   <table>
-    <thead><tr><th>Model</th><th>Scale</th><th>Type</th><th>Status</th><th>Description</th></tr></thead>
+    <thead><tr><th>Model</th><th>Scale</th><th>License</th><th>Description</th></tr></thead>
     <tbody>
-      <tr><td><code>fsdedither-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Removes dithering artifacts from old DVDs and digitized VHS tapes. 67MB.</td></tr>
-      <tr><td><code>nomos8k-hat-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #d3a35c;">self-host</span></td><td style="font-size: 0.85em; color: var(--text-dim);">HAT Transformer trained on 8k dataset. Handles JPG compression + blur. 57MB.</td></tr>
-      <tr><td><code>nomos8kdat-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">DAT trained on Nomos8k — restores heavily JPEG-compressed sources (old rips). 86MB, heavy on CPU (48…</td></tr>
-      <tr><td><code>nafnet-denoise</code></td><td>-</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">NAFNet (SIDD width64) - ECCV 2022 image denoiser. Use as pre-pass before upscaling on noisy source m…</td></tr>
-      <tr><td><code>realesr-general-wdn-x4v3</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Real-ESRGAN general v3 with denoise weighting (wdn) - ideal for noisy/compressed sources. ~5MB.</td></tr>
-      <tr><td><code>dejpg-realplksr-1x</code></td><td>-</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">1x DeJPEG restoration - removes JPEG/block compression artifacts before upscaling. Pair with any 4x…</td></tr>
-      <tr><td><code>denoise-realplksr-1x</code></td><td>-</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">1x denoise restoration pre-pass - complements NAFNet with the faster RealPLKSR arch. ~30MB.</td></tr>
+      <tr><td><code>fsdedither-x4</code></td><td>4×</td><td>GPL-3.0-only</td><td style="font-size: 0.85em; color: var(--text-dim);">Removes dithering artifacts from old DVDs and digitized VHS tapes. 67MB.</td></tr>
+      <tr><td><code>nomos8kdat-x4</code></td><td>4×</td><td>CC-BY-4.0</td><td style="font-size: 0.85em; color: var(--text-dim);">DAT trained on Nomos8k — restores heavily JPEG-compressed sources (old rips). 86MB, heavy on CPU (486ms/64px-tile), GPU recommended.</td></tr>
+      <tr><td><code>nafnet-denoise</code></td><td>1×</td><td>MIT</td><td style="font-size: 0.85em; color: var(--text-dim);">NAFNet (SIDD width64) - ECCV 2022 image denoiser. Use as pre-pass before upscaling on noisy source material. Large export (~446MB) - prefer the hqdn3d/nlmeans denoise prefilter on weak hardware.</td></tr>
+      <tr><td><code>realesr-general-wdn-x4v3</code></td><td>4×</td><td>BSD-3-Clause</td><td style="font-size: 0.85em; color: var(--text-dim);">Real-ESRGAN general v3 with denoise weighting (wdn) - ideal for noisy/compressed sources. ~5MB.</td></tr>
+      <tr><td><code>dejpg-realplksr-1x</code></td><td>1×</td><td>CC-BY-4.0</td><td style="font-size: 0.85em; color: var(--text-dim);">1x DeJPEG restoration - removes JPEG/block compression artifacts before upscaling. Pair with any 4x model on heavily compressed streams. ~30MB.</td></tr>
+      <tr><td><code>denoise-realplksr-1x</code></td><td>1×</td><td>CC-BY-4.0</td><td style="font-size: 0.85em; color: var(--text-dim);">1x denoise restoration pre-pass - complements NAFNet with the faster RealPLKSR arch. ~30MB.</td></tr>
     </tbody>
   </table>
 
-  <h2>Anime (Real-CUGAN / APISR / Compact) <small>(5)</small></h2>
+  <h2>Anime <small>(3)</small></h2>
   <table>
-    <thead><tr><th>Model</th><th>Scale</th><th>Type</th><th>Status</th><th>Description</th></tr></thead>
+    <thead><tr><th>Model</th><th>Scale</th><th>License</th><th>Description</th></tr></thead>
     <tbody>
-      <tr><td><code>anime-compact-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Ultra-lightweight anime 4x, only 5MB. Perfect for anime real-time playback.</td></tr>
-      <tr><td><code>apisr-anime-x2</code></td><td>x2</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">CVPR 2024 — trained on anime production pipeline. Best anime 2x quality. 18MB.</td></tr>
-      <tr><td><code>fallin-soft-x2</code></td><td>x2</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Real-CUGAN-arch anime 2x by the Adore author, permissively licensed. 5.7MB, 17ms/64px-tile CPU — rea…</td></tr>
-      <tr><td><code>real-cugan-x2</code></td><td>x2</td><td>onnx</td><td><span style="color: #d3a35c;">self-host</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Real-CUGAN x2 - Bilibili AI Lab. Original HF mirror is gone; the only public ONNX exports (styler00d…</td></tr>
-      <tr><td><code>real-cugan-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #d3a35c;">self-host</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Real-CUGAN x4 - Bilibili AI Lab. Original HF mirror is gone; the only public ONNX exports (styler00d…</td></tr>
+      <tr><td><code>anime-compact-x4</code></td><td>4×</td><td>not stated</td><td style="font-size: 0.85em; color: var(--text-dim);">Ultra-lightweight anime 4x, only 5MB. Perfect for anime real-time playback.</td></tr>
+      <tr><td><code>apisr-anime-x2</code></td><td>2×</td><td>GPL-3.0</td><td style="font-size: 0.85em; color: var(--text-dim);">CVPR 2024 — trained on anime production pipeline. Best anime 2x quality. 18MB. License GPL-3.0; the authors release it for academic use only.</td></tr>
+      <tr><td><code>fallin-soft-x2</code></td><td>2×</td><td>CC-BY-4.0</td><td style="font-size: 0.85em; color: var(--text-dim);">Real-CUGAN-arch anime 2x by the Adore author, permissively licensed. 5.7MB, 17ms/64px-tile CPU — real-time 1080p anime.</td></tr>
     </tbody>
   </table>
 
-  <h2>Multi-Frame VSR (self-host) <small>(3)</small></h2>
+  <h2>Vulkan (docker7-vulkan image) <small>(3)</small></h2>
   <table>
-    <thead><tr><th>Model</th><th>Scale</th><th>Type</th><th>Status</th><th>Description</th></tr></thead>
+    <thead><tr><th>Model</th><th>Scale</th><th>License</th><th>Description</th></tr></thead>
     <tbody>
-      <tr><td><code>edvr-m-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #d3a35c;">self-host</span></td><td style="font-size: 0.85em; color: var(--text-dim);">EDVR-M — Multi-frame video super-resolution. Uses 5 frames for temporal consistency. Best batch qual…</td></tr>
-      <tr><td><code>realbasicvsr-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #d3a35c;">self-host</span></td><td style="font-size: 0.85em; color: var(--text-dim);">RealBasicVSR — Recurrent VSR with optical flow (CVPR 2022). Best for real-world degraded video (VHS,…</td></tr>
-      <tr><td><code>animesr-v2-x4</code></td><td>x4</td><td>onnx</td><td><span style="color: #d3a35c;">self-host</span></td><td style="font-size: 0.85em; color: var(--text-dim);">AnimeSR v2 — Anime-specialized multi-frame VSR (NeurIPS 2022). Preserves line art and flat colors. ~…</td></tr>
+      <tr><td><code>ncnn-animevideo-x2</code></td><td>2×</td><td>BSD-3-Clause</td><td style="font-size: 0.85em; color: var(--text-dim);">Small, fast video model for the Vulkan image (1 MB). The best start for video on Vulkan GPUs.</td></tr>
+      <tr><td><code>ncnn-realesrgan-x4</code></td><td>4×</td><td>BSD-3-Clause</td><td style="font-size: 0.85em; color: var(--text-dim);">Real-ESRGAN x4 via ncnn-Vulkan. Works on any Vulkan GPU (AMD RX 5700, Intel Arc, etc.).</td></tr>
+      <tr><td><code>ncnn-realesrgan-anime-x4</code></td><td>4×</td><td>BSD-3-Clause</td><td style="font-size: 0.85em; color: var(--text-dim);">Real-ESRGAN Anime optimized via ncnn-Vulkan. Best for anime content on Vulkan GPUs.</td></tr>
     </tbody>
   </table>
 
-  <h2>Vulkan / ncnn <small>(4)</small></h2>
+  <h2>Face restoration <small>(4)</small></h2>
   <table>
-    <thead><tr><th>Model</th><th>Scale</th><th>Type</th><th>Status</th><th>Description</th></tr></thead>
+    <thead><tr><th>Model</th><th>Scale</th><th>License</th><th>Description</th></tr></thead>
     <tbody>
-      <tr><td><code>ncnn-animevideo-x2</code></td><td>x2</td><td>ncnn</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Real-ESRGAN AnimeVideo v3 via ncnn-Vulkan (1 MB). The fastest choice for video on Vulkan GPUs, and what the server recommends there.</td></tr>
-      <tr><td><code>ncnn-realesrgan-x4</code></td><td>x4</td><td>ncnn</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Real-ESRGAN x4 via ncnn-Vulkan. Works on any Vulkan GPU (AMD RX 5700, Intel Arc, etc.).</td></tr>
-      <tr><td><code>ncnn-realesrgan-anime-x4</code></td><td>x4</td><td>ncnn</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">Real-ESRGAN Anime optimized via ncnn-Vulkan. Best for anime content on Vulkan GPUs.</td></tr>
-      <tr><td><code>ncnn-realsr-x4</code></td><td>x4</td><td>ncnn</td><td><span style="color: var(--text-dim);">own files needed</span></td><td style="font-size: 0.85em; color: var(--text-dim);">RealSR DF2K x4 via ncnn-Vulkan. Photo-realistic super-resolution on Vulkan GPUs.</td></tr>
+      <tr><td><code>gfpgan-v1.4</code></td><td>–</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">GFPGAN v1.4 — Tencent ARC's face restoration GAN. Restores heavily degraded faces. 512x512 crops. Apache 2.0. Mirrored via facefusion/models-3.0.0. ~340MB.</td></tr>
+      <tr><td><code>codeformer</code></td><td>–</td><td>LicenseRef-S-Lab-1.0-NC</td><td style="font-size: 0.85em; color: var(--text-dim);">CodeFormer - Robust face restoration with transformer codebook. Good for severely degraded faces. 512x512. S-Lab License 1.0: non-commercial use only. Mirrored via facefusion/models-3.0.0. ~377MB.</td></tr>
+      <tr><td><code>restoreformer-plus-plus</code></td><td>–</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">RestoreFormer++ - state-of-the-art face restoration, better than GFPGAN/CodeFormer for severely degraded faces. ~294MB (fp32).</td></tr>
+      <tr><td><code>gpen-512</code></td><td>–</td><td>Apache-2.0</td><td style="font-size: 0.85em; color: var(--text-dim);">GPEN-512 - face restoration with GAN prior. Different visual style than GFPGAN (more conservative). ~284MB.</td></tr>
     </tbody>
   </table>
 
-  <h2>Frame Interpolation <small>(6)</small></h2>
+  <h2>Object detection for playback masking <small>(1)</small></h2>
   <table>
-    <thead><tr><th>Model</th><th>Scale</th><th>Type</th><th>Status</th><th>Description</th></tr></thead>
+    <thead><tr><th>Model</th><th>Scale</th><th>License</th><th>Description</th></tr></thead>
     <tbody>
-      <tr><td><code>rife-v4.7</code></td><td>-</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">RIFE v4.7 — Faster Frame Interpolation (2x FPS). Ensemble enabled, scale=1. Lighter model for real-t…</td></tr>
-      <tr><td><code>rife-v4.8</code></td><td>-</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">RIFE v4.8 — Balanced Frame Interpolation (2x FPS). Middle ground between v4.7 (fast) and v4.9 (quali…</td></tr>
-      <tr><td><code>rife-v4.9</code></td><td>-</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">RIFE v4.9 — Best-quality Real-Time Frame Interpolation (2x FPS). Ensemble enabled, scale=1. Recommen…</td></tr>
-      <tr><td><code>ifrnet</code></td><td>-</td><td>onnx</td><td><span style="color: #d3a35c;">self-host</span></td><td style="font-size: 0.85em; color: var(--text-dim);">IFRNet intermediate-flow interpolation (2x FPS). Second interpolation architecture beside RIFE — arb…</td></tr>
-      <tr><td><code>cain</code></td><td>-</td><td>onnx</td><td><span style="color: #d3a35c;">self-host</span></td><td style="font-size: 0.85em; color: var(--text-dim);">CAIN channel-attention interpolation (2x FPS, fixed midpoint). Second interpolation architecture bes…</td></tr>
-      <tr><td><code>rife-v4.25</code></td><td>-</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">RIFE v4.25 - current SOTA frame interpolation, better scene-bleeding handling than v4.7-4.9. Recomme…</td></tr>
+      <tr><td><code>tiny-yolov3</code></td><td>–</td><td>MIT</td><td style="font-size: 0.85em; color: var(--text-dim);">Detects the 80 COCO classes - used by object masking to cover animals during playback. 34MB, CPU-friendly. Not an upscaler.</td></tr>
     </tbody>
   </table>
+  <!-- models:end -->
 
-  <h2>Face Restoration <small>(4)</small></h2>
-  <table>
-    <thead><tr><th>Model</th><th>Scale</th><th>Type</th><th>Status</th><th>Description</th></tr></thead>
-    <tbody>
-      <tr><td><code>gfpgan-v1.4</code></td><td>-</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">GFPGAN v1.4 — Tencent ARC's face restoration GAN. Restores heavily degraded faces. 512x512 crops. Ap…</td></tr>
-      <tr><td><code>codeformer</code></td><td>-</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">CodeFormer - Robust face restoration with transformer codebook. Good for severely degraded faces. 51…</td></tr>
-      <tr><td><code>restoreformer-plus-plus</code></td><td>-</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">RestoreFormer++ - state-of-the-art face restoration, better than GFPGAN/CodeFormer for severely degr…</td></tr>
-      <tr><td><code>gpen-512</code></td><td>-</td><td>onnx</td><td><span style="color: #6cc77a;">✓ available</span></td><td style="font-size: 0.85em; color: var(--text-dim);">GPEN-512 - face restoration with GAN prior. Different visual style than GFPGAN (more conservative).…</td></tr>
-    </tbody>
-  </table>
-
-  <h2>About <em>[self-host required]</em></h2>
-  <p>5 models do not have a public ONNX mirror available at a URL the plugin can hit directly. You have to export them yourself.</p>
-  <ul>
-    <li><strong>Why:</strong> the authors either published only PyTorch <code>.pth</code> weights, or the upstream repo is gated (e.g. Xenova HF returns 401), or the model uses ops (HAT LayerNorm) that fail on CPUExecutionProvider.</li>
-    <li><strong>Recipe:</strong> see <code>docs/MODEL-HOSTING.md</code> in the repo - PyTorch → ONNX export script.</li>
-    <li>Once exported, drop the <code>.onnx</code> file into <code>/app/models/&lt;model-id&gt;.onnx</code> on the service host and it'll appear as available.</li>
-  </ul>
-
-  <h2>Model endpoints (REST)</h2>
-  <pre><code>GET  /models                       # full catalog
-GET  /models/{id}                  # single model details
-POST /models/{id}/download         # fetch ONNX weights
-POST /models/{id}/load             # warm into GPU memory
-POST /models/{id}/unload           # free VRAM
-GET  /Upscaler/recommend-model     # plugin → service: pick per-video</code></pre>
+  <h2>Not in this list?</h2>
+  <p style="color: var(--text-dim); font-size: .95rem;">The service can also import <a href="models-import.html">660+ importable community models</a> from OpenModelDB, with license and checksum info.</p>
 </main>
 
 <footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.43</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>

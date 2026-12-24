@@ -159,7 +159,7 @@ def test_vulkan_does_not_require_gpu_onnx_wheel(client, monkeypatch):
 @pytest.mark.parametrize("system", ["Windows", "Darwin", "Linux"])
 def test_native_paths_and_token_store_use_same_config(client, monkeypatch, tmp_path, system):
     from app import runtime_paths, token_store
-    for name in ("MODELS_DIR", "CONFIG_DIR", "CACHE_DIR", "STATIC_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+    for name in ("MODELS_DIR", "CONFIG_DIR", "STATIC_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(runtime_paths, "PACKAGE_ROOT", tmp_path / "package")
     monkeypatch.setattr(runtime_paths.platform, "system", lambda: system)

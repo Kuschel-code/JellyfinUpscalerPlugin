@@ -104,6 +104,7 @@
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); }
   .tag { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-strong); border-radius: 3px; font-size: 10px; color: var(--text-dim); background: var(--surface-2); font-family: var(--mono); text-transform: uppercase; letter-spacing: .02em; }
   .tag--ok   { color: #6ee7b7; border-color: #0f4a38; background: #042822; }
+  .tag--warn { color: #fcd34d; }
   .tag--dim  { color: var(--text-muted); }
 
   /* Inputs */
@@ -185,7 +186,8 @@
   <div class="topbar-status">
     <span class="dot" id="conn-dot"></span>
     <span id="conn-label">connecting…</span>
-    <span class="chip" id="auth-chip" title="API token posture">—</span>
+    <span class="chip" id="auth-chip" title="API token of this service">—</span>
+    <input id="api-token" class="input input--sm" type="password" placeholder="API token" aria-label="API token for logs and imports" style="width:150px" autocomplete="off">
   </div>
 </header>
 
@@ -235,10 +237,8 @@
           <dl class="dl">
             <dt>Model</dt><dd id="model-name">—</dd>
             <dt>Scale</dt><dd id="model-scale">—</dd>
-            <dt>Input frames</dt><dd id="model-input-frames">—</dd>
             <dt>FP16</dt><dd id="model-fp16">—</dd>
             <dt>HDR</dt><dd id="model-hdr">—</dd>
-            <dt>Scene-cut</dt><dd id="model-scene">—</dd>
           </dl>
         </div>
       </div>
@@ -261,24 +261,6 @@
       </div>
     </div>
 
-    <div class="row row-12">
-      <div class="card span-12">
-        <div class="card-head">
-          <div class="card-title">Feature configuration</div>
-          <span class="card-meta">/features</span>
-        </div>
-        <div class="card-body">
-          <table id="feat-table">
-            <thead>
-              <tr><th>Feature</th><th>State</th><th>Parameter</th><th class="num">Value</th></tr>
-            </thead>
-            <tbody id="feat-body">
-              <tr><td colspan="4" class="muted">loading…</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
   </section>
 
   <!-- MODELS ====================================================== -->
@@ -322,7 +304,6 @@
             <option value="convert">Convertible (.pth)</option>
           </select>
           <input id="import-search" class="input input--sm" type="search" placeholder="Filter by name / arch / license" style="width:240px">
-          <input id="import-token" class="input input--sm" type="password" placeholder="API token (if configured)" style="width:170px" autocomplete="off">
         </div>
       </div>
       <div class="card-body" style="padding:0; max-height:480px; overflow:auto">
@@ -385,7 +366,6 @@
           <div class="dl">
             <dt>ONNX available</dt><dd id="hw-onnx">—</dd>
             <dt>FP16 enabled</dt><dd id="hw-fp16">—</dd>
-            <dt>Input-frame model</dt><dd id="hw-inputframes">—</dd>
           </div>
         </div>
       </div>
@@ -418,14 +398,14 @@
       <div class="card span-6">
         <div class="card-head"><div class="card-title">Authentication</div></div>
         <div class="card-body">
-          <p class="dim">All mutating endpoints require the <code>X-Api-Token</code> header when <code>API_TOKEN</code> is set.</p>
+          <p class="dim">Status and diagnosis are open. Everything else needs the <code>X-Api-Token</code> header.</p>
           <pre class="code" style="margin-top:10px"><span class="c"># Health (no auth)</span>
 <span class="k">curl</span> -s <span class="s" id="curl-origin">$SERVICE</span>/status | jq .
 
 <span class="c"># Load a model (auth required)</span>
 <span class="k">curl</span> -s -X POST <span class="s" id="curl-origin-2">$SERVICE</span>/models/load \
   -H <span class="s">"X-Api-Token: $API_TOKEN"</span> \
-  -F <span class="s">model_name=realesrgan-x2</span>
+  -F <span class="s">model_name=realesrgan-x4</span>
 
 <span class="c"># Upscale a frame</span>
 <span class="k">curl</span> -s -X POST <span class="s" id="curl-origin-3">$SERVICE</span>/upscale-frame \
@@ -531,6 +511,16 @@
     if (v === 'console' && !consoleStarted) startConsole();
   }));
 
+  // --- API token --------------------------------------------------
+  // Logs and imports need it. It stays in this browser.
+  const tokenField = $('#api-token');
+  tokenField.value = localStorage.getItem('ai_api_token') || '';
+  const tokenHeader = () => tokenField.value.trim() ? { 'X-Api-Token': tokenField.value.trim() } : {};
+  tokenField.addEventListener('change', () => {
+    localStorage.setItem('ai_api_token', tokenField.value.trim());
+    if (consoleStarted && !consolePaused) connectConsole();
+  });
+
   // --- Banners ----------------------------------------------------
   function showBanner(id, severity, html) {
     if ($('#banner-' + id)) return;
@@ -567,9 +557,9 @@
       } else if (s.auth_enabled === false || (typeof s.auth_enabled === 'undefined')) {
         authChip.className = 'chip chip--warn'; authChip.textContent = 'No API token';
         showBanner('auth', 'warn',
-          '<strong>API token not set.</strong> The service is reachable without authentication. ' +
-          'Set <code>API_TOKEN=&lt;secret&gt;</code> in the container environment and restart to lock down mutating endpoints. ' +
-          'Set <code>API_TOKEN=disable</code> to dismiss this permanently.');
+          '<strong>No API token is set, so the service refuses every job.</strong> ' +
+          'Start the container with <code>API_TOKEN=&lt;secret&gt;</code> and enter the same token in the plugin settings. ' +
+          'Only in a network you fully trust: <code>API_TOKEN=disable</code> turns the check off.');
       } else {
         authChip.className = 'chip'; authChip.textContent = 'Auth disabled';
       }
@@ -580,11 +570,8 @@
 
       $('#model-name').textContent = s.current_model || 'none loaded';
       $('#model-scale').textContent = s.model_scale ? ('×' + s.model_scale) : '—';
-      $('#model-input-frames').textContent = fmt.int(s.input_frames);
       $('#model-fp16').textContent = s.use_fp16 ? 'yes' : 'no';
       $('#model-hdr').textContent = s.hdr_supported ? 'yes' : 'no';
-      const sc = s.scene_change_detection || {};
-      $('#model-scene').textContent = sc.enabled ? ('on · threshold ' + sc.threshold) : 'off';
       const mtc = $('#model-type-chip');
       mtc.textContent = s.model_type ? s.model_type.toUpperCase() : '—';
       mtc.className = 'chip chip--ok';
@@ -660,35 +647,6 @@
     const path = pts.map((p, i) => (i === 0 ? 'M' : 'L') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
     line.setAttribute('d', path);
     fill.setAttribute('d', path + ` L${W},${H} L0,${H} Z`);
-  }
-
-  async function refreshFeatures() {
-    try {
-      const f = await fetchJson('/features');
-      const rows = [];
-      const add = (feat, state, param, val) => rows.push(`<tr>
-        <td>${feat}</td>
-        <td><span class="tag ${state ? 'tag--ok':''}">${state ? 'enabled' : 'disabled'}</span></td>
-        <td class="muted">${param || ''}</td>
-        <td class="num">${val != null ? val : '—'}</td>
-      </tr>`);
-      if (f.quality_metrics) add('Quality metrics (SSIM/PSNR)', f.quality_metrics.enabled);
-      if (f.face_enhancement) {
-        add('Face enhancement', f.face_enhancement.enabled, 'strength', f.face_enhancement.strength);
-        add('Face ONNX model', f.face_enhancement.onnx_model_loaded, 'loaded', f.face_enhancement.onnx_model_loaded ? 'yes' : 'no');
-      }
-      if (f.grain_management) {
-        add('Grain management', f.grain_management.enabled, 'denoise', f.grain_management.denoise_strength);
-        add('Grain re-add', f.grain_management.enabled, 'intensity', f.grain_management.readd_intensity);
-      }
-      if (f.model_upload) add('Custom model upload', f.model_upload.enabled, 'max size MB', f.model_upload.max_size_mb);
-      if (f.fp16_mixed_precision) add('FP16 mixed precision', f.fp16_mixed_precision.enabled, 'setting', f.fp16_mixed_precision.setting);
-      if (f.scene_change_detection) add('Scene-change detection', f.scene_change_detection.threshold < 1, 'threshold', f.scene_change_detection.threshold);
-      if (f.api_docs) add('API documentation', f.api_docs.enabled, 'url', f.api_docs.docs_url || '—');
-      $('#feat-body').innerHTML = rows.join('') || '<tr><td colspan="4" class="muted">no features exposed</td></tr>';
-    } catch (e) {
-      $('#feat-body').innerHTML = '<tr><td colspan="4" class="muted">/features endpoint unavailable</td></tr>';
-    }
   }
 
   // --- Models tab -------------------------------------------------
@@ -793,18 +751,15 @@
     btn.disabled = true;
     st.textContent = (kind === 'direct' ? 'Importing ' : 'Converting ') + id + '… (download + validation can take a few minutes)';
     try {
-      const headers = { 'Content-Type': 'application/json' };
-      const tok = $('#import-token').value.trim() || localStorage.getItem('ai_api_token') || '';
-      if (tok) { headers['X-Api-Token'] = tok; localStorage.setItem('ai_api_token', tok); }
+      const headers = { 'Content-Type': 'application/json', ...tokenHeader() };
       const url = kind === 'direct' ? '/models/import-from-catalog' : '/models/convert-from-catalog';
       const r = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ id }) });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.detail || j.error || ('HTTP ' + r.status));
+      if (!r.ok) throw new Error((j.detail || j.error || 'HTTP ' + r.status) + (r.status === 403 ? '. Enter the API token at the top of this page.' : ''));
       st.textContent = `✓ ${j.imported_as || id} registered (sha256 verified${j.converted ? ', converted' : ''}) — now in the model list.`;
       modelsLoaded = false; loadModels();
     } catch (e) {
-      st.textContent = '✗ ' + (kind === 'direct' ? 'Import' : 'Convert') + ' failed: ' + e.message +
-        (/401|403/.test(e.message) ? ' — enter your API token in the field above.' : '');
+      st.textContent = '✗ ' + (kind === 'direct' ? 'Import' : 'Convert') + ' failed: ' + e.message;
     } finally {
       btn.disabled = false;
     }
@@ -815,7 +770,6 @@
   });
   $('#import-kind').addEventListener('change', renderImportCatalog);
   $('#import-search').addEventListener('input', renderImportCatalog);
-  const savedTok = localStorage.getItem('ai_api_token'); if (savedTok) $('#import-token').value = savedTok;
 
   // --- Hardware tab ----------------------------------------------
   let hwLoaded = false;
@@ -841,7 +795,6 @@
 
       $('#hw-onnx').textContent = s?.onnx_available ? 'yes' : 'no';
       $('#hw-fp16').textContent = s?.use_fp16 ? 'yes' : 'no';
-      $('#hw-inputframes').textContent = fmt.int(s?.input_frames);
 
       await loadGpus();
     } catch (e) {
@@ -968,7 +921,7 @@
 
   // --- Live console ----------------------------------------------
   let consoleStarted = false;
-  let consoleES = null;
+  let consoleStream = null;
   let consolePaused = false;
   const LEVEL_RANK = { DEBUG: 10, INFO: 20, WARNING: 30, WARN: 30, ERROR: 40, CRITICAL: 50 };
   const CONSOLE_MAX = 2000;
@@ -1027,51 +980,58 @@
       pauseBtn.textContent = consolePaused ? 'Resume' : 'Pause';
       pauseBtn.classList.toggle('active', consolePaused);
       if (consolePaused) {
-        if (consoleES) { consoleES.close(); consoleES = null; }
+        if (consoleStream) consoleStream.abort();
         _setConsoleState('paused', 'tag--dim');
       } else {
-        _connectConsole();
+        connectConsole();
       }
     });
-    _connectConsole();
+    $('#console-download').addEventListener('click', downloadLogs);
+    connectConsole();
   }
 
-  function _connectConsole() {
+  async function downloadLogs() {
+    const r = await fetch('/logs/recent?limit=5000', { headers: tokenHeader() });
+    if (r.status === 403) return _setConsoleState('enter the API token above', 'tag--warn');
+    if (!r.ok) return _setConsoleState('download failed', 'tag--warn');
+    const text = (await r.json()).entries.map(e => `${new Date(e.ts * 1000).toISOString()} [${e.level}] ${e.msg}`).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    a.download = 'ai-upscaler-logs.txt';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  // EventSource cannot send a token, so the stream is read by hand.
+  async function connectConsole() {
+    if (consoleStream) consoleStream.abort();
+    const mine = consoleStream = new AbortController();
+    _setConsoleState('connecting', 'tag--dim');
     try {
-      _setConsoleState('connecting', 'tag--dim');
-      document.getElementById('console-download').addEventListener('click', function() {
-        fetch('/logs/recent?limit=5000').then(function(r) { return r.json(); }).then(function(j) {
-          var text = (j.entries || []).map(function(e) { return (e.ts || e.time || '') + ' [' + (e.level || '?') + '] ' + (e.msg || e.message || JSON.stringify(e)); }).join('\n');
-          var a = document.createElement('a');
-          a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-          a.download = 'ai-upscaler-logs.txt';
-          a.click();
-          URL.revokeObjectURL(a.href);
-        });
-      });
-      consoleES = new EventSource('/logs/stream');
-      consoleES.onopen = () => _setConsoleState('live', 'tag--ok');
-      consoleES.onmessage = (ev) => {
-        if (consolePaused) return;
-        try {
-          const entry = JSON.parse(ev.data);
-          _appendLogLine(entry);
-        } catch (e) { /* ignore malformed */ }
-      };
-      consoleES.onerror = () => {
-        _setConsoleState('reconnecting', 'tag--dim');
-        // EventSource auto-reconnects; nothing to do.
-      };
-    } catch (e) {
-      _setConsoleState('error', 'tag--dim');
-    }
+      const r = await fetch('/logs/stream', { headers: tokenHeader(), signal: mine.signal });
+      if (r.status === 403) return _setConsoleState('enter the API token above', 'tag--warn');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      // The service repeats the latest lines on every connection.
+      $('#console-log').innerHTML = '';
+      _setConsoleState('live', 'tag--ok');
+      const reader = r.body.getReader(), text = new TextDecoder();
+      for (let rest = '';;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const events = (rest + text.decode(value, { stream: true })).split('\n\n');
+        rest = events.pop();
+        events.filter(e => e.startsWith('data: ')).forEach(e => _appendLogLine(JSON.parse(e.slice(6))));
+      }
+    } catch (e) { /* the retry below covers a lost connection */ }
+    if (mine.signal.aborted) return;
+    _setConsoleState('reconnecting', 'tag--dim');
+    setTimeout(() => { if (consoleStream === mine) connectConsole(); }, 3000);
   }
 
   // --- Boot + poll ------------------------------------------------
   (async () => {
     await refreshStatus();
     await refreshMetrics();
-    await refreshFeatures();
     setInterval(refreshStatus, 5000);
     setInterval(refreshMetrics, 5000);
   })();

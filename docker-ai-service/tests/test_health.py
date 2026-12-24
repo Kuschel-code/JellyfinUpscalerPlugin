@@ -79,13 +79,6 @@ def test_root_dashboard_returns_html(client):
     assert "text/html" in resp.headers.get("content-type", ""), f"expected HTML, got: {resp.headers}"
 
 
-def test_connections_returns_list(client):
-    resp = client.get("/connections")
-    assert resp.status_code == 200
-    data = resp.json()
-    assert "connections" in data
-
-
 def test_gpus_returns_list(client):
     resp = client.get("/gpus")
     assert resp.status_code in (200,)

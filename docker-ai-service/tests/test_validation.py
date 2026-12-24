@@ -42,7 +42,7 @@ async def test_upscale_rejects_oversized_file(client, monkeypatch):
     assert app_module.state.processing_count == 0
 
 
-@pytest.mark.parametrize("model_name", ["rife-v4.7", "gfpgan-v1.4", "tiny-yolov3"])
+@pytest.mark.parametrize("model_name", ["gfpgan-v1.4", "tiny-yolov3"])
 def test_non_upscaler_categories_cannot_load_as_upscalers(client, monkeypatch, model_name):
     from app import main
     monkeypatch.setenv("API_TOKEN", "disable")

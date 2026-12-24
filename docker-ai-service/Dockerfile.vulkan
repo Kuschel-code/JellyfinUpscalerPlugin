@@ -10,7 +10,6 @@ ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 ENV DEBIAN_FRONTEND=noninteractive
 ENV USE_GPU=true
-ENV VULKAN_BACKEND=true
 
 # Build-time metadata — REQUIRED build arg, set by CI from the release tag:
 #   --build-arg APP_VERSION=<tag> --build-arg APP_COMMIT=$(git rev-parse --short HEAD)
