@@ -3,7 +3,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Session;
 using Jellyfin.Data.Enums;
 using JellyfinUpscalerPlugin.Models;
@@ -16,7 +15,6 @@ namespace JellyfinUpscalerPlugin.Services
     public class UpscalerService : IHostedService, IDisposable
     {
         private readonly ILogger<UpscalerService> _logger;
-        private readonly ILibraryManager _libraryManager;
         private readonly ISessionManager _sessionManager;
         private readonly ProcessingQueue _queue;
         private readonly VideoProcessor _videoProcessor;
@@ -24,18 +22,17 @@ namespace JellyfinUpscalerPlugin.Services
         private Timer? _monitorTimer;
         private CancellationTokenSource? _queueCts;
         private Task? _queueWorkerTask;
-        private static readonly TimeSpan ServiceOutageTolerance = TimeSpan.FromMinutes(10);
+        internal Func<PluginConfiguration?> Settings { get; set; } = () => Plugin.Instance?.Configuration;
+        internal Func<TimeSpan, CancellationToken, Task> DelayAsync { get; set; } = Task.Delay;
 
         public UpscalerService(
             ILogger<UpscalerService> logger,
-            ILibraryManager libraryManager,
             ISessionManager sessionManager,
             ProcessingQueue queue,
             VideoProcessor videoProcessor,
             HttpUpscalerService httpUpscaler)
         {
             _logger = logger;
-            _libraryManager = libraryManager;
             _sessionManager = sessionManager;
             _queue = queue;
             _videoProcessor = videoProcessor;
@@ -100,45 +97,16 @@ namespace JellyfinUpscalerPlugin.Services
                     job = await _queue.DequeueAsync(ct);
                     if (job == null || ct.IsCancellationRequested) break;
 
-                    var config = Plugin.Instance?.Configuration;
-                    if (config == null || !config.EnablePlugin)
+                    var config = Settings();
+                    using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, job.Cancellation.Token);
+                    var obstacle = config == null || !config.EnablePlugin
+                        ? "The plugin is switched off in its settings"
+                        : await WaitUntilReadyAsync(job, config.PauseQueueDuringPlayback, stop.Token);
+                    if (obstacle != null)
                     {
-                        _queue.Complete(job.JobId, false, "Plugin disabled");
-                        continue;
-                    }
-
-                    // Pause during playback if configured
-                    if (config.PauseQueueDuringPlayback)
-                    {
-                        while (HasActiveVideoSessions() && !ct.IsCancellationRequested)
-                        {
-                            _logger.LogDebug("Queue paused during playback, waiting...");
-                            await Task.Delay(10000, ct);
-                        }
-                    }
-
-                    // Jellyfin starts this worker before it has looked for ffmpeg, so jobs restored
-                    // from the last run failed within the first second.
-                    for (var i = 0; i < 120 && !_videoProcessor.ServerKnowsFFmpeg; i++)
-                        await Task.Delay(1000, ct);
-
-                    // Check Docker service is available
-                    // A container update or a reboot takes minutes; failing at once emptied the
-                    // whole queue in that time, one job after the other.
-                    var giveUpAt = DateTime.UtcNow + ServiceOutageTolerance;
-                    var available = await _httpUpscaler.IsServiceAvailableAsync(ct);
-                    while (!available && DateTime.UtcNow < giveUpAt)
-                    {
-                        _logger.LogWarning("AI service unavailable; queue job {JobId} waits", job.JobId);
-                        await Task.Delay(TimeSpan.FromSeconds(30), ct);
-                        _httpUpscaler.InvalidateHealthCache();
-                        available = await _httpUpscaler.IsServiceAvailableAsync(ct);
-                    }
-                    ct.ThrowIfCancellationRequested();
-                    if (!available)
-                    {
-                        _queue.Complete(job.JobId, false, "AI service unavailable");
-                        _logger.LogWarning("Queue job {JobId} failed: AI service unavailable", job.JobId);
+                        _logger.LogWarning("Queue job {JobId} failed: {Error}", job.JobId, obstacle);
+                        _videoProcessor.ReportNotStarted(job, obstacle);
+                        _queue.Complete(job.JobId, false, obstacle);
                         continue;
                     }
 
@@ -150,7 +118,7 @@ namespace JellyfinUpscalerPlugin.Services
                         job.InputPath,
                         job.OutputPath,
                         job.Options ?? new VideoProcessingOptions(),
-                        ct);
+                        stop.Token);
 
                     // Stopped by the shutdown, not finished: keep it so the next start runs it again.
                     if (!result.Success && ct.IsCancellationRequested) break;
@@ -170,6 +138,10 @@ namespace JellyfinUpscalerPlugin.Services
                 {
                     break;
                 }
+                catch (OperationCanceledException) when (job != null)
+                {
+                    _queue.Complete(job.JobId, false, "Cancelled");
+                }
                 catch (Exception ex)
                 {
                     _logger.LogError(ex, "Queue worker error processing job {JobId}", job?.JobId ?? "unknown");
@@ -183,6 +155,41 @@ namespace JellyfinUpscalerPlugin.Services
             }
 
             _logger.LogInformation("Queue worker loop stopped");
+        }
+
+        /// <summary>
+        /// Hold a job until it can run and note on it what it waits for. Returns why it cannot run,
+        /// or null.
+        /// </summary>
+        internal async Task<string?> WaitUntilReadyAsync(QueuedJob job, bool pauseDuringPlayback, CancellationToken ct)
+        {
+            Task Wait(string reason, int seconds)
+            {
+                if (job.WaitingFor != reason) _logger.LogInformation("Queue job {JobId} waits: {Reason}", job.JobId, reason);
+                job.WaitingFor = reason;
+                return DelayAsync(TimeSpan.FromSeconds(seconds), ct);
+            }
+
+            while (pauseDuringPlayback && HasActiveVideoSessions())
+                await Wait("playback", 10);
+
+            // Jellyfin starts this worker before it has looked for ffmpeg, so jobs restored
+            // from the last run failed within the first second.
+            for (var i = 0; i < 120 && !_videoProcessor.ServerKnowsFFmpeg; i++)
+                await Wait("ffmpeg", 1);
+
+            // A container update or a reboot takes minutes; failing at once emptied the
+            // whole queue in that time, one job after the other.
+            var available = await _httpUpscaler.IsServiceAvailableAsync(ct);
+            for (var i = 0; i < 20 && !available; i++)
+            {
+                await Wait("service", 30);
+                _httpUpscaler.InvalidateHealthCache();
+                available = await _httpUpscaler.IsServiceAvailableAsync(ct);
+            }
+            ct.ThrowIfCancellationRequested();
+            job.WaitingFor = null;
+            return available ? null : "The AI service did not answer for ten minutes";
         }
 
         /// <summary>

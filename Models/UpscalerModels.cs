@@ -164,22 +164,6 @@ namespace JellyfinUpscalerPlugin.Models
         public Dictionary<string, object> Metrics { get; set; } = new();
     }
 
-    /// <summary>
-    /// Video processing metrics
-    /// </summary>
-    public class VideoProcessingMetrics
-    {
-        public string JobId { get; set; } = "";
-        public TimeSpan ProcessingTime { get; set; }
-        public string InputResolution { get; set; } = "";
-        public string OutputResolution { get; set; } = "";
-        public string Model { get; set; } = "";
-        public int Scale { get; set; }
-        public ProcessingMethod Method { get; set; }
-        public bool Success { get; set; }
-        public DateTime Timestamp { get; set; }
-    }
-
     public class PerformanceMetrics
     {
         public string ModelName { get; set; } = "";

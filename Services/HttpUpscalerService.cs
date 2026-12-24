@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Net.Http;
@@ -302,6 +303,22 @@ namespace JellyfinUpscalerPlugin.Services
             {
                 _modelLoadSemaphore.Release();
             }
+        }
+
+        /// <summary>The first of the models that can be made active, or the reason why none can.</summary>
+        public async Task<(string? Model, string? Error)> EnsureAnyModelAsync(IEnumerable<string> models, CancellationToken cancellationToken)
+        {
+            string? firstError = null;
+            foreach (var model in models)
+            {
+                string? error;
+                try { error = await EnsureModelAsync(model, cancellationToken); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { error = ex.Message; }
+                if (error == null) return (model, null);
+                _logger.LogWarning("Model {Model} could not be loaded: {Error}", model, error);
+                firstError ??= $"{model}: {error}";
+            }
+            return (null, firstError ?? "no usable model is selected");
         }
 
         /// <summary>

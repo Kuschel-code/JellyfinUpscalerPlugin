@@ -1546,11 +1546,17 @@ namespace JellyfinUpscalerPlugin.Controllers
         {
             try
             {
-                var jobs = _videoProcessor.GetActiveJobs();
-                // v1.8.3.20 - folded into the SAME response rather than a new endpoint: the
-                // dashboard needs both to render one status line, and two polls for one line
-                // would double the request rate for no benefit.
-                return Ok(new { success = true, jobs = jobs, history = _videoProcessor.GetCompletionSummary() });
+                // One response for the whole Jobs tab and the dashboard line: polling waiting,
+                // running and finished jobs separately would triple the request rate.
+                return Ok(new
+                {
+                    success = true,
+                    jobs = _videoProcessor.GetActiveJobs(),
+                    waiting = _processingQueue.Waiting(),
+                    queuePaused = _processingQueue.IsPaused,
+                    finished = _videoProcessor.GetFinishedJobs(),
+                    history = _videoProcessor.GetCompletionSummary()
+                });
             }
             catch (Exception ex)
             {
@@ -1849,12 +1855,12 @@ namespace JellyfinUpscalerPlugin.Controllers
             };
 
             var jobId = Guid.NewGuid().ToString("N")[..12];
-            var enqueued = _processingQueue.Enqueue(jobId, inputPath, effectiveOutput, options, priority, itemName);
+            var job = _processingQueue.Enqueue(jobId, inputPath, effectiveOutput, options, priority, itemName);
 
-            if (!enqueued)
+            if (job == null)
                 return StatusCode(429, new { success = false, error = "Queue is full" });
 
-            return Ok(new { success = true, job_id = jobId, position = _processingQueue.QueueSize });
+            return Ok(new { success = true, job_id = job.JobId, already_queued = job.JobId != jobId, position = _processingQueue.QueueSize });
         }
 
         /// <summary>Cancel a pending queued job.</summary>

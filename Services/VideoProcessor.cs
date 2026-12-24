@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.MediaEncoding;
 using FFMpegCore;
 using JellyfinUpscalerPlugin.Models;
@@ -21,7 +22,7 @@ namespace JellyfinUpscalerPlugin.Services
         private readonly IMediaEncoder _mediaEncoder;
         private readonly UpscalerCore _upscalerCore;
         private readonly HttpUpscalerService _httpUpscalerService;
-        private readonly LibraryScanHelper _libraryScanHelper;
+        private readonly ILibraryMonitor _libraryMonitor;
         private readonly UpscalerProgressHub _progressHub;
 
         // Sub-services
@@ -35,19 +36,14 @@ namespace JellyfinUpscalerPlugin.Services
         private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ProcessingJob> _activeJobs = new();
         private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource> _jobCancellationTokens = new();
         private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _pausedJobs = new();
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, VideoProcessingMetrics> _performanceHistory = new();
 
         // Processing queue for concurrent streams
         private readonly SemaphoreSlim _processingSemaphore;
-        private readonly Timer? _statisticsTimer;
 
         private string _ffmpegPath = string.Empty;
         private string _ffprobePath = string.Empty;
 
         private PluginConfiguration Config => Plugin.Instance?.Configuration ?? new PluginConfiguration();
-
-        private static readonly TimeSpan SemaphoreTimeout = TimeSpan.FromMinutes(30);
-        private const int StatisticsIntervalSeconds = 10;
 
         public VideoProcessor(
             ILogger<VideoProcessor> logger,
@@ -55,14 +51,14 @@ namespace JellyfinUpscalerPlugin.Services
             UpscalerCore upscalerCore,
             HttpUpscalerService httpUpscalerService,
             UpscalerProgressHub progressHub,
-            LibraryScanHelper libraryScanHelper,
+            ILibraryMonitor libraryMonitor,
             IHttpClientFactory httpClientFactory)
         {
             _logger = logger;
             _mediaEncoder = mediaEncoder;
             _upscalerCore = upscalerCore;
             _httpUpscalerService = httpUpscalerService;
-            _libraryScanHelper = libraryScanHelper;
+            _libraryMonitor = libraryMonitor;
             _progressHub = progressHub;
 
             // Limit concurrent processing based on hardware
@@ -97,15 +93,7 @@ namespace JellyfinUpscalerPlugin.Services
                 _activeJobs,
                 _jobCancellationTokens,
                 _pausedJobs,
-                _performanceHistory,
                 _strategySelector);
-
-            // Initialize statistics timer
-            if (Config.EnablePerformanceMetrics)
-            {
-                _statisticsTimer = new Timer(_jobManager.UpdateStatistics, null,
-                    TimeSpan.FromSeconds(StatisticsIntervalSeconds), TimeSpan.FromSeconds(StatisticsIntervalSeconds));
-            }
 
             _logger.LogInformation("VideoProcessor initialized with FFmpeg integration");
         }
@@ -211,14 +199,15 @@ namespace JellyfinUpscalerPlugin.Services
 
             var partialPath = PartialOutput.PathFor(outputPath);
             var semaphoreAcquired = false;
+            VideoProcessingResult result;
             try
             {
-                if (!await _processingSemaphore.WaitAsync(SemaphoreTimeout, cts.Token))
-                {
-                    _logger.LogWarning("Video processing timed out waiting for semaphore: {FileName}", Path.GetFileName(inputPath));
-                    return new VideoProcessingResult { Success = false, Error = "Processing queue timeout - too many concurrent jobs" };
-                }
+                // No time limit: the film ahead of this one can take hours, and giving up after
+                // 30 minutes failed every job that was started during the nightly scan.
+                job.Phase = "Waiting for the job before it";
+                await _processingSemaphore.WaitAsync(cts.Token);
                 semaphoreAcquired = true;
+                job.Phase = "";
                 _logger.LogInformation("Starting video processing: {FileName}", Path.GetFileName(inputPath));
 
                 // Late-resolve FFmpeg/FFprobe in case MediaEncoder wasn't ready at plugin-singleton construction.
@@ -244,43 +233,13 @@ namespace JellyfinUpscalerPlugin.Services
 
                 // 3b. Model fallback chain: try primary model, fall back to alternatives
                 var modelChain = _strategySelector.BuildVideoModelChain(optimizedOptions.Model);
-                bool modelLoaded = false;
-                foreach (var candidateModel in modelChain)
+                var (model, modelError) = await _httpUpscalerService.EnsureAnyModelAsync(modelChain, cts.Token);
+                // Without a model every /upscale is refused, so the job could never complete (#70/#72).
+                if (model == null) throw new InvalidOperationException($"No AI model could be loaded ({modelError})");
+                if (model != optimizedOptions.Model)
                 {
-                    try
-                    {
-                        var success = await _httpUpscalerService.EnsureModelLoadedAsync(candidateModel, cts.Token);
-                        if (success)
-                        {
-                            modelLoaded = true;
-                            if (candidateModel != optimizedOptions.Model)
-                            {
-                                _logger.LogInformation("Model fallback: {Original} -> {Fallback}", optimizedOptions.Model, candidateModel);
-                                optimizedOptions.Model = candidateModel;
-                            }
-                            break;
-                        }
-                        _logger.LogWarning("Failed to load model {Model}, trying next in fallback chain", candidateModel);
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        _logger.LogWarning(ex, "Model {Model} failed to load, trying next", candidateModel);
-                    }
-                }
-
-                if (!modelLoaded)
-                {
-                    // v1.7.10 - fail fast instead of grinding to 95% and hanging: with no model
-                    // loaded every /upscale returns 400, so the job can never complete (#70/#72).
-                    _logger.LogError("No AI model could be loaded (tried: {Chain}) - aborting {File}",
-                        string.Join(", ", modelChain), Path.GetFileName(inputPath));
-                    job.Status = ProcessingStatus.Failed;
-                    job.EndTime = DateTime.UtcNow;
-                    await _progressHub.SendJobCompleted(job.Id, Path.GetFileName(inputPath), false,
-                        "No AI model could be loaded - load a model first (Dashboard -> Models), then re-run.");
-                    _ = _upscalerCore.SendWebhookAsync("failure", Path.GetFileName(inputPath), false, "No AI model could be loaded")
-                        .ContinueWith(t => _logger.LogWarning(t.Exception, "Webhook notification failed"), TaskContinuationOptions.OnlyOnFaulted);
-                    return new VideoProcessingResult { Success = false, Error = "No AI model could be loaded - load a model first (Dashboard -> Models)." };
+                    _logger.LogInformation("Model fallback: {Original} -> {Fallback}", optimizedOptions.Model, model);
+                    optimizedOptions.Model = model;
                 }
 
                 // A loaded fallback may have a different scale from the original choice.
@@ -296,59 +255,24 @@ namespace JellyfinUpscalerPlugin.Services
 
                 // 6. Execute processing
                 job.Status = ProcessingStatus.Processing;
-                var result = await _methodExecutor.ExecuteProcessingAsync(inputPath, partialPath, job, inputFrames, cts.Token); // v1.8.3.1: job's linked cancel token (cts), not the bare param, so jobs/{id}/cancel actually reaches the pipeline
+                result = await _methodExecutor.ExecuteProcessingAsync(inputPath, partialPath, job, inputFrames, cts.Token); // v1.8.3.1: job's linked cancel token (cts), not the bare param, so jobs/{id}/cancel actually reaches the pipeline
 
                 if (result.Success) PartialOutput.Commit(partialPath, outputPath);
                 result.OutputPath = outputPath;
 
                 job.Status = result.Success ? ProcessingStatus.Completed : ProcessingStatus.Failed;
-                job.EndTime = DateTime.UtcNow;
-                job.Result = result;
-
-                // 7. Update performance history
-                _jobManager.UpdatePerformanceHistory(job);
-
-                await _progressHub.SendJobCompleted(job.Id, Path.GetFileName(inputPath), result.Success, result.Error);
-
-                // 8. Fire webhook notification (fire-and-forget with error logging)
-                if (result.Success)
-                {
-                    _ = _upscalerCore.SendWebhookAsync("complete", Path.GetFileName(inputPath), true)
-                        .ContinueWith(t => _logger.LogWarning(t.Exception, "Webhook notification failed"), TaskContinuationOptions.OnlyOnFaulted);
-                }
-                else
-                {
-                    _ = _upscalerCore.SendWebhookAsync("failure", Path.GetFileName(inputPath), false, result.Error)
-                        .ContinueWith(t => _logger.LogWarning(t.Exception, "Webhook notification failed"), TaskContinuationOptions.OnlyOnFaulted);
-                }
-
-                // 9. Trigger library scan for new upscaled file
-                if (result.Success && !string.IsNullOrEmpty(outputPath))
-                {
-                    await _libraryScanHelper.ScanUpscaledFile(inputPath, outputPath);
-                }
-
-                _logger.LogInformation("Video processing completed: {Success}, Time: {Duration}s",
-                    result.Success, job.ProcessingDuration.TotalSeconds.ToString("F1"));
-
-                return result;
             }
             catch (OperationCanceledException)
             {
                 _logger.LogInformation("Video processing cancelled: {JobId}", jobId);
                 job.Status = ProcessingStatus.Cancelled;
-                return new VideoProcessingResult { Success = false, Error = "Processing cancelled" };
+                result = new VideoProcessingResult { Success = false, Error = "Processing cancelled" };
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Video processing failed: {JobId}", jobId);
                 job.Status = ProcessingStatus.Failed;
-                job.Error = ex.Message;
-
-                _ = _upscalerCore.SendWebhookAsync("failure", Path.GetFileName(inputPath), false, ex.Message)
-                    .ContinueWith(t => _logger.LogWarning(t.Exception, "Webhook notification failed"), TaskContinuationOptions.OnlyOnFaulted);
-
-                return new VideoProcessingResult { Success = false, Error = ex.Message };
+                result = new VideoProcessingResult { Success = false, Error = ex.Message };
             }
             finally
             {
@@ -380,18 +304,43 @@ namespace JellyfinUpscalerPlugin.Services
                 UpscalerProgressHub.ClearFrameProgress(jobId); // v1.7.10 - clean frame-progress cache on every terminal path (cancel/exception too)
                 UpscalerProgressHub.ClearExtractionProgress(jobId); // v1.7.11 - same for the extraction-phase cache
             }
+
+            await FinishAsync(job, result);
+            return result;
         }
+
+        /// <summary>Every way a job can end leads here, so none is missing from the list.</summary>
+        internal async Task FinishAsync(ProcessingJob job, VideoProcessingResult result)
+        {
+            job.EndTime = DateTime.UtcNow;
+            var name = Path.GetFileName(job.InputPath);
+            _jobManager.Finish(name, job.Status, result.Success ? null : result.Error, job.OptimizedOptions.Model, job.ProcessingDuration);
+            _logger.LogInformation("Video job {Status} after {Duration}s: {FileName}",
+                job.Status, job.ProcessingDuration.TotalSeconds.ToString("F1"), name);
+            if (job.Status == ProcessingStatus.Cancelled) return;
+
+            await _progressHub.SendJobCompleted(job.Id, name, result.Success, result.Error);
+            _ = _upscalerCore.SendWebhookAsync(result.Success ? "complete" : "failure", name, result.Success, result.Success ? null : result.Error)
+                .ContinueWith(t => _logger.LogWarning(t.Exception, "Webhook notification failed"), TaskContinuationOptions.OnlyOnFaulted);
+
+            // Libraries without real-time monitoring, and many network shares, never notice the
+            // new file on their own.
+            if (result.Success) _libraryMonitor.ReportFileSystemChanged(job.OutputPath);
+        }
+
+        /// <summary>A queued job that failed before it reached <see cref="ProcessVideoAsync"/>.</summary>
+        internal void ReportNotStarted(QueuedJob job, string error) =>
+            _jobManager.Finish(job.ItemName, ProcessingStatus.Failed, error, null, TimeSpan.Zero);
+
+        /// <summary>The last jobs that ended, newest first.</summary>
+        public IReadOnlyList<object> GetFinishedJobs() => _jobManager.GetFinishedJobs();
 
         /// <summary>
         /// Get all active processing jobs
         /// </summary>
         public List<object> GetActiveJobs() => _jobManager.GetActiveJobs();
 
-        /// <summary>
-        /// v1.8.3.20 - counts and last timestamp of FINISHED jobs. GetActiveJobs cannot
-        /// answer this: a job is removed from _activeJobs in the finally block below, on
-        /// every terminal path. See VideoJobManager.GetCompletionSummary.
-        /// </summary>
+        /// <summary>How many jobs ended since the server started, and when the last one did.</summary>
         public object GetCompletionSummary() => _jobManager.GetCompletionSummary();
 
         /// <summary>
@@ -414,8 +363,6 @@ namespace JellyfinUpscalerPlugin.Services
         /// </summary>
         public void Dispose()
         {
-            _statisticsTimer?.Dispose();
-
             foreach (var kvp in _jobCancellationTokens)
             {
                 try { kvp.Value?.Cancel(); }

@@ -23,7 +23,6 @@ namespace JellyfinUpscalerPlugin
             // ModelManager removed in v1.6.1.17 - was registered but never consumed (dead code).
             // Live model catalog is fetched dynamically via HttpUpscalerService.GetModelsAsync().
             serviceCollection.AddSingleton<UpscalerProgressHub>();
-            serviceCollection.AddSingleton<LibraryScanHelper>();
 
             // v1.8.3.35 - adds the player script tag to index.html as Jellyfin serves it,
             // so the player button no longer needs write access to the web folder (#75).
