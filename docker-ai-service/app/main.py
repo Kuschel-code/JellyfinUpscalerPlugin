@@ -36,7 +36,7 @@ import httpx
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Request, Body
 from fastapi.responses import Response, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from .runtime_paths import service_path
+from .runtime_paths import service_path, write_problem
 from app.hdr_contract import PNG_SIGNATURE, require_pq, require_rgb16_png, reject_realtime_hdr
 
 # Try to import ONNX Runtime (optional)
@@ -117,10 +117,9 @@ def _attach_buffer_to_uvicorn():
 
 # Paths — env-var overrides allow running outside Docker (e.g. CI unit tests)
 MODELS_DIR = service_path("models")
-CACHE_DIR = service_path("cache")
 STATIC_DIR = service_path("static")
 # CONFIG_DIR — PERSISTENT auth/config state (managed API tokens). Deliberately
-# separate from the wipe-able CACHE_DIR and from MODELS_DIR; mount as its own volume.
+# separate from MODELS_DIR; mount as its own volume.
 CONFIG_DIR = service_path("config")
 
 from . import token_store  # hashed, persistent multi-token store (lazy expiry)
@@ -350,6 +349,7 @@ _download_locks_guard = threading.Lock()
 # and returns a job id the caller polls via /models/download-status/{id}.
 _download_jobs: dict[str, dict] = {}
 _download_jobs_guard = threading.Lock()
+_download_errors: dict[str, str] = {}  # model -> why its last download failed
 
 # AVAILABLE_MODELS mutations (upload, delete) are serialised by _model_lock.
 # The /models list endpoint takes a snapshot under _model_lock to prevent
@@ -2041,7 +2041,9 @@ async def lifespan(app: FastAPI):
     
     # Create directories
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    for folder in (MODELS_DIR, CONFIG_DIR):
+        if problem := write_problem(folder):
+            logger.warning(" ".join(problem))
 
     # Restore custom/imported models from their sidecar files (v1.8.3.7 —
     # previously they vanished from the catalog on every restart).
@@ -3162,6 +3164,15 @@ def _is_allowed_download_url(url: str) -> bool:
     return parsed.scheme == "https" and parsed.hostname in _ALLOWED_DOWNLOAD_HOSTS
 
 
+def _download_failed(model_name: str, reason) -> bool:
+    """Log why a model could not be downloaded and keep it for the reply to the caller."""
+    problem = write_problem(MODELS_DIR)
+    reason = " ".join(problem) if problem else str(reason) or type(reason).__name__
+    _download_errors[model_name] = reason
+    logger.error(f"Failed to download model {model_name}: {reason}")
+    return False
+
+
 async def _stream_to_file(url: str, temp_path: Path, progress_cb=None) -> None:
     """Stream url into temp_path. The caller has already checked the URL."""
     async with httpx.AsyncClient(timeout=600.0, follow_redirects=True) as dl_client:
@@ -3223,8 +3234,7 @@ async def _download_ncnn_model(model_name: str, model_info: dict, progress_cb=No
             logger.info(f"Model {model_name} downloaded and sha256 verified")
             return True
         except Exception as e:
-            logger.error(f"Failed to download model {model_name}: {e}")
-            return False
+            return _download_failed(model_name, e)
         finally:
             temp_zip.unlink(missing_ok=True)
 
@@ -3238,14 +3248,12 @@ async def download_model(model_name: str, progress_cb=None) -> bool:
     for every catalog model, and a 300 MB fetch with no feedback reads as a hang.
     """
     if model_name not in AVAILABLE_MODELS:
-        logger.error(f"Unknown model: {model_name}")
-        return False
+        return _download_failed(model_name, "unknown model")
 
     model_info = AVAILABLE_MODELS[model_name]
 
     if not model_info.get("available", True):
-        logger.error(f"Model {model_name} is not yet available for download")
-        return False
+        return _download_failed(model_name, "this model has no download")
 
     # Report an ncnn model "ready" only when its .param/.bin pair is really there.
     if model_info.get("type") == "ncnn":
@@ -3253,8 +3261,7 @@ async def download_model(model_name: str, progress_cb=None) -> bool:
         if problem and model_info.get("ncnn_files"):
             return await _download_ncnn_model(model_name, model_info, progress_cb)
         if problem:
-            logger.error(problem)
-            return False
+            return _download_failed(model_name, problem)
         logger.info(f"Model {model_name}: ncnn files already in place")
         return True
 
@@ -3319,11 +3326,9 @@ async def download_model(model_name: str, progress_cb=None) -> bool:
             return True
 
         except Exception as e:
-            logger.error(f"Failed to download model {model_name}: {e}")
             # Only clean up temp file — never delete a pre-existing valid model
-            if temp_path.exists():
-                temp_path.unlink()
-            return False
+            temp_path.unlink(missing_ok=True)
+            return _download_failed(model_name, e)
 
 
 # DnnSuperResImpl mutates its input and intermediate buffers during forward().
@@ -5048,6 +5053,9 @@ async def doctor():
         passthrough_ok = gpu_active
         pt_detail = f"Native {platform.system()} runtime. Container device mapping does not apply."
 
+    # The published image for this backend: NVIDIA is the plain tag, WSL2 uses the Intel one.
+    image = {"nvidia": "docker7", "intel-wsl2": "docker7-intel"}.get(backend, f"docker7-{backend}")
+
     # Per-backend device-passthrough fix line (reused by checks 2 & 3).
     device_fix = {
         "nvidia": "Grant the GPU: compose `deploy.resources.reservations.devices: "
@@ -5106,15 +5114,15 @@ async def doctor():
     elif backend == "cpu":
         checks.append({"check": "gpu_provider_active", "status": "warn",
                        "detail": "running on CPU (CPU image / no GPU image selected)",
-                       "fix": "This is CPU-only upscaling. For GPU, pull "
-                              "`docker7-<nvidia|amd|intel|...>` and pass the device "
+                       "fix": "This is CPU-only upscaling. For a GPU, pull `docker7` (NVIDIA), "
+                              "`docker7-intel`, `docker7-amd` or `docker7-vulkan` and pass the device "
                               "(see device_passthrough)."})
     else:
         checks.append({"check": "gpu_provider_active", "status": "fail",
                        "detail": f"on CPU though backend '{backend}' was detected; "
                                  f"providers={providers}",
                        "fix": state.gpu_unavailable_reason or
-                              f"Pull `docker7-{backend}` and pass the device "
+                              f"Pull `{image}` and pass the device "
                               f"(see device_passthrough)."})
 
     # 3) device_passthrough — the GPU device reaches the container.
@@ -5171,7 +5179,7 @@ async def doctor():
                        "detail": f"GPU requested but only {sorted(avail)} available",
                        "fix": "Wrong/shadowed onnxruntime: a plain `onnxruntime` installed "
                               "next to the vendor build shadows it (Azure/CPU only) → silent "
-                              "CPU fallback. Pull the clean `docker7-<backend>` image."})
+                              f"CPU fallback. Pull the clean `{image}` image."})
     else:
         checks.append({"check": "onnx_provider_pkg", "status": "ok",
                        "detail": f"available EPs: {sorted(avail)}", "fix": None})
@@ -5184,6 +5192,16 @@ async def doctor():
                        "status": "fail" if rocm_err else "ok",
                        "detail": rocm_err or "libonnxruntime_providers_rocm.so resolves its ROCm libraries",
                        "fix": _rocm_unavailable_reason() if rocm_err else None})
+
+    # 4c) storage - without a writable models folder no model can be downloaded; a locked config
+    #     folder only loses the API keys that were created in the plugin.
+    models, config = write_problem(MODELS_DIR), write_problem(CONFIG_DIR)
+    if problem := models or config:
+        checks.append({"check": "storage", "status": "fail" if models else "warn",
+                       "detail": problem[0], "fix": problem[1]})
+    else:
+        checks.append({"check": "storage", "status": "ok",
+                       "detail": f"{MODELS_DIR} and {CONFIG_DIR} are writable", "fix": None})
 
     # 5) api_token — auth is configured (a token, or explicit disable).
     api_token_env = os.getenv("API_TOKEN", "")
@@ -5371,7 +5389,7 @@ async def download_model_endpoint(model_name: str = Form(...), request: Request 
             raise HTTPException(status_code=409, detail=problem)
     success = await download_model(model_name)
     if not success:
-        raise HTTPException(status_code=500, detail="Failed to download model")
+        raise HTTPException(status_code=500, detail=f"Failed to download model {model_name}: {_download_errors.get(model_name)}")
     
     size_mb = _model_size_mb(model_name)
 
@@ -5404,11 +5422,7 @@ async def _run_download_job(job_id: str, model_name: str):
                 job["status"] = "completed" if ok else "failed"
                 job["size_mb"] = round(size_mb, 2)
                 if not ok:
-                    job["error"] = (
-                        ncnn_missing_files_message(model_name)
-                        if AVAILABLE_MODELS.get(model_name, {}).get("type") == "ncnn"
-                        else None
-                    ) or "download returned failure"
+                    job["error"] = _download_errors.get(model_name) or "download returned failure"
         if ok:
             _invalidate_models_cache()
     except Exception as e:
@@ -5499,7 +5513,7 @@ async def load_model_endpoint(
         logger.info(f"Model {model_name} not downloaded — auto-downloading...")
         dl_success = await download_model(model_name)
         if not dl_success:
-            raise HTTPException(status_code=500, detail=f"Failed to auto-download model {model_name}")
+            raise HTTPException(status_code=500, detail=f"Failed to download model {model_name}: {_download_errors.get(model_name)}")
 
     # Save previous GPU state for rollback on failure
     prev_use_gpu = state.use_gpu
@@ -5517,7 +5531,7 @@ async def load_model_endpoint(
         state.use_gpu = prev_use_gpu
         state.gpu_device_id = prev_device_id
         logger.error(f"Model load failed: {state.last_load_error}")
-        raise HTTPException(status_code=500, detail="Failed to load model. Check server logs for details.")
+        raise HTTPException(status_code=500, detail=f"Failed to load model {model_name}: {state.last_load_error}")
 
     _invalidate_models_cache()
     return {
