@@ -175,6 +175,6 @@ jobs:
           git add docker-ai-service/*.lock
           git diff --cached --quiet && { echo 'no lock changes'; exit 0; }
           git commit -m 'ci: refresh requirements locks (resolved in the real base images)'
-          # main may have moved while the matrix ran (releases, other cron jobs)
-          git pull --rebase --autostash origin main
+          # the branch may have moved while the matrix ran (releases, other cron jobs)
+          git pull --rebase --autostash origin "$GITHUB_REF_NAME"
           git push
