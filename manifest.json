@@ -2,12 +2,20 @@
   {
     "guid": "f87f700e-679d-43e6-9c7c-b3a410dc3f22",
     "name": "AI Upscaler Plugin",
-    "description": "AI-powered video upscaling plugin with Docker microservice architecture. Features automated hardware benchmarking, intelligent fallback system, pre-processing cache, and sidebar integration.",
+    "description": "Upscales films of your libraries with an AI service on your own hardware and writes the result next to the original, which is never changed. In the browser it also sharpens during playback, without a server. Automatic mode picks a model that fits the film and the hardware. Works with NVIDIA, Intel and AMD graphics or the processor, in Docker or as a program on Windows, Mac and Linux.",
     "imageUrl": "https://raw.githubusercontent.com/Kuschel-code/JellyfinUpscalerPlugin/main/thumb.png",
-    "overview": "Revolutionary AI upscaling plugin with Docker-based AI processing. Eliminates native DLL conflicts. Features comparison view, TV remote optimization, and sidebar integration.",
+    "overview": "Makes films and series sharper with AI, in advance or while you watch.",
     "owner": "Kuschel-code",
     "category": "Video Enhancement",
     "versions": [
+      {
+        "version": "1.8.3.44",
+        "changelog": "v1.8.3.44: Films run straight from ffmpeg through the AI into the new file and need no temporary space any more. Automatic mode also decides for the nightly scan, looks at the hardware and says why it chose a model. New from the alpha: setup check, comparison of ten seconds in motion, own model and quality for each library, Smart Night Mode, and the AI service without Docker on Windows, Mac and Linux. Fixed: Restore faces and Quality have an effect on films. A film is done only once, new files appear in Jellyfin at once, failed and waiting jobs stay in the list with their reason, and a job stops instead of writing a film that was only enlarged. Docker: the container finds the group of the graphics card and the owner of its folders itself. Remove user: and group_add: from your compose file, then run docker compose pull and docker compose up -d. Removed, because it had no effect or no working download: multi-frame models, frame interpolation, quality metrics, grain management, the pre-processing cache and 22 models. Saved settings are kept. Requires Jellyfin 12.0 or newer. Tested on Linux with the processor and Intel HD Graphics. NVIDIA, AMD, Intel Arc, HDR on a screen and TV apps were not available for testing.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.8.3.44/JellyfinUpscalerPlugin-1.8.3.44.zip",
+        "checksum": "bf6f3470dd575fd4ce13a2defeab8215",
+        "timestamp": "2026-12-26T03:52:24Z"
+      },
       {
         "version": "1.8.3.43",
         "changelog": "v1.8.3.43: Fixes for upscaled videos, the queue and access rights. Upscaled videos keep their colours (they were converted with the wrong matrix and not tagged, so HD looked shifted), their audio sync, aspect ratio, rotation, all audio tracks and subtitles. A failed or cancelled job no longer deletes an earlier result. With Persist queue across restarts turned on (it is off by default), the queue now really continues after a server restart. Security: starting and cancelling jobs, listing jobs and reading frames from library items now require an administrator; any signed-in user could do that before. API scripts that use a viewer account need an administrator's key. Saving while the AI service is offline keeps the selected model, settings export and import are complete, and the copy output codec, which stored PNG frames, is replaced by libx264. The plugin works with the current AI service container; fixes in the service itself come with the 1.8.3.43 Docker images, which are published separately. Alpha testers: this update replaces the alpha and does not contain its setup wizard, video comparison, library profiles or night mode. Requires Jellyfin 12.0 or newer. GPU, HDR and TV app playback remain unverified.",
@@ -394,7 +402,7 @@
       },
       {
         "version": "1.7.7.0",
-        "changelog": "v1.7.7: Docker Self-Verification Hardening. Structural completion of the Intel-Arc saga (#45/#66/#67/#69). A dedicated docker-ai-service deep-analysis found no acute bugs left but the MISSING VERIFICATION LAYER that let the whole saga's bug class slip through: no Dockerfile checked at build time whether its expected ONNX provider was actually installed. That gap shipped the v1.7.5 Intel bug (plain onnxruntime built fine, no OpenVINO EP, ran on CPU while dashboard showed GPU). FIX: (1) Dockerfile (NVIDIA) + Dockerfile.intel now assert CUDAExecutionProvider / OpenVINOExecutionProvider after pip install - HARD-FAIL (exit 1) if missing, so a broken GPU image cannot be published. (2) Dockerfile.amd gets a warn-only assert (exit 0, since CPU is a valid AMD fallback when ROCm wheels are yanked) that makes the silent CPU fallback visible in the build log. (3) entrypoint.sh detect_backend() now knows WSL2 /dev/dxg so the startup banner no longer falsely says 'Backend: cpu' on WSL2 setups where main.py correctly detects the GPU. C# Plugin DLL bit-identical to v1.7.6 - all changes in docker-ai-service. Tests 123/123 unchanged. v1.7.x configs bit-compatible.",
+        "changelog": "v1.7.7: Docker Self-Verification Hardening. Structural completion of the Intel-Arc saga. Build-time provider asserts: Dockerfile (NVIDIA) + Dockerfile.intel HARD-FAIL the build if CUDAExecutionProvider / OpenVINOExecutionProvider is missing - a broken GPU image (like the v1.7.5 Intel bug) can no longer be published. Dockerfile.amd gets a warn-only assert (CPU is a valid AMD fallback) that makes the silent CPU fallback visible in the build log. entrypoint.sh detect_backend() now knows WSL2 /dev/dxg so the startup banner is consistent with main.py's real detection. C# Plugin DLL bit-identical to v1.7.6 - all changes in docker-ai-service. Tests 123/123. v1.7.x configs bit-compatible.",
         "targetAbi": "10.11.8.0",
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.7.7/JellyfinUpscalerPlugin-v1.7.7.zip",
         "checksum": "293cf50007359df4308bb125227e262e",
@@ -402,7 +410,7 @@
       },
       {
         "version": "1.7.6.0",
-        "changelog": "v1.7.6: Intel OpenVINO Provider Hotfix. Closes the last open Point of issue #69 (Intel Arc GPU detected but inference ran on CPU). Verified empirically via Laurent (FrRene06)'s /gpu-verify output: onnx_providers showed only [AzureExecutionProvider, CPUExecutionProvider] - no OpenVINOExecutionProvider at all. Root cause: requirements-intel.txt had a wrong comment claiming onnxruntime-openvino was deprecated and that plain onnxruntime + system OpenVINO would work; in reality, plain onnxruntime from PyPI does NOT bundle the OpenVINOExecutionProvider, even with system OpenVINO present in the base image. Fix: single-line swap onnxruntime -> onnxruntime-openvino in requirements-intel.txt. After Docker Hub rebuild + container restart, /gpu-verify shows OpenVINOExecutionProvider as active provider and Intel GPU is actually used for inference. C# Plugin DLL bit-identical to v1.7.5 - fix is docker-ai-service-only. Plus AMD build retry (Trivy timeout in v1.7.5 was transient). Tests 123/123 unchanged. v1.7.x configs bit-compatible.",
+        "changelog": "v1.7.6: Intel OpenVINO Provider Hotfix (Issue #69 Point 1). Empirically verified via Laurent's /gpu-verify: onnx_providers had only Azure+CPU, no OpenVINOExecutionProvider. Root cause: requirements-intel.txt installed plain onnxruntime (doesn't bundle OpenVINO EP) instead of onnxruntime-openvino. Fix: single-line swap. After Docker Hub rebuild + restart, OpenVINOExecutionProvider is active and Intel GPU is actually used. C# Plugin DLL bit-identical to v1.7.5. Plus AMD build retry. Tests 123/123. v1.7.x configs bit-compatible.",
         "targetAbi": "10.11.8.0",
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.7.6/JellyfinUpscalerPlugin-v1.7.6.zip",
         "checksum": "d1ff72bada2ae215a0a6f13081e78940",
@@ -410,7 +418,7 @@
       },
       {
         "version": "1.7.5.0",
-        "changelog": "v1.7.5: Non-Admin User Support + 4:3 Aspect-Ratio Fix. Issue #69 driven release. FIX #69 (Auth): audit found 47 of 52 endpoints in UpscalerController were RequiresElevation (admin-only) - including all playback/upscale/queue ops. Normal Jellyfin users could see models but not load or use them. Reclassified 31 endpoints to [Authorize] (authenticated-user OK) while keeping 16 admin-only (server-config, destructive, security-sensitive, global queue). Class-level [Authorize] on UpscalerController ensures all endpoints still require an authenticated session. Per-user GPU-quota deferred to v1.7.6. FIX #69 (Aspect-Ratio): both webgl-upscaler.js and webgpu-ai-realtime.js set canvas-overlay to 100% width/height without object-fit, stretching 4:3 source to 16:9 container. Added object-fit:contain - canvas drawbuffer already has correct aspect, so contain letterboxes correctly. Issue #45 closed as obsolete (same reporter as #66, indirectly fixed in v1.7.4). Tests 123/123 unchanged. v1.7.x configs bit-compatible. Repo now has 0 open issues.",
+        "changelog": "v1.7.5: Non-Admin User Support + 4:3 Aspect-Ratio Fix. Issue #69 driven. FIX #69 (Auth): 31 of 47 admin-only endpoints downgraded to [Authorize] (authenticated-user OK) - playback/upscale/queue/models/jobs were all admin-only before. 16 endpoints remain RequiresElevation (server-config, destructive, security, global). Per-user quota deferred to v1.7.6. FIX #69 (Aspect-Ratio): added object-fit:contain to canvas-overlay in webgl-upscaler.js + webgpu-ai-realtime.js - 4:3 movies no longer stretched. Issue #45 closed as obsolete. Tests 123/123. v1.7.x configs bit-compatible. 0 open issues.",
         "targetAbi": "10.11.8.0",
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.7.5/JellyfinUpscalerPlugin-v1.7.5.zip",
         "checksum": "2066d1204f71ec21369078107b3742af",
@@ -418,7 +426,7 @@
       },
       {
         "version": "1.7.4.0",
-        "changelog": "v1.7.4: Docker-side fixes for two real-world bug reports. ISSUE #67 (eparrish64, 2026-05-19): NVIDIA users hit ONNXRuntimeError INVALID_ARGUMENT at warmup because _resolve_fp16_setting() auto-enables FP16 on Compute Capability >=7.0 GPUs but most catalog ONNX models are FP32-exported. New helper _session_input_is_fp16(session) checks the loaded model's input dtype before the cast in _onnx_infer_tile() and _onnx_infer_multiframe_tile() - FP16 only kicks in when both global flag AND model agree. ISSUE #66 (FrRene06, 2026-05-17): Windows 11 + Docker Desktop + WSL2 + Intel Arc A380 stuck on 'No GPU detected' because Intel-detection only searched /dev/dri/renderD*. New WSL2 detection branch via /dev/dxg + clinfo --list, new _parse_clinfo_intel_name() helper, new commented ai-upscaler-wsl2 section in docker-compose.yml with the verified Arc setup recipe. /gpu-verify endpoint exposes a new wsl2 diagnostics section (is_wsl2_environment, wsl_lib_mounted, ld_library_path). Plus 4 stale issues closed: #49 Vulkan (already supported docker7-vulkan), #64 Select Library (already implemented v1.6.1.14), #62+#63 v1.5.x install bugs (obsolete). C# Plugin DLL bit-identical to v1.7.3.1 - version bump + docker-side patches only. Tests 123/123 unchanged. v1.7.x configs bit-compatible. Repo now has 0 open issues.",
+        "changelog": "v1.7.4: Docker-side fixes. FIX #67 (eparrish64): NVIDIA users got ONNXRuntimeError INVALID_ARGUMENT at warmup - _resolve_fp16_setting() auto-enabled FP16 but most catalog ONNX models are FP32. New _session_input_is_fp16(session) helper guards the cast paths in _onnx_infer_tile() and _onnx_infer_multiframe_tile(). FIX #66 (FrRene06): WSL2+Intel Arc A380 stuck on 'No GPU detected' because Intel-detection only checked /dev/dri/renderD*. New /dev/dxg detection branch via clinfo. New ai-upscaler-wsl2 section in docker-compose.yml. /gpu-verify exposes wsl2 diagnostics. Plus 4 stale issues closed: #49 Vulkan, #64 Select Library, #62+#63 v1.5.x install bugs. C# Plugin DLL bit-identical to v1.7.3.1. Tests 123/123. v1.7.x configs bit-compatible. 0 open issues.",
         "targetAbi": "10.11.8.0",
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.7.4/JellyfinUpscalerPlugin-v1.7.4.zip",
         "checksum": "e917c5744c95385bddc51856d9eb7af2",
@@ -426,7 +434,7 @@
       },
       {
         "version": "1.7.3.1",
-        "changelog": "v1.7.3.1: Hotfix + Interface-Extraction + Adapter Test Coverage. HOTFIX: external v1.7.3 audit caught that GET /Upscaler/js/{name} endpoint was announced as deleted in v1.7.3 release notes but a batch-edit interrupt left it intact - actually deleted now. PHASE D: 2 test seams extracted - IUpscalerCore (minimal interface, VideoFrameProcessor depends on it instead of concrete UpscalerCore) + IUserManagerAdapter (wraps Jellyfin IUserManager+IUserDataManager behind IsAnyUserPlayed(BaseItem), encapsulates fail-open). LibraryUpscaleScanTask now 1-line caller of the adapter. PHASE E: NEW UserManagerAdapterTests.cs with 2 regression-guards (null-item, fail-open-on-exception). POLISH: docs/MODEL-HOSTING.md annotation updated (v1.6.1.18 -> v1.7.3.1, registry size 48 -> 59). Tests 121->123. Build 0/0. v1.7.x configs bit-compatible. Deferred to v1.7.4: PlayCount/Played-flag tests (need Jellyfin.Data package ref) + VideoFrameProcessorTests + ProcessingMethodExecutorTests.",
+        "changelog": "v1.7.3.1: Hotfix + Interface-Extraction. HOTFIX: external audit caught GET /Upscaler/js/{name} endpoint not actually deleted in v1.7.3 (release-note inconsistency). Now deleted. PHASE D: IUpscalerCore + IUserManagerAdapter test seams extracted; VideoFrameProcessor + LibraryUpscaleScanTask refactored to use interfaces. PHASE E: NEW UserManagerAdapterTests with fail-open regression-guard (2 tests). POLISH: docs/MODEL-HOSTING.md size annotation updated. Tests 121->123. v1.7.x configs bit-compatible.",
         "targetAbi": "10.11.8.0",
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.7.3.1/JellyfinUpscalerPlugin-v1.7.3.1.zip",
         "checksum": "186a202933ad95df7210de8604bf4b1f",
@@ -434,7 +442,7 @@
       },
       {
         "version": "1.7.3.0",
-        "changelog": "v1.7.3: Dead-Code Cleanup + Site-Doku-Sync + CI Drift-Prevention. Pure hygiene release - no functional changes. PHASE A: -540 LoC dead code removed (3 unused Service-Classes: TranscodingProfileManager, UpscalerTranscodingHelper-in-UpscalerTranscodingManager.cs, JellyfinConfigHelper + 1 dead DTO UpscalerSettings + 2 dead REST endpoints GET /Upscaler/js/{name} and POST /Upscaler/cache/config). PHASE B: Site-Doku-Sync - site/models.html extended with all 11 missing models (OmniSR/DAT-light/MAN/CRAFT/RestoreFormer++/GPEN/NAFNet), 14 site/*.html brand-version unified from {v1.6.1.17, v1.6.1.21, v1.7.0} to v1.7.3 via new Scripts/sync-site-topbar-versions.ps1. PHASE C: New verify-site-sync CI job catches future drift at PR time. CPUInfo + MemoryInfo kept (transitively reachable via BenchmarkResults). Tests 121/121 unchanged. Build 0/0. v1.7.x configs bit-compatible. Deferred to v1.7.4: Phase D+E (IUpscalerCore + IUserManagerAdapter interfaces + 3 mocked-async tests).",
+        "changelog": "v1.7.3: Dead-Code Cleanup + Site-Doku-Sync + CI Drift-Prevention. -540 LoC dead code (3 services, 1 DTO, 2 endpoints). site/models.html extended with 11 missing v1.7.1+v1.7.2 models. 14 site/*.html brand-version unified to v1.7.3 via new sync script. New verify-site-sync CI job. Tests 121/121. v1.7.x configs bit-compatible. Deferred to v1.7.4: IUpscalerCore + IUserManagerAdapter interfaces + 3 mocked tests.",
         "targetAbi": "10.11.8.0",
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.7.3/JellyfinUpscalerPlugin-v1.7.3.zip",
         "checksum": "5855e84c432dfe8ec329c25bbec65f67",
@@ -442,7 +450,7 @@
       },
       {
         "version": "1.7.2.0",
-        "changelog": "v1.7.2: DoS-Hardening + 6 Wishlist Models + Phase-2 Test Coverage Start. P0: 18 numeric properties get Math.Clamp upper-bounds (was Math.Max with no upper-cap) - closes DoS surface where Settings-Import could write arbitrarily large values. Plus 3 lower-bound drift fixes: RealtimeCaptureWidth (C#=64 vs UI=160), HealthCheckIntervalSeconds (C#=5 vs UI=10), CircuitBreakerResetSeconds (C#=1 vs UI=10). NEW: 6 wishlist models (MAN x2/x4, CRAFT x2/x4, GPEN-512, NAFNet-denoise). Catalog 53->59. NEW: ProcessingQueueTests.cs with 4 regression guards for the v1.7.0 debounce+async persist refactor. POLISH: ProcessingStatus.Analyzing enum value removed (was unreachable). CleanupOldEntriesAsync(ct=default) flows ct through to _cleanupLock.WaitAsync. Tests: 121/121. Build: 0/0. v1.6.x/v1.7.x configs bit-compatible. Deferred to v1.7.3: 3 of 4 Phase-2 mocked-async tests (LibraryUpscaleScanTask, VideoFrameProcessor, ProcessingMethodExecutor) - need IUpscalerCore + IUserManagerAdapter interface extraction first.",
+        "changelog": "v1.7.2: DoS-Hardening + 6 Wishlist Models + Phase-2 Tests Start. 18 numeric properties get Math.Clamp upper-bounds (closes DoS surface in Settings-Import). 3 lower-bound drift fixes (RealtimeCaptureWidth/HealthCheck/CircuitBreakerReset matching UI min). NEW: MAN x2/x4, CRAFT x2/x4, GPEN-512, NAFNet-denoise. Catalog 53->59. NEW: ProcessingQueueTests (4 regression guards for v1.7.0 debounce+async persist). Polish: ProcessingStatus.Analyzing dead-enum removed, CleanupOldEntriesAsync(ct=default) added. 121/121 tests. v1.7.x configs bit-compatible. Deferred to v1.7.3: 3 of 4 async test files.",
         "targetAbi": "10.11.8.0",
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.7.2/JellyfinUpscalerPlugin-v1.7.2.zip",
         "checksum": "51d69be3eeb87af36390b5f97a00f584",
@@ -450,7 +458,7 @@
       },
       {
         "version": "1.7.1.0",
-        "changelog": "v1.7.1: WebGPU AI Realtime + 5 Wishlist Models + Cleanup Closure. NEW: 'AI WebGPU' realtime mode - real Real-ESRGAN compact inference in the browser via onnxruntime-web (Microsoft, MIT) + WebGPU compute backend. Defensive 4-stage fallback to Lanczos. NEW: 5 wishlist models (OmniSR x2/x4, DAT-light x2/x4, RestoreFormer++) - first catalog growth in 9 releases. Catalog: 48 -> 53 models. CLEANUP: RealtimeModeRegistry single source of truth (replaces inline allowlist), VideoFilterService.SupportedPresets (replaces _validFilterPresets array with 5 inline references), generic RegistryDriftLockTests [Theory] (replaces 3 separate HtmlDropdown_* methods, now covers 5 dropdowns). NEW CI: 3-job audit workflow (verify-fallback-sync, audit-tryapply-lambdas, zip-version-check) catches the drift bug classes that escaped 9 prior releases - including the v1.7.0 meta.json-in-ZIP catch. Polish: HttpUpscalerService LogDebug->LogWarning. Tests: 117/117. Build: 0/0. Saved v1.6.x/v1.7.0 configs are bit-compatible. Deferred to v1.7.2: Phase 2 mocked-async tests (need test-DI infra) + remaining polish (6 Clamp-drift, dead enum, _cleanupLock(ct)).",
+        "changelog": "v1.7.1: WebGPU AI Realtime + 5 Wishlist Models + Cleanup Closure. NEW 'AI WebGPU' mode (Real-ESRGAN compact via onnxruntime-web + WebGPU, browser-native AI). 5 new models: OmniSR x2/x4, DAT-light x2/x4, RestoreFormer++ (first catalog growth in 9 releases). RealtimeModeRegistry + VideoFilterService.SupportedPresets close the last 2 drift surfaces. Generic [Theory] HtmlDropdown_MatchesRegistry covers 5 dropdowns. NEW: 3-job CI audit (verify-fallback-sync, tryapply-audit, zip-version-check). HttpUpscalerService LogDebug->Warning. 117/117 tests. v1.6.x/v1.7.0 configs bit-compatible.",
         "targetAbi": "10.11.8.0",
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.7.1/JellyfinUpscalerPlugin-v1.7.1.zip",
         "checksum": "31da32ab8abf29513ee9de76b5c01fd0",
@@ -458,7 +466,7 @@
       },
       {
         "version": "1.7.0.0",
-        "changelog": "v1.7.0: Anime4K Realtime + Adoption Completion + Settings-Import Fix. NEW: real AI-shader realtime upscaling for anime via Anime4K.js library (MIT, jsdelivr CDN). HONESTY: existing 'WebGL' mode renamed 'Lanczos+Sharpen' (was always classical, never AI). RealtimeMode dropdown: 4 honest options - Auto / Lanczos+Sharpen / Anime4K / Server-AI. P0 BUG FIXES: (1) QualityLevel save-drift via QualityLevelRegistry. (2) ButtonPosition save-drift via ButtonPositionRegistry. (3) VideoFrameProcessor.cs:252 cancellationToken propagation closes the v20/v21 outer-loop adoption hole. (4) ProcessingMethodExecutor.cs:619-621 WaitForExitAsync(linkedCts.Token) replaces Task.Run().WaitForExit(60s). P1: 5 missing HttpContext.RequestAborted, UpscalerService.cs:119 IsServiceAvailableAsync(ct), ProcessingQueue PersistQueue debounced async (was sync inside lock). 18 missing TryApply lambdas added. +13 tests (102->115). dotnet build 0/0. WebGPU+ONNX deferred to v1.7.1. Saved v1.6.x configs bit-compatible.",
+        "changelog": "v1.7.0: Anime4K Realtime + Adoption Completion + Settings-Import Fix. NEW: real AI-shader realtime upscaling for anime via Anime4K.js (MIT, jsdelivr CDN). HONESTY: 'WebGL' mode renamed 'Lanczos+Sharpen'. RealtimeMode: Auto/Lanczos/Anime4K/Server-AI. P0: QualityLevelRegistry+ButtonPositionRegistry close save-drift bugs. VideoFrameProcessor.cs:252 cancellationToken now propagates. ProcessingMethodExecutor.cs:619-621 WaitForExitAsync(ct) replaces Task.Run().WaitForExit(). P1: 5 missing HttpContext.RequestAborted, IsServiceAvailableAsync(ct), PersistQueue debounced async. 18 missing TryApply lambdas added. +13 tests (102->115). v1.6.x configs bit-compatible.",
         "targetAbi": "10.11.8.0",
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.7.0/JellyfinUpscalerPlugin-v1.7.0.zip",
         "checksum": "3f213750101014aad91e35ffce0931ba",
@@ -466,7 +474,7 @@
       },
       {
         "version": "1.6.1.23",
-        "changelog": "v1.6.1.23: OutputCodec Save-Validation Fix (P0). Hotfix for a high-impact silent bug surfaced in the v22 deep-audit: the Settings #OutputCodec dropdown advertised 12 codecs (libx264, libx265, libsvtav1, libaom-av1, libvpx-vp9, h264_nvenc, hevc_nvenc, av1_nvenc, h264_qsv, hevc_qsv, av1_qsv, copy) but four code paths each had their own inline allowlist of different sizes. Worst case: UpscalerController Save endpoint accepted only 3 (libx264/libx265/copy), so picking AV1/NVENC/QSV in the dropdown silently fell back to libx264 - on NVIDIA RTX 40 hardware that is a 5-20x encoding-speed regression with NO error/toast/log shown to the user. New Services/CodecRegistry.cs is the single source of truth: OutputCodecs (all 12) for save+reconstruct+batch, RealtimeOutputCodecs (HW-encoders + libx264/265, no copy, no software AV1/VP9) for the realtime pipe path. All 4 sites (UpscalerController.cs:1437 save, VideoFrameProcessor.cs:400 reconstruct, ProcessingMethodExecutor.cs:477 realtime, ProcessingMethodExecutor.cs:803 batch) now reference CodecRegistry. New CodecRegistryTests.cs parses the embedded configurationpage.html at test time and asserts set-equality between #OutputCodec <option> values and CodecRegistry.OutputCodecs - drift-lock against future UI/registry desync. +17 tests (12 InlineData codec checks + 5 facts incl. HTML-parse). dotnet build 0/0, dotnet test 102/102 (was 85). Zero schema changes, zero new properties - v1.6.1.22 saved configs are bit-for-bit compatible.",
+        "changelog": "v1.6.1.23: OutputCodec Save-Validation Fix (P0). Settings #OutputCodec dropdown offered 12 codecs but 4 code paths each had their own inline allowlist (sizes 3/6/7/12). Save accepted only 3 - picking AV1/NVENC/QSV silently fell back to libx264 (5-20x slower on NVIDIA HW, no error). New Services/CodecRegistry.cs single source of truth. All 4 sites use CodecRegistry.OutputCodecs (12, save+reconstruct+batch) or RealtimeOutputCodecs (6, realtime pipe path). Drift-lock test parses embedded HTML and asserts set-equality with registry. +17 tests (102/102 was 85). Zero schema changes - v22 saved configs bit-compatible.",
         "targetAbi": "10.11.8.0",
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.6.1.23/JellyfinUpscalerPlugin-v1.6.1.23.zip",
         "checksum": "917f88c9b180f777f54c7893a42ff88f",
@@ -474,7 +482,7 @@
       },
       {
         "version": "1.6.1.22",
-        "changelog": "v1.6.1.22: UI Honesty Cleanup. Removes 30 dead-backend config controls from Configuration/configurationpage.html that had no consumers anywhere in C#/JS/Python. Triple-pass verification over all 88 properties (v21 only enumerated 54 due to a regex that missed property-bodies like `{ get => _x; set => _x = Math.Clamp(...); }`). 5 entirely-dead <details> sections removed (Quality Metrics, Face Enhancement, Film Grain Management, Health & Circuit Breaker, Model Management). 13 dead toggles + 5 dead numeric inputs + 2 dead Face-Restore sliders + 3 orphan slider listeners removed from mixed-live sections. JS load/save arrays (fields, nums, floats, checks, sliderMap, longs) pruned in lockstep. Properties stay in PluginConfiguration.cs and Controller TryApply stays - saved user configs continue to load without crash. Deliberately preserved: ButtonPosition, EnableRealtimeUpscaling, RealtimeMode, RealtimeCaptureWidth (player-integration.js consumers), EnableFaceRestore + FaceRestoreModel (UI-direct-to-/face-restore/load REST consumers). Numbers: configurationpage.html 2807 -> 2680 lines (-127), <details> 14 -> 9. dotnet build 0/0 errors, dotnet test 85/85. Zero behavior change, zero new code paths - pure UI cleanup release.",
+        "changelog": "v1.6.1.22: UI Honesty Cleanup. Removes 30 dead-backend config controls from configurationpage.html that had no C#/JS/Python consumers. Triple-pass over all 88 properties (v21 found only 54 - regex missed property-bodies). 5 entire <details> sections removed (Quality Metrics, Face Enhancement, Film Grain, Health & Circuit Breaker, Model Management). 18 individual fields removed from mixed-live sections + 3 orphan slider listeners. JS load/save arrays pruned in lockstep. Properties + Controller TryApply stay (backwards-compat). Preserved: ButtonPosition, RealtimeMode/CaptureWidth, EnableRealtimeUpscaling, EnableFaceRestore, FaceRestoreModel (verified live in JS pass 3). HTML 2807 -> 2680 lines. dotnet test 85/85. Zero behavior change, zero new code paths.",
         "targetAbi": "10.11.8.0",
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.6.1.22/JellyfinUpscalerPlugin-v1.6.1.22.zip",
         "checksum": "0dcc2b36e91fca7292d5eefb89148512",
@@ -482,7 +490,7 @@
       },
       {
         "version": "1.6.1.21",
-        "changelog": "v1.6.1.21: Adoption v2 + Compute-Waste Fixes + Honest Dead-Config. Closes all 8 findings of the v1.6.1.20 external audit. (1) WIRED long-dead RestrictToUnwatchedContent + SkipUpscaledOnRescan toggles in LibraryUpscaleScanTask via new IsAnyUserPlayed helper (DI extended with IUserManager + IUserDataManager). User compute-waste-protection finally honored. (2) FIX 6 remaining HttpClient calls now propagate HttpContext.RequestAborted - including hot-paths /upscale-frame and /upscale-video-chunk. 16/16 HttpClient calls in UpscalerController now use cancellation tokens. (3) FIX ProcessingStrategySelector substring-matcher tightened: removed broad 'compact' and 'realplksr' matchers that falsely accepted anime-compact-x4 (anime-category) and nomos2-realplksr-x4 (video-quality) for RealTime, causing frame drops. (4) FIX 4 sync File.Copy in frame-loops (VideoFrameProcessor + ProcessingMethodExecutor) replaced with async streaming. Pattern from v1.6.1.20 CacheManager:307 fix extended to all hot-paths. (5) FIX FaceRestore backend allowlist now derived from registry (category=face_restore) - symmetric to frontend dropdown auto-populate from v1.6.1.19. New face-restore models (e.g. RestoreFormer++) no longer rejected with HTTP 400 by backend. (6) FIX UpscalerController filter-preset list deduplicated 4x to 1x via new _validFilterPresets static readonly. (7) HONEST 6 unimplemented dead-config toggles (EnableModelPreloading, EnableHealthMonitoring, EnableModelAutoCleanup, EnableQualityMetrics, EnableFaceEnhancement, EnableGrainManagement) now flagged in XML-doc as 'currently no-op pending v1.7.0 pipeline implementation'. No silent UI-lying. NEW TEST FILE ProcessingStrategySelectorTests.cs +13 regression-guards. dotnet build 0/0 errors, dotnet test 85/85 (was 72). No model changes, no schema changes - v1.6.1.20 saved configs are bit-for-bit compatible.",
+        "changelog": "v1.6.1.21: Adoption v2 + Compute-Waste Fixes + Honest Dead-Config. Closes 8 audit findings. WIRED RestrictToUnwatchedContent + SkipUpscaledOnRescan in LibraryUpscaleScanTask (compute-waste eliminated). FIX 6 more HttpContext.RequestAborted (16/16 coverage incl. /upscale-frame + /upscale-video-chunk hot paths). FIX ProcessingStrategySelector substring-matcher leak (anime-compact-x4 + nomos2-realplksr-x4 no longer falsely RealTime-eligible). FIX 4 frame-loop File.Copy async streaming. FIX FaceRestore backend allowlist via registry (frontend-backend symmetric). FIX filter-preset list 4x to 1x dedupe. HONEST 6 dead-config toggles flagged as no-op pending v1.7.0. +13 regression tests. dotnet test 85/85 (was 72). No model changes, no breaking config.",
         "targetAbi": "10.11.8.0",
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.6.1.21/JellyfinUpscalerPlugin-v1.6.1.21.zip",
         "checksum": "7a2b02bdc3c24411e3e15b3fef171402",
@@ -490,7 +498,7 @@
       },
       {
         "version": "1.6.1.20",
-        "changelog": "v1.6.1.20: Adoption Completion + Cancellation + Async-IO. Follow-up patch closing the gaps the v1.6.1.19 post-release self-audit found. (1) FIX HardwareBenchmarkService.cs:123 - status.CurrentModel was bypassing EnsureModelAvailable via ?? null-coalescing; now wrapped. (2) FIX UpscalerCore.cs single-frame returns (7 sites) now route through PickAvailable for defensive symmetry with multi-frame paths (no behavior change today, regression-guard for future). (3) NEW BUG CLASS: 9x HttpClient GetAsync/PostAsync in UpscalerController got HttpContext.RequestAborted - prevents 120s hangs when client disconnects. (4) NEW BUG CLASS: CacheManager.cs:307 synchronous File.Copy replaced with async streaming via FileStream + CopyToAsync (useAsync:true) - was blocking thread-pool thread for 5-30s on NAS-mounted disks. (5) FIX csproj-Comments contained explicit v1.6.1.19 version-strings that pauschal version-bump regex would have falsely re-attributed; comments now timeless. (6) +7 new tests SingleFramePaths_AlwaysRouteThroughPickAvailable covering all 7 single-frame branches. dotnet build 0/0 errors, dotnet test 72/72 (was 65). No model changes, no schema changes, no breaking config - v1.6.1.19 saved configs are bit-for-bit compatible.",
+        "changelog": "v1.6.1.20: Adoption Completion + Cancellation + Async-IO. Follow-up to v1.6.1.19 closing audit-found gaps. FIX HardwareBenchmarkService.cs:123 status.CurrentModel ?? bypass routed through EnsureModelAvailable. FIX UpscalerCore single-frame returns (7 sites) now use PickAvailable. NEW BUG CLASS: 9x HttpContext.RequestAborted in UpscalerController prevents 120s timeout hangs. NEW BUG CLASS: CacheManager async File.Copy replaces sync block-IO. FIX csproj timeless comments. +7 SingleFramePaths regression tests. dotnet test 72/72 (was 65). No model changes, no breaking config.",
         "targetAbi": "10.11.8.0",
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.6.1.20/JellyfinUpscalerPlugin-v1.6.1.20.zip",
         "checksum": "9271a085c983454c98765c4f62bece6c",
@@ -498,7 +506,7 @@
       },
       {
         "version": "1.6.1.19",
-        "changelog": "v1.6.1.19: Structural fix release closing the drift class that v1.6.1.17 and v1.6.1.18 patched point-by-point. (1) NEW Services/ModelAvailability.cs - single source of truth (HashSet + IsKnownUnavailable + PickAvailable) consumed by both UpscalerCore (refactored, kept logging-wrapper) and HardwareBenchmarkService (new EnsureModelAvailable helper hardens 7 previously-unguarded hardcoded model assignments). (2) FIX Face-Restore dropdown was hardcoded HTML <option>s for gfpgan-v1.4 / codeformer. Now auto-populated from /Upscaler/models category=face_restore — symmetric to the v1.6.1.17/18 main + anime/live-action dropdowns. (3) FIX Homepage card on site/index.html showed the v1.6.1.16 FFmpeg-fix text under a v1.6.1.18 header (pauschal version-bump bumped <h3> title without rewriting body); rewrote card with actual release content. (4) NEW <InternalsVisibleTo Include='JellyfinUpscalerPlugin.Tests' /> grant in csproj so tests directly assert on the internal ModelAvailability contract. (5) NEW JellyfinUpscalerPlugin.Tests/Services/ModelAvailabilityTests.cs +28 tests with explicit drift-locks (HaveCount(5), NotContain('realesrgan-x4')) + case-insensitivity + null/empty handling + PickAvailable semantics. dotnet build 0/0 errors, dotnet test 65/65 (was 37). No model changes, no schema changes, no breaking config — v1.6.1.18 saved configs are bit-for-bit compatible.",
+        "changelog": "v1.6.1.19: Structural fix closing the drift class v1.6.1.17/18 patched point-by-point. NEW Services/ModelAvailability.cs - single source of truth (HashSet + IsKnownUnavailable + PickAvailable) consumed by UpscalerCore (refactored) and HardwareBenchmarkService (new EnsureModelAvailable wrapper hardens 7 hardcoded model assignments). FIX Face-Restore dropdown auto-populated from registry (was hardcoded HTML). FIX Homepage card on site/index.html showed v1.6.1.16 content under v1.6.1.18 header (pauschal version-bump bumped title without rewriting body). NEW <InternalsVisibleTo> grant + ModelAvailabilityTests.cs (+28 tests, drift-locks). dotnet test 65/65 (was 37). No model changes, no breaking config.",
         "targetAbi": "10.11.8.0",
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.6.1.19/JellyfinUpscalerPlugin-v1.6.1.19.zip",
         "checksum": "7a3bfeaff11859f638addc1b15bc7619",
@@ -506,7 +514,7 @@
       },
       {
         "version": "1.6.1.18",
-        "changelog": "v1.6.1.18: Follow-up patch to v1.6.1.17 fixing 3 sibling bugs caught by external audit. (1) FIX PreferredLiveActionModel was Dead-Config (defined, UI dropdown, persisted, but never read by ResolveModelForVideo) — exact symmetric twin of the v1.6.1.17 PreferredAnimeModel fix that Verifier-A/B both missed. New non-anime override hook with PickAvailable fallback (override → ultrasharp-v2-x4 → nomos2-realplksr-x4 → realesrgan-x4). Setting Preferred Live-Action Model in Settings now actually does what the UI says. (2) FIX RealTime-AI rejected v1.6.1.17's bhi-realplksr-x4 (the model marketing literally calls Speed Champion) plus 4 compact-family models — Services/ProcessingStrategySelector hardcoded fastModels HashSet drifted from registry. Expanded 9 → 14 entries + safety-net substring matchers (compact, realplksr). All category=fast/video-fast models are now realtime-eligible. (3) FIX docs/MODEL-HOSTING.md still referenced 'v1.6.1.12 catalog'. Updated to v1.6.1.18 + new section recommending publicly-available drct-l-x4 over self-host nomos8k-hat-x4 and real-cugan-x4 over gated apisr-x3. (4) NEW TEST UpscalerCoreAutoModelTests.cs +1 [Theory] LiveAction_NonAnime_NeverReturnsKnownUnavailableModel locks down the live-action path symmetric to the anime drift-protection. Verification: dotnet build 0/0 errors, dotnet test 37/37 (was 33). No new models, no schema changes, no breaking config — v1.6.1.17 saved configs are bit-for-bit compatible.",
+        "changelog": "v1.6.1.18: Follow-up patch fixing 3 sibling bugs from v1.6.1.17 external audit. FIX PreferredLiveActionModel was Dead-Config (UI saved it, resolver never read it) — symmetric twin of v1.6.1.17 anime fix. New non-anime override hook with PickAvailable fallback chain. FIX RealTime-AI fastModels HashSet drifted from registry — expanded 9 → 14 entries, now includes bhi-realplksr-x4 (Speed Champion was being silently rejected) + compact family + swinir-small. FIX docs/MODEL-HOSTING.md outdated (still 'v1.6.1.12 catalog'); now recommends drct-l-x4 over self-host HAT and real-cugan-x4 over gated apisr-x3. NEW TEST: LiveAction non-anime drift-protection [Theory]. dotnet test 37/37 (was 33). No model changes, no breaking config.",
         "targetAbi": "10.11.8.0",
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.6.1.18/JellyfinUpscalerPlugin-v1.6.1.18.zip",
         "checksum": "f2332f380cc00082b10bc6e8bc5b50af",
@@ -514,7 +522,7 @@
       },
       {
         "version": "1.6.1.17",
-        "changelog": "v1.6.1.17: (1) FIX Auto-Mode broken for multi-frame VSR — ResolveModelForVideo() in UpscalerCore returned animesr-v2-x4 / realbasicvsr-x4 / edvr-m-x4 unconditionally, but all three are available:False (self-host required). New PickAvailable() helper now skips known-unavailable models and falls back to single-frame equivalents (realesrgan-animevideo-x4 / ultrasharp-v2-x4 / nomos2-realplksr-x4). EnableAutoModelSelection no longer 500s on multi-frame service configs. (2) FIX Controller fallback list went from hard-coded 12 models to embedded models-fallback.json with all 43 available models. UI no longer hides 24+ models when Docker service is briefly unreachable. (3) FIX site/models.html drift — listed 8 fictional models (waifu2x-cunet, hat-l-x4, swinir-l-x4, realesrnet-x4plus, ...) that never existed in the registry; now auto-generated from AVAILABLE_MODELS via Scripts/sync-fallback-models.ps1. (4) FIX Anime default model changed from \"\" (which fell through to self-host VSR in auto-mode) to anime-compact-x4 (5MB, available=true). (5) CLEANUP ModelManager.cs removed — was registered in DI but never consumed (dead code, header still claimed v1.5.5.4). (6) NEW MODELS — Real-CUGAN x2/x4 (Bilibili anime, mayhug/Real-CUGAN), DRCT-L x4 (Phips/aaronespasa, sharper than DAT2 on photo), BHI-RealPLKSR x4 (Phhofm, 2x throughput vs DAT2), RIFE v4.25 (yuvraj108c, current SOTA frame-interp). Catalog grew 43 → 48 models. (7) Docker service VERSION bumped 1.6.1.15 → 1.6.1.17 (was missed in v1.6.1.16 release).",
+        "changelog": "v1.6.1.17: FIX Auto-Mode broken for multi-frame VSR (returned 3 self-host models unconditionally). New PickAvailable() helper falls back to single-frame equivalents. FIX Controller fallback list 12 → 43 models via embedded models-fallback.json. FIX site/models.html drift (8 fictional models removed, auto-generated from registry). FIX Anime default → anime-compact-x4. CLEANUP ModelManager.cs removed (dead code). NEW MODELS: Real-CUGAN x2/x4, DRCT-L x4, BHI-RealPLKSR x4, RIFE v4.25 (catalog 43 → 48). Docker service VERSION 1.6.1.15 → 1.6.1.17 (was missed in v1.6.1.16).",
         "targetAbi": "10.11.8.0",
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.6.1.17/JellyfinUpscalerPlugin-v1.6.1.17.zip",
         "checksum": "2ecc89b4c973d48620b2eb6c925ac476",
@@ -522,7 +530,7 @@
       },
       {
         "version": "1.6.1.16",
-        "changelog": "v1.6.1.16: Hotfix for issue #64 — LibraryUpscaleScanTask was failing on every item with two related cold-start errors (\"File not found: ffprobe\" → then after partial fix \"Cannot start process because a file name has not been provided\"). Root cause: THREE singletons (VideoAnalyzer, VideoFrameProcessor, ProcessingMethodExecutor) all captured empty ffmpeg/ffprobe path strings at plugin construction time, before Jellyfin's MediaEncoder finished resolving /usr/lib/jellyfin-ffmpeg/{ffmpeg,ffprobe}. Fix: new EnsureFFmpegReady() in VideoProcessor re-resolves EncoderPath/ProbePath on demand, reconfigures FFMpegCore's GlobalFFOptions, and pushes the resolved paths into all three sub-services via new UpdateFFprobePath() / UpdateFFmpegPath() methods. Called at top of ProcessVideoAsync / ExtractSingleFrameAsync / ExtractSingleFrameWithFiltersAsync so scheduled tasks work even when the plugin boots before MediaEncoder. Verified live on Jellyfin 10.11.8 — scan task now extracts frames at 31% progress where previously it was 0/70 success. README header synced 1.6.1.14 → 1.6.1.16 (was missed in v1.6.1.15).",
+        "changelog": "v1.6.1.16: Hotfix for #64 — LibraryUpscaleScanTask failed with 'File not found: ffprobe' / 'Cannot start process because a file name has not been provided' because three singletons (VideoAnalyzer, VideoFrameProcessor, ProcessingMethodExecutor) captured empty ffmpeg/ffprobe paths at construction time. New EnsureFFmpegReady() late-resolves and propagates paths via UpdateFFprobePath/UpdateFFmpegPath. README header synced 1.6.1.14 → 1.6.1.16.",
         "targetAbi": "10.11.8.0",
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.6.1.16/JellyfinUpscalerPlugin-v1.6.1.16.zip",
         "checksum": "e594390c6de3a0fbe180247b20651c81",
@@ -530,7 +538,7 @@
       },
       {
         "version": "1.6.1.15",
-        "changelog": "v1.6.1.15: In-player panel redesigned from AI-gradient/neon to a clean operator dashboard (Docker-Dashboard palette: #0b0d12/#11141b surfaces, #3b82f6 accent, underline tabs, monospace numerics). New live status strip at the top of the quick-menu: active-dot + state (ACTIVE/STANDBY/IDLE/DISABLED) + mode (Server/WebGL) + FPS + active model — polls every 500ms while menu is open so you can see whether upscaling is actually running. Docker AI service operator console redesigned (Grafana/Linear/Vercel): sticky topbar with live status dot + auth-posture chip, 4 tabs, KPI tiles, inline SVG latency sparkline from /metrics, model catalog with search+filter, hardware panel, API browser from /openapi.json + live Console tab that streams service logs via SSE. NEW Auto-Mode (default OFF under Settings → Auto Model Selection): when enabled, the plugin calls /Upscaler/recommend-model on playback start and picks both model and color-filter preset per video — anime → animesr-v2-x4/anime-compact-x4 + vivid, horror/thriller → drama, sci-fi → cyberpunk, documentary/low-res → sharp-hd, multi-frame batch → edvr-m-x4/realbasicvsr-x4. Override is session-only; saved preferences are preserved. Library-Scan codec picker expanded 3 → 12 options with per-codec encoder defaults. Player FPS HUD auto-hides in sync with Jellyfin's OSD fade.",
+        "changelog": "v1.6.1.15: In-player quick-menu redesigned (non-AI look). Docker-Dashboard palette, underline tabs, live status strip with state/mode/FPS/model polling every 500ms. Docker AI service console redesigned. NEW Auto-Mode (default OFF) — when enabled, /Upscaler/recommend-model picks model + filter per video using genres + resolution; overrides are session-only. Library-Scan codec picker expanded 3 → 12 options with per-codec encoder defaults.",
         "targetAbi": "10.11.8.0",
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.6.1.15/JellyfinUpscalerPlugin-v1.6.1.15.zip",
         "checksum": "6492f55bbf91185460a320e423d30000",
@@ -538,7 +546,7 @@
       },
       {
         "version": "1.6.1.14",
-        "changelog": "v1.6.1.14: Select Library feature (issue #64) — scheduled library scan can now target specific libraries instead of always scanning everything. New chip-based library picker on Settings tab; new GET /Upscaler/libraries endpoint enumerates virtual folders; EnabledLibraryIds config field persists selection. Empty = legacy scan-all behavior. Bugfixes: saveConfig now actually writes EnabledLibraryIds (was missing from save payload, so selection silently reset every save); PluginVersion hardcoded string + header-meta + sidebar JS + csproj AssemblyVersion all synced 1.6.1.13→1.6.1.14 (previously save wrote old version back, plugin looked permanently one version behind). Docker AI service UI (localhost:5000): API_TOKEN-not-configured shows a single dismissible banner instead of repeat-spamming toasts; toast dedup 10s window + max-3 stack + click-to-dismiss; model search + status filter. FastAPI /status exposes api_token_configured/auth_enabled. Live-tested: all 26 config-page buttons across 6 tabs with 0 console errors.",
+        "changelog": "v1.6.1.14: Select Library feature (issue #64) — scheduled library scan can now target specific libraries instead of always scanning everything. New chip-based library picker on Settings tab; new GET /Upscaler/libraries endpoint enumerates virtual folders; EnabledLibraryIds config field persists selection. Empty = legacy scan-all behavior. Bugfixes: saveConfig now actually writes EnabledLibraryIds; PluginVersion hardcoded string + header-meta + sidebar JS + csproj AssemblyVersion all synced 1.6.1.13→1.6.1.14. Docker AI service UI (localhost:5000): API_TOKEN-not-configured shows a single dismissible banner instead of repeat-spamming toasts; toast dedup 10s + max-3 stack + click-to-dismiss; model search + status filter. FastAPI /status exposes api_token_configured/auth_enabled.",
         "targetAbi": "10.11.8.0",
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.6.1.14/JellyfinUpscalerPlugin-v1.6.1.14.zip",
         "checksum": "3a5374f7085db37d245bddcbcea9ca5b",
@@ -569,22 +577,6 @@
         "timestamp": "2026-04-16T18:45:00.000Z"
       },
       {
-        "version": "1.5.6.0",
-        "changelog": "v1.5.6.0: RequiresElevation on 8 admin endpoints, per-user rate limiting (10 req/min), Lanczos2 WebGL shader, Test Upscale button, Docker healthcheck, IPv4-mapped IPv6 SSRF fix, semaphore deadlock fix.",
-        "targetAbi": "10.11.0.0",
-        "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.5.6.0/JellyfinUpscalerPlugin-v1.5.6.0.zip",
-        "checksum": "cc54d960fa74455964cc51966a78c1ece533fdd849f653b98ce4683e3aececcc",
-        "timestamp": "2026-04-12T22:30:00.000Z"
-      },
-      {
-        "version": "1.5.5.4",
-        "changelog": "v1.5.5.4: 5 new configurable features (Quality Metrics PSNR/SSIM, Face Enhancement GFPGAN, Film Grain Management, Custom ONNX Model Upload, OpenAPI Docs) + dashboard UI + deep security hardening.",
-        "targetAbi": "10.11.0.0",
-        "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.5.5.4/JellyfinUpscalerPlugin-v1.5.5.4.zip",
-        "checksum": "2e3c7ec9337c08c523e31e66f5e376bc",
-        "timestamp": "2026-03-28T12:00:00.000Z"
-      },
-      {
         "version": "1.5.5.0",
         "changelog": "v1.5.5.0: Critical bug fixes — circuit breaker half-open bypass, ncnn CHW/HWC reshape, audio passthrough, max_concurrent=0 deadlock, health endpoint accuracy.",
         "targetAbi": "10.11.0.0",
@@ -599,14 +591,6 @@
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.5.4.4/JellyfinUpscalerPlugin-v1.5.4.4.zip",
         "checksum": "953e6f80eddafbf5dc14a099a7bf9d13",
         "timestamp": "2026-03-26T18:00:00.000Z"
-      },
-      {
-        "version": "1.5.4.3",
-        "changelog": "v1.5.4.3: Fix bench buttons — auto-download models on load, forward Docker error codes, consistent API response format.",
-        "targetAbi": "10.11.0.0",
-        "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.5.4.3/JellyfinUpscalerPlugin-v1.5.4.3.zip",
-        "checksum": "b03fe049316dcf5ab67a8fff9b37ed21",
-        "timestamp": "2026-03-26T12:00:00.000Z"
       },
       {
         "version": "1.5.4.2",
@@ -673,22 +657,6 @@
         "timestamp": "2026-03-18T23:00:00.000Z"
       },
       {
-        "version": "1.5.2.8",
-        "changelog": "v1.5.2.8: Fix API route mismatch (503 errors on all buttons), config page rebuild (Jellyfin 10.11+), horizontal tabs + collapsible sections, 15+ bug fixes, dark theme. Fixes #39 #36 #48.",
-        "targetAbi": "10.11.0.0",
-        "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.5.2.8/JellyfinUpscalerPlugin-v1.5.2.8.zip",
-        "checksum": "fafdb76b5a555ce7a719c8d4a8353a9f",
-        "timestamp": "2026-03-18T20:47:43.000Z"
-      },
-      {
-        "version": "1.5.2.7",
-        "changelog": "v1.5.2.7: Docker fixes (TensorRT/CUDA fallback, Intel OpenVINO GPU, multi-GPU selection), premium sidebar dashboard redesign, player button MutationObserver, health caching, retry logic.",
-        "targetAbi": "10.11.0.0",
-        "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.5.2.7/JellyfinUpscalerPlugin-v1.5.2.7.zip",
-        "checksum": "4bdd8a251311794777e3a52abac8b938",
-        "timestamp": "2026-03-15T22:11:17.000Z"
-      },
-      {
         "version": "1.5.2.6",
         "changelog": "v1.5.2.6: Fixed notification spam, forced English UI, dark theme input fields, XSS security fixes, settings export/import visible, checkbox fix.",
         "targetAbi": "10.11.0.0",
@@ -745,14 +713,6 @@
         "timestamp": "2026-01-31T19:15:15.000Z"
       },
       {
-        "version": "1.5.0.0",
-        "changelog": "v1.5.0.0: Docker Microservice Architecture - Eliminates native DLL conflicts. AI processing via external Docker container.",
-        "targetAbi": "10.11.0.0",
-        "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.5.0.0/JellyfinUpscalerPlugin-v1.5.0.0.zip",
-        "checksum": "18a0c858309da94a6662b3b03cd9e36d",
-        "timestamp": "2026-01-31T17:40:00.000Z"
-      },
-      {
         "version": "1.4.9.4",
         "changelog": "v1.4.9.4: Final Release - Settings Page Fix, Cross-Platform Support, Complete DI Registration.",
         "targetAbi": "10.11.0.0",
@@ -767,14 +727,6 @@
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.4.9.3/JellyfinUpscalerPlugin-v1.4.9.3.zip",
         "checksum": "366344f460f2f9c8e3dbe7b011ac0e4f",
         "timestamp": "2026-01-22T13:45:00.000Z"
-      },
-      {
-        "version": "1.4.9.2",
-        "changelog": "v1.4.9.2: Critical Update. Implemented Real AI Upscaling with ONNX Runtime, Fixed Dependency Injection crashes, Added Model Manager, and Hardware Benchmarking.",
-        "targetAbi": "10.11.0.0",
-        "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.4.9.2/JellyfinUpscalerPlugin-v1.4.9.2.zip",
-        "checksum": "9a8d0f32a1a97f9944ff087f83546381",
-        "timestamp": "2026-01-22T13:30:00.000Z"
       },
       {
         "version": "1.4.9.1",

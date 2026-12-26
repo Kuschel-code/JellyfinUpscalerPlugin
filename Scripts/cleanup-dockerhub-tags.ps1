@@ -18,6 +18,7 @@
 #   - current pin  : version from meta.json (v<version>*, docker7-v<version>*)
 #   - rollback pin : the three releases before it that are on the registry
 #   - build cache  : buildcache-*
+#   - last alpha   : rc-v1.8.3.42*
 #   - latest       : kept, re-pointed to $CurrentNvidiaTag (not deleted)
 
 param([switch]$Execute)
@@ -42,6 +43,9 @@ $CurrentNvidiaTag = "v$CurrentVersion"   # latest is re-pointed to this
 # predecessor to still exist on the registry.
 $KeepPreviousReleases = 3
 
+# The compose files of the last alpha name these test images, and people still run them.
+$LastAlphaTag = 'rc-v1.8.3.42'
+
 if (-not $env:DOCKERHUB_USER -or -not $env:DOCKERHUB_TOKEN) {
     Write-Error 'Set $env:DOCKERHUB_USER and $env:DOCKERHUB_TOKEN first (use a Docker Hub access token, not your password).'
     exit 1
@@ -57,6 +61,7 @@ $script:KeepVersions = @()
 function Test-Keep([string]$n) {
     if ($n -eq 'latest') { return $true }
     if ($n -like 'buildcache-*') { return $true }
+    if ($n -like "$LastAlphaTag*") { return $true }
     if (Test-IsRollingTag $n) { return $true }
     foreach ($v in $script:KeepVersions) {
         if ($n -match ('^(docker7-)?v' + [regex]::Escape($v) + '(-|$)')) { return $true }
