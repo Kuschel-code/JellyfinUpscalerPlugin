@@ -68,8 +68,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             // quietly authorising something.
             return new UpscalerController(
                 NullLogger<UpscalerController>.Instance,
-                libraryManager.Object,
-                null!, null!, null!, null!, null!, null!, null!, null!, null!, null!);
+                libraryManager.Object, null!, null!, null!, null!, null!, null!, null!, null!);
         }
 
         private static string ErrorOf(ActionResult<object> result)

@@ -18,7 +18,7 @@ internal static class HdrFrameContract
         "iec61966-2-1", "iec61966-2-4", "bt1361e", "bt2020-10", "bt2020-12"
     };
 
-    private static bool IsUntagged(string transfer) => string.IsNullOrEmpty(transfer) ||
+    internal static bool IsUntagged(string transfer) => string.IsNullOrEmpty(transfer) ||
         transfer.Equals("unknown", StringComparison.OrdinalIgnoreCase) ||
         transfer.Equals("unspecified", StringComparison.OrdinalIgnoreCase);
 
@@ -26,13 +26,14 @@ internal static class HdrFrameContract
         Array.Exists(SdrTransfers, t => t.Equals(transfer, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// HDR needs positive evidence: dynamic metadata, a tagged transfer that is not SDR
-    /// (PQ, HLG, or one this pipeline does not know - refused later as unknown), or
-    /// BT.2020 primaries without an SDR transfer. Bit depth alone is not evidence:
+    /// HDR needs positive evidence: dynamic metadata, mastering data on an untagged file, a tagged
+    /// transfer that is not SDR (PQ, HLG, or one this pipeline does not know - refused later as
+    /// unknown), or BT.2020 primaries without an SDR transfer. Bit depth alone is not evidence:
     /// 1.8.3.31/32 treated every untagged 10-bit file as HDR and refused ordinary SDR
     /// encodes (common for anime) with "HDR requires PQ/ST.2084".
     /// </summary>
     public static bool IsHdr(VideoInfo info) => info.IsHDR || info.HasDynamicHDR ||
+        (IsUntagged(info.ColorTransfer) && (info.MasteringDisplayMetadata != null || info.ContentLightMetadata != null)) ||
         (!IsUntagged(info.ColorTransfer) && !IsSdrTransfer(info.ColorTransfer)) ||
         (info.ColorPrimaries.Equals("bt2020", StringComparison.OrdinalIgnoreCase) && !IsSdrTransfer(info.ColorTransfer));
 
@@ -46,12 +47,10 @@ internal static class HdrFrameContract
             throw new NotSupportedException("HDR requires BT.2020 primaries and at least 10-bit input.");
     }
 
-    public static void Validate(VideoInfo? info, ProcessingMethod method, string codec, int inputFrames = 1)
+    public static void Validate(VideoInfo info, string codec)
     {
-        if (info == null || !IsHdr(info)) return;
+        if (!IsHdr(info)) return;
         ValidateInput(info);
-        if (inputFrames > 1 || method is not (ProcessingMethod.FrameByFrame or ProcessingMethod.Batch))
-            throw new NotSupportedException("HDR realtime and multi-frame processing are not supported. Use individual RGB16 PNG frames.");
         if (codec != "libx265") throw new NotSupportedException("HDR output requires libx265 with yuv420p10le. Select libx265 before starting the job.");
     }
 
@@ -119,7 +118,7 @@ internal static class HdrFrameContract
         }
     }
 
-    public static string X265Parameters(VideoInfo info) => "hdr10=1:repeat-headers=1" +
+    public static string X265Parameters(VideoInfo info) => "hdr10=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc" +
         (info.MasteringDisplayMetadata == null ? "" : ":master-display=" + info.MasteringDisplayMetadata) +
         (info.ContentLightMetadata == null ? "" : ":max-cll=" + info.ContentLightMetadata);
 }

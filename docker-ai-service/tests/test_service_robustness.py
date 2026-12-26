@@ -1,5 +1,4 @@
-"""Slots, circuit breaker, cleanup and transparency: failures that outlived the request causing them."""
-import asyncio
+"""Circuit breaker, cleanup and transparency: failures that outlived the request causing them."""
 import os
 import time
 from types import SimpleNamespace
@@ -17,54 +16,6 @@ def main(client, monkeypatch):
     return module
 
 
-# --- /upscale-stream -------------------------------------------------------
-
-def _run_stream(main, receive, send):
-    from fastapi import Request
-    scope = {"type": "http", "method": "POST", "path": "/upscale-stream", "query_string": b"",
-             "asgi": {"spec_version": "2.0"},
-             "headers": [(b"x-frame-width", b"2"), (b"x-frame-height", b"2")]}
-
-    async def call():
-        main._upscale_semaphore = asyncio.Semaphore(1)
-        response = await main.upscale_stream(Request(scope, receive))
-        assert main._upscale_semaphore._value == 0
-        try:
-            await response(scope, receive, send)
-        except BaseException:
-            pass
-        return main._upscale_semaphore._value
-
-    return asyncio.run(call())
-
-
-def test_a_viewer_who_leaves_mid_stream_gives_the_slot_back(main, monkeypatch):
-    async def echo(frame, session, local):
-        return frame
-    monkeypatch.setattr(main, "upscale_frame_realtime", echo)
-    messages = [{"type": "http.request", "body": bytes(12), "more_body": True}, {"type": "http.disconnect"}]
-
-    async def receive():
-        return messages.pop(0) if messages else {"type": "http.disconnect"}
-
-    async def send(message):
-        pass
-
-    before = main.state.processing_count
-    assert _run_stream(main, receive, send) == 1
-    assert main.state.processing_count == before
-
-
-def test_the_slot_is_returned_even_when_the_stream_never_starts(main):
-    async def receive():
-        return {"type": "http.disconnect"}
-
-    async def send(message):
-        raise OSError("client is gone")
-
-    assert _run_stream(main, receive, send) == 1
-
-
 # --- circuit breaker -------------------------------------------------------
 
 def test_broken_images_do_not_open_the_circuit(client, main, monkeypatch):
@@ -78,7 +29,7 @@ def test_broken_images_do_not_open_the_circuit(client, main, monkeypatch):
 
 
 def test_a_failing_model_still_opens_it(client, main, monkeypatch):
-    def broken(_):
+    def broken(*_):
         raise RuntimeError("inference failed")
     monkeypatch.setattr(main, "upscale_image", broken)
     for _ in range(main.state.circuit_breaker_threshold):
@@ -172,12 +123,9 @@ class _Session:
 
 
 @pytest.mark.parametrize("kind, dtype", [("tensor(float)", np.float32), ("tensor(float16)", np.float16)])
-def test_the_stream_path_follows_the_model_not_the_gpu(main, monkeypatch, kind, dtype):
-    monkeypatch.setattr(main.cv2, "cvtColor", lambda image, _: image)
+def test_the_input_type_follows_the_model_not_the_gpu(main, kind, dtype):
     main.state.use_fp16 = kind == "tensor(float)"  # the opposite of what the model takes
     session = _Session(kind)
-    frame = np.zeros((5, 7, 3), np.uint8)
-    out = asyncio.run(main.upscale_frame_realtime(
-        frame, session, {"model_type": "onnx", "scale": 2, "even_input": True}))
+    out = main._onnx_infer_tile(np.zeros((6, 8, 3), np.float32), session, "x", "y")
     assert session.seen == [(dtype, (1, 3, 6, 8))]
-    assert out.shape == (10, 14, 3)
+    assert out.shape == (12, 16, 3)

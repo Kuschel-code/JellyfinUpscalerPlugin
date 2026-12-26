@@ -1,312 +1,117 @@
-# Jellyfin AI Upscaler 🚀
+# AI service for the Jellyfin AI Upscaler plugin
 
-**AI-powered video/image upscaling service for Jellyfin** using neural networks like Real-ESRGAN, FSRCNN, EDSR, and more.
+The plugin runs in Jellyfin, the AI models run in this container. It upscales single frames over HTTP and does not need Jellyfin or .NET itself.
 
-[![Docker Pulls](https://img.shields.io/docker/pulls/kuscheltier/jellyfin-ai-upscaler)](https://hub.docker.com/r/kuscheltier/jellyfin-ai-upscaler)
-[![Docker Image Size](https://img.shields.io/docker/image-size/kuscheltier/jellyfin-ai-upscaler/latest)](https://hub.docker.com/r/kuscheltier/jellyfin-ai-upscaler)
-[![GitHub](https://img.shields.io/github/stars/Kuschel-code/JellyfinUpscalerPlugin?style=social)](https://github.com/Kuschel-code/JellyfinUpscalerPlugin)
+[Project website](https://kuschel-code.github.io/JellyfinUpscalerPlugin/) · [GitHub](https://github.com/Kuschel-code/JellyfinUpscalerPlugin) · [Docker Hub](https://hub.docker.com/r/kuscheltier/jellyfin-ai-upscaler)
 
----
+## Images
 
-[Plugin release v1.8.3.43](https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.43) (requires Jellyfin 12.0 or newer). The service itself does not depend on Jellyfin or .NET.
-
-## New in the 1.8.3.43 images
-
-- **GPU models are recommended from the start.** A fresh GPU server used to recommend FSRCNN, and FSRCNN always runs on the CPU.
-- **Intel:** older graphics work again, from Broadwell to Comet Lake, Gemini Lake, Ice Lake and Jasper Lake (HD/UHD 5xx, 6xx). The image now contains Intel's separate driver for them. Without it OpenVINO only saw the CPU.
-- **Vulkan:** the Real-ESRGAN ncnn models download on demand with a checksum check, including the new small video model `ncnn-animevideo-x2`. Tiles are smaller, and a tile that does not fit into GPU memory is retried at half the size.
-- `realesrgan-x4-256` works for frames larger than 256x256.
-- Half-precision (fp16) models no longer fall back to the CPU, and frame interpolation, face and detection models use OpenVINO on Intel.
-- `/status` and `/doctor` say why a GPU is not used.
-
-Tested on an Intel HD Graphics 530 with the Intel and Vulkan images. NVIDIA, AMD and Intel Arc were not tested on real hardware for this release.
-
-## Docker tags
-
-| Backend | Stable tag (1.8.3.43) | Version pin | Architectures |
+| Hardware | Tag | Version pin | Architectures |
 |---|---|---|---|
-| NVIDIA CUDA | `docker7` | `v1.8.3.43` | amd64 |
-| AMD ROCm | `docker7-amd` | `v1.8.3.43-amd` | amd64 |
-| Intel OpenVINO | `docker7-intel` | `v1.8.3.43-intel` | amd64 |
-| Apple Docker (CPU) | `docker7-apple` | `v1.8.3.43-apple` | amd64, arm64 |
-| Vulkan/ncnn | `docker7-vulkan` | `v1.8.3.43-vulkan` | amd64, arm64 |
-| CPU | `docker7-cpu` | `v1.8.3.43-cpu` | amd64, arm64 |
-| Converter (CPU + Torch/Spandrel) | `docker7-converter` | `v1.8.3.43-converter` | amd64 |
+| NVIDIA (CUDA) | `docker7` | `v1.8.3.44` | amd64 |
+| Intel Arc, Iris, UHD and HD Graphics (OpenVINO) | `docker7-intel` | `v1.8.3.44-intel` | amd64 |
+| AMD Radeon RX 6000 and newer (ROCm) | `docker7-amd` | `v1.8.3.44-amd` | amd64 |
+| Older AMD cards and other GPUs with a Vulkan driver (ncnn) | `docker7-vulkan` | `v1.8.3.44-vulkan` | amd64, arm64 |
+| No GPU | `docker7-cpu` | `v1.8.3.44-cpu` | amd64, arm64 |
+| Apple Silicon. Docker cannot use the Apple GPU, so this runs on the CPU | `docker7-apple` | `v1.8.3.44-apple` | amd64, arm64 |
+| No GPU, also converts `.pth` models to ONNX | `docker7-converter` | `v1.8.3.44-converter` | amd64 |
 
-All tags belong to `kuscheltier/jellyfin-ai-upscaler`. To go back, use the previous images: `v1.8.3.35` with the same suffix, for example `v1.8.3.35-intel`. Tags that start with `rc-` are test builds.
+All tags belong to `kuscheltier/jellyfin-ai-upscaler`. Tags that start with `rc-` are test builds.
 
-## 🌟 Features
+## Start
 
-- **40+ AI Models** - Real-ESRGAN, SPAN, SwinIR, FSRCNN, ESPCN, LapSRN, EDSR, and more
-- **NVIDIA GPU Support** - CUDA 12.8 by default; `SKIP_TENSORRT=true`. TensorRT needs explicit opt-in and compatible image libraries.
-- **AMD GPU Support** - ROCm 7.2.4 base; actual acceleration depends on host drivers, device access and the loaded model.
-- **Intel GPU Support** - OpenVINO 2025.4 acceleration (Arc, iGPU)
-- **Apple Silicon** - Docker runs CPU inference. CoreML requires a native macOS installation.
-- **Vulkan GPU Support** - ncnn for AMD pre-RDNA2, Intel iGPU, any Vulkan GPU. Only the `ncnn-*` models use the GPU in this image; all other models run on the CPU.
-- **Web UI Dashboard** - Model management at port 5000
-- **REST API** - Easy integration with `/upscale`, `/models`, `/benchmark`
-- **Multi-scale** - 2x, 3x, 4x, 8x upscaling options
-
----
-
-## ⚡ Quick Start
-
-Create a private `.env` file containing `API_TOKEN=<your generated secret>` and use the same token in the Jellyfin plugin. Keep the file out of Git. These examples bind to localhost; for a remote Jellyfin host configure the intended private interface explicitly. Preserve `/app/config` along with models and cache during updates.
-
-### 🟢 NVIDIA GPU
+The plugin and the service share a secret. Create it once:
 
 ```bash
-docker run -d \
-  --name jellyfin-ai-upscaler \
-  --gpus all \
-  -p 127.0.0.1:5000:5000 \
-  -v ai-models:/app/models \
-  -v ai-cache:/app/cache \
-  -v ai-config:/app/config \
-  --env-file .env \
-  kuscheltier/jellyfin-ai-upscaler:docker7
+echo "API_TOKEN=$(openssl rand -hex 32)" > upscaler.env
 ```
 
-### 🔴 AMD GPU (ROCm)
+**With Compose:** download [docker-compose.yml](docker-compose.yml), follow the three steps at its top. It covers every GPU. TrueNAS has [its own file](truenas/docker-compose.truenas.yml).
+
+**With a single command**, here for a machine without GPU:
 
 ```bash
 docker run -d \
   --name jellyfin-ai-upscaler \
-  --device=/dev/kfd --device=/dev/dri \
-  --group-add <VIDEO_GID> --group-add <RENDER_GID> \
-  -p 127.0.0.1:5000:5000 \
+  --restart unless-stopped \
+  -p 5000:5000 \
+  --env-file upscaler.env \
   -v ai-models:/app/models \
-  -v ai-cache:/app/cache \
   -v ai-config:/app/config \
-  --env-file .env \
-  kuscheltier/jellyfin-ai-upscaler:docker7-amd
-```
-
-> **AMD before v1.8.3.36:** older `docker7-amd` images never ran ONNX models on the GPU (no ROCm path in the service, and an ONNX Runtime built for a different ROCm than the image; issue #98). After a model is loaded, `GET /gpu-verify` must show `ROCMExecutionProvider` in `active_providers` and `using_gpu: true`; if not, `GET /status` → `gpu_unavailable_reason` says why. RX 6800/6900, RX 7700-7900 and RX 9000 work as is; other RDNA2 cards (RX 6600/6700) need `-e HSA_OVERRIDE_GFX_VERSION=10.3.0`, RX 7600 needs `11.0.0`.
-
-> **GPU group IDs:** use the HOST's numeric GIDs (`stat -c '%g' /dev/kfd /dev/dri/renderD128` on the host), not the names `video`/`render`. `--group-add video` resolves the name *inside* the container, where it is a different GID, so the container cannot open the GPU and silently runs on the CPU. The same applies to the Vulkan image. The container's startup log and `GET /doctor` print the exact GID if the device cannot be opened.
-
-### 🔵 Intel GPU (OpenVINO)
-
-```bash
-docker run -d \
-  --name jellyfin-ai-upscaler \
-  --device=/dev/dri \
-  --group-add <RENDER_GID> \
-  -p 127.0.0.1:5000:5000 \
-  -v ai-models:/app/models \
-  -v ai-cache:/app/cache \
-  -v ai-config:/app/config \
-  --env-file .env \
-  kuscheltier/jellyfin-ai-upscaler:docker7-intel
-```
-
-### 🍎 Apple Silicon (macOS)
-
-```bash
-# Docker (ARM64 optimized, CPU-mode)
-docker run -d \
-  --name jellyfin-ai-upscaler \
-  -p 127.0.0.1:5000:5000 \
-  -v ai-models:/app/models \
-  -v ai-cache:/app/cache \
-  -v ai-config:/app/config \
-  --env-file .env \
-  kuscheltier/jellyfin-ai-upscaler:docker7-apple
-
-# Native (recommended for best performance with CoreML)
-pip install -r requirements-apple.txt
-python -m uvicorn app.main:app --host 0.0.0.0 --port 5000
-```
-
-### 💻 CPU Only (Any Platform)
-
-```bash
-docker run -d \
-  --name jellyfin-ai-upscaler \
-  -p 127.0.0.1:5000:5000 \
-  -v ai-models:/app/models \
-  -v ai-cache:/app/cache \
-  -v ai-config:/app/config \
-  --env-file .env \
-  -e USE_GPU=false \
   kuscheltier/jellyfin-ai-upscaler:docker7-cpu
 ```
 
-**📱 Open:** http://localhost:5000
+For a GPU, change the tag and add its line after `--restart`:
 
----
+| GPU | Tag | Extra line |
+|---|---|---|
+| NVIDIA, with the [Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) on the host | `docker7` | `--gpus all` |
+| Intel or Vulkan | `docker7-intel` or `docker7-vulkan` | `--device=/dev/dri` |
+| AMD (ROCm) | `docker7-amd` | `--device=/dev/kfd --device=/dev/dri` |
 
-## 📦 Available Models
+Then open Jellyfin → Dashboard → Plugins → AI Upscaler → Settings. Enter `http://<address of this machine>:5000` and the secret from `upscaler.env` as API token, and press **Test Connection**.
 
-| Model | Type | Scale | Speed | Quality |
-|-------|------|-------|-------|---------|
-| **Real-ESRGAN x4** | ONNX | 4x | ⭐ | ⭐⭐⭐⭐⭐ |
-| **Real-ESRGAN x4-256** | ONNX | 4x | ⭐⭐ | ⭐⭐⭐⭐⭐ |
-| **EDSR x2/x3/x4** | OpenCV | 2-4x | ⭐⭐ | ⭐⭐⭐⭐ |
-| **LapSRN x2/x4/x8** | OpenCV | 2-8x | ⭐⭐⭐ | ⭐⭐⭐ |
-| **FSRCNN x2/x3/x4** | OpenCV | 2-4x | ⭐⭐⭐⭐ | ⭐⭐ |
-| **ESPCN x2/x3/x4** | OpenCV | 2-4x | ⭐⭐⭐⭐⭐ | ⭐⭐ |
+Keep the port inside your home network. The secret protects the service, but the connection is not encrypted.
 
----
+### Users, groups and folders
 
-## 🔧 Environment Variables
+Since 1.8.3.44 the container looks after this itself:
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `USE_GPU` | `true` | Enable GPU acceleration |
-| `DEFAULT_MODEL` | - | Auto-load model on startup |
-| `MAX_CONCURRENT_REQUESTS` | `4` | Max parallel jobs |
-| `LOG_LEVEL` | `INFO` | Logging verbosity |
-| `SKIP_TENSORRT` | `true` | CUDA default; set false only with compatible TensorRT libraries |
-| `API_TOKEN` | unset | Requests require configured authentication; use the same secret in the plugin |
+- It finds the group that owns the GPU. `group_add` is no longer needed and does no harm.
+- The service runs as the owner of the folder mounted at `/app/models`, for example user 568 on TrueNAS. A folder that Docker created for root is handed to the service. `PUID` and `PGID` choose another user.
+- The service itself never runs as root. If your setup requires the whole container to start without root, set `user: "<uid>:<gid>"`. Then the folder rights and the GPU's group are up to you again.
 
----
+## Is the GPU used?
 
-## 🌐 API Endpoints
+Load a model in the plugin, then open `http://<address>:5000/doctor`. It checks the GPU, the folders, the token and the loaded model, and names the fix for each problem.
 
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/` | GET | Web Dashboard |
-| `/health` | GET | Health check |
-| `/status` | GET | Service status + GPU info |
-| `/hardware` | GET | GPU/CPU hardware info |
-| `/models` | GET | List all models |
-| `/models/download` | POST | Download a model |
-| `/models/load` | POST | Load model into VRAM |
-| `/upscale` | POST | Upscale an image |
-| `/benchmark` | GET | Performance test |
+- FSRCNN, ESPCN, LapSRN and EDSR always run on the CPU. Load an ONNX model such as `nomosuni-compact-x2`, in the Vulkan image an `ncnn-` model such as `ncnn-animevideo-x2`.
+- **Intel:** graphics from Broadwell (5th generation) on work. Before Iris Xe they are about as fast as the CPU next to them.
+- **AMD:** RX 6600 and 6700 need `-e HSA_OVERRIDE_GFX_VERSION=10.3.0`, RX 7600 needs `11.0.0`.
+- **Proxmox:** in an unprivileged LXC pass the GPU as a device, `dev0: /dev/dri/renderD128,gid=<number>`, with the number from `getent group render` in the LXC. A plain `lxc.mount.entry` loses the group.
+- **Windows 11 with Docker Desktop:** NVIDIA works as on Linux. For Intel use the profile `intel-wsl` in the Compose file.
 
----
+## Settings
 
-## 🐳 Docker Compose
+Set them with `-e NAME=value` or in the Compose file. All are optional except the token.
 
-```yaml
-services:
-  ai-upscaler:
-    image: kuscheltier/jellyfin-ai-upscaler:docker7
-    container_name: jellyfin-ai-upscaler
-    ports:
-      - "127.0.0.1:5000:5000"
-    volumes:
-      - ai-models:/app/models
-      - ai-cache:/app/cache
-      - ai-config:/app/config
-    env_file: .env
-    environment:
-      - SKIP_TENSORRT=true
-    restart: unless-stopped
-    mem_limit: 8g
-    memswap_limit: 12g
-    cpus: 4.0
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
+| Variable | Default | Meaning |
+|---|---|---|
+| `API_TOKEN` | none | Secret shared with the plugin. Without it every request is refused. `disable` turns the check off |
+| `PUID`, `PGID` | owner of `/app/models` | User and group of the service |
+| `USE_GPU` | by image | `false` forces the CPU |
+| `GPU_DEVICE_ID` | `0` | Which GPU to use if there are several |
+| `DEFAULT_MODEL` | none | Model to load at the start. The plugin loads what it needs by itself |
+| `MAX_CONCURRENT_REQUESTS` | `4` | Frames processed at the same time |
+| `ONNX_TILE_SIZE`, `NCNN_TILE_SIZE` | `512`, `200` | Smaller tiles need less GPU memory |
+| `USE_FP16` | `auto` | Half precision on CUDA |
+| `ONNX_PROVIDERS` | by image | Order of the ONNX Runtime providers |
+| `SKIP_TENSORRT` | `true` | `false` only if you added the TensorRT libraries |
+| `LOG_LEVEL` | `INFO` | `DEBUG` shows more |
 
-volumes:
-  ai-models:
-  ai-cache:
-  ai-config:
-```
-
----
-
-## 🖥️ GPU Setup (NVIDIA)
-
-**Requirements:** NVIDIA Driver + [nvidia-container-toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
+## Update and go back
 
 ```bash
-# Verify GPU access
-docker run --rm --gpus all nvidia/cuda:12.8.0-base-ubuntu24.04 nvidia-smi
+docker compose pull && docker compose up -d
 ```
 
----
+Without Compose: `docker pull <image>`, `docker rm -f jellyfin-ai-upscaler`, then the start command again. Models and API keys stay in the two volumes. To go back, use a version pin such as `v1.8.3.43-intel` as tag.
 
-## 🔷 Intel GPU Setup (OpenVINO)
+## HTTP API
 
-Support for Intel iGPU and Arc discrete GPUs via OpenVINO 2025.4.
+The plugin is the only client most people need. `http://<address>:5000/docs` lists all routes with their parameters. The most important ones:
 
-### Quick Start (Intel GPU)
+| Route | Purpose |
+|---|---|
+| `GET /health` | Alive? Needs no token |
+| `GET /doctor` | Checks the setup and names fixes |
+| `GET /status` | Loaded model, GPU, reason for running on the CPU |
+| `GET /models` | Model catalog |
+| `POST /models/load` | Load a model, download it first if necessary |
+| `POST /upscale` | Upscale one image |
 
-```bash
-# Build Intel version
-docker build -f Dockerfile.intel --build-arg APP_VERSION=1.8.3.43 --build-arg APP_COMMIT="$(git rev-parse --short HEAD)" -t jellyfin-ai-upscaler:rc-intel .
+## For maintainers
 
-# Run with Intel GPU access (replace 105 with: stat -c '%g' /dev/dri/renderD128 on the HOST)
-docker run -d \
-  --name jellyfin-ai-upscaler-intel \
-  --device=/dev/dri \
-  --group-add 105 \
-  -p 127.0.0.1:5000:5000 \
-  -v ai-models:/app/models \
-  -v ai-cache:/app/cache \
-  -v ai-config:/app/config \
-  --env-file .env \
-  jellyfin-ai-upscaler:rc-intel
-```
+`docker-publish.yml` builds all seven images: first with `channel=candidate`, then, after a test, with `channel=release`. CI starts every image once with `Scripts/smoke-image.sh`.
 
-**Requirements:**
-- Intel integrated graphics from Broadwell (5th gen Core) on, or an Intel Arc GPU. Graphics before Iris Xe are slow: expect about the speed of the CPU next to them.
-- Linux host with `/dev/dri` device access
-- Intel GPU drivers installed on host
-- The container user must be able to **open** `/dev/dri/renderD128`: pass the host's **numeric** render GID (`--group-add 105` / compose `group_add: ["105"]`, from `stat -c '%g' /dev/dri/renderD128`). `group_add: render` does **not** work - the name is resolved inside the container, where `render` is a different GID.
-
-**GPU not used?** Symptom in `docker logs`: `[OpenVINO] Device GPU is not available` followed by `Falling back to ['CPUExecutionProvider']`. Check `GET /doctor` (`gpu_device_access`), `GET /status` (`gpu_unavailable_reason`) and the first lines of `docker logs` (the entrypoint prints the exact GID when the render node is not openable). Without GPU access the service runs on OpenVINO's CPU device and reports `using_gpu: false`.
-
----
-
-## Controlled update and rollback
-
-Before replacing an existing service, stop new jobs and save its Compose configuration, current image digest and recoverable copies of the model, cache and config volumes. Keep the previous image available. Select the same backend; use a published commit-specific candidate tag only on the test instance.
-
-```bash
-docker compose pull ai-upscaler
-docker compose up -d --no-deps ai-upscaler
-docker compose ps
-```
-
-Use the existing dashboard credentials to check `/health/detailed`, `/gpu-verify`, model loading and actual inference. Confirm the expected version and active provider. Then test the Jellyfin player for at least five minutes, retry/recovery, driver-upscaling guard and masking. A healthy container alone does not verify these player paths or GPU/HDR quality. Restore the saved image/configuration if acceptance fails.
-
-For maintainers: dispatch `docker-publish.yml` on `main` with `push=true` and `channel=candidate`. It builds all seven variants. Test them, then run it again with `channel=release`. Plugin ZIP publication remains manual.
-
-## 🔄 Automatic Updates (Watchtower)
-
-Keep your AI Upscaler container automatically updated when a new version is pushed to Docker Hub:
-
-```bash
-# Run Watchtower to monitor and update containers
-docker run -d \
-  --name watchtower \
-  -v /var/run/docker.sock:/var/run/docker.sock \
-  containrrr/watchtower \
-  --cleanup \
-  --interval 21600 \
-  jellyfin-ai-upscaler
-```
-
-**What it does:**
-- Checks Docker Hub every 6 hours for new images
-- Automatically pulls and restarts the container with the new version
-- Cleans up old images to save disk space
-
-**Via docker-compose:** See the Watchtower section in `docker-compose.yml`.
-
-## 📱 Part of Jellyfin Upscaler Plugin
-
-This Docker service works with the **Jellyfin AI Upscaler Plugin** for automatic video transcoding with AI upscaling.
-
-🔗 **GitHub:** https://github.com/Kuschel-code/JellyfinUpscalerPlugin
-
----
-
-## 📄 License
-
-MIT License - Free for personal and commercial use.
-
----
-
-**Made with ❤️ for the Jellyfin community**
+MIT License

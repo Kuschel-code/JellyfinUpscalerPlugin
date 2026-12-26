@@ -8,8 +8,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 RUNTIME_FILES = (
-    'JellyfinUpscalerPlugin.dll', 'FFMpegCore.dll', 'CliWrap.dll',
-    'Instances.dll', 'SixLabors.ImageSharp.dll', 'System.IO.Hashing.dll', 'meta.json',
+    'JellyfinUpscalerPlugin.dll', 'SixLabors.ImageSharp.dll', 'System.IO.Hashing.dll', 'meta.json',
 )
 
 

@@ -33,14 +33,13 @@ function harness(models, config = {}) {
     const requests = [], notices = [], nodes = {};
     nodes['#Model'] = select(models.map(m => m.id), models[0]?.id || '');
     nodes['#ScaleFactor'] = select([2, 3, 4], 2);
-    for (const id of ['btn-live-bench', 'btn-stop-bench', 'live-bench-progress', 'live-bench-bar', 'live-bench-status', 'live-bench-body', 'model-catalog-body', 'model-catalog-table']) {
+    for (const id of ['btn-live-bench', 'btn-stop-bench', 'live-bench-progress', 'live-bench-bar', 'live-bench-status', 'live-bench-body', 'model-catalog-body', 'model-catalog-table', 'night-hours']) {
         nodes['#' + id] = element();
     }
     const rows = {};
-    const page = {_allModels: models, querySelector: id => nodes[id] || null, querySelectorAll: () => []};
+    const page = {_allModels: models, querySelector: id => nodes[id] || rows[id.match(/^\[id="(.*)"\]$/)?.[1]] || null, querySelectorAll: () => []};
     const sandbox = {console, notices, setTimeout() {}, setInterval() {}, clearInterval() {},
-        document: {addEventListener() {}, getElementById: id => rows[id] || null,
-            querySelector: id => id === '#UpscalerConfigurationPage' ? page : null,
+        document: {addEventListener() {}, querySelector: () => null, querySelectorAll: () => [],
             createElement(type) {
                 const el = element();
                 if (type === 'tr') {
@@ -103,7 +102,7 @@ test('catalog and single-model benchmark do not offer detector, RIFE, face or un
     const html = h.nodes['#model-catalog-body'].innerHTML;
     assert.equal((html.match(/data-bench-model=/g) || []).length, 1);
     assert.match(html, /data-bench-model="my-import-x2"/);
-    for (const model of mixedModels.slice(0, -1)) h.sandbox.AiUpscaler._benchModel(model.id);
+    for (const model of mixedModels.slice(0, -1)) h.sandbox.AiUpscaler._benchModel(model.id, h.page);
     assert.equal(h.requests.filter(url => url.includes('models/load')).length, 0);
 });
 
@@ -123,4 +122,13 @@ test('a supported choice is retained for models with more than one native scale'
     const h = harness([{id: 'my-import', scale: [2, 4]}]);
     h.api.updateScaleOptions(h.page, 4);
     assert.equal(h.nodes['#ScaleFactor'].value, '4');
+});
+
+// The player shows its own short list. 22 entries of the catalog went away, and it still offered six of them.
+test('the player only offers models that are in the catalog', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'Configuration', 'player-integration.js'), 'utf8');
+  const catalog = new Map(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'Resources', 'models-fallback.json'), 'utf8')).models.map(m => [m.id, m]));
+  const offered = [...source.matchAll(/\{ id: '([^']+)', name: '[^']+', scale: (\d)/g)];
+  assert.ok(offered.length > 20);
+  for (const [, id, scale] of offered) assert.deepEqual(catalog.get(id)?.scale, [Number(scale)], id);
 });

@@ -46,20 +46,17 @@ def client():
         if mod in ("app.main", "app"):
             del sys.modules[mod]
 
-    # Point MODELS_DIR/CACHE_DIR/STATIC_DIR at temp dirs so the lifespan
+    # Point MODELS_DIR/STATIC_DIR at temp dirs so the lifespan
     # mkdir() call works outside Docker (CI, local dev).
     with tempfile.TemporaryDirectory() as tmp:
         models_dir = os.path.join(tmp, "models")
-        cache_dir = os.path.join(tmp, "cache")
         static_dir = os.path.join(tmp, "static")
         config_dir = os.path.join(tmp, "config")
         os.makedirs(models_dir)
-        os.makedirs(cache_dir)
         os.makedirs(static_dir)
         os.makedirs(config_dir)
         env_overrides = {
             "MODELS_DIR": models_dir,
-            "CACHE_DIR": cache_dir,
             "STATIC_DIR": static_dir,
             "CONFIG_DIR": config_dir,
         }

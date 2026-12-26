@@ -1,7 +1,4 @@
-# === CPU Version ===
-# FROM python:3.11-slim-bookworm
-
-# === GPU Version (NVIDIA CUDA + cuDNN 9) ===
+# NVIDIA GPUs (CUDA + cuDNN 9)
 # CUDA 12.8 supports RTX 5000 series (Blackwell, sm_120) + RTX 4000/3000/2000
 # Pinned by digest for reproducible, supply-chain-safe builds (digest fetched 2026-06-18; bump tag+digest together).
 FROM nvidia/cuda:12.8.1-cudnn-runtime-ubuntu22.04@sha256:17e2934e1fa96152b14f78078bfbafd0f00f391df995dc6c641a720fce1202bb
@@ -101,15 +98,15 @@ RUN chmod +x /entrypoint.sh
 # Create non-root user for running the service
 RUN groupadd -r appuser && useradd -r -g appuser -d /app -s /sbin/nologin appuser
 
-# Create directories for models and cache
-RUN mkdir -p /app/models /app/cache /app/config && \
+# Data folders: models and managed API tokens
+RUN mkdir -p /app/models /app/config && \
     chown -R appuser:appuser /app
 
 # Expose API port
 EXPOSE 5000
 
-# Run as non-root user
-USER appuser
+# No USER here: entrypoint.sh starts as root, looks up the GPU's group and the owner of the data
+# folders and then runs the service as the unprivileged user appuser.
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \

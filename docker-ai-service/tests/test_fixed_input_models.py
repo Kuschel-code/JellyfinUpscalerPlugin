@@ -3,7 +3,6 @@
 The service sent them 512 px tiles, so every larger frame failed on the GPU and the CPU -
 and this was the model it recommended for Intel and smaller NVIDIA/AMD cards.
 """
-import asyncio
 
 import numpy as np
 import pytest
@@ -41,8 +40,6 @@ def test_every_frame_size_works(service, shape):  # noqa: F811
     before = app_main.ONNX_TILE_SIZE
 
     assert np.abs(app_main.upscale_with_onnx(img) - expected).max() <= 1
-    live = asyncio.run(app_main.upscale_frame_realtime(img, session, {"model_type": "onnx", "scale": 4}))
-    assert np.abs(live - expected).max() <= 1
     assert app_main.ONNX_TILE_SIZE == before      # other models keep the normal size
 
 

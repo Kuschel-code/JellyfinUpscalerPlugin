@@ -8,14 +8,14 @@
 <link rel="stylesheet" href="assets/tools.css">
 </head>
 <body>
-<header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.43</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
+<header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.44</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
 
 <main class="container-narrow">
   <h1>Project status</h1>
-  <p class="lead">Latest public releases and recent checks on main and the latest platform test run.</p>
+  <p class="lead">The latest release and the automatic checks on GitHub.</p>
   <div class="tool-grid status-grid" aria-live="polite">
     <div><h2>Stable</h2><a id="stable-release" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/latest">GitHub ↗</a><small id="stable-date"></small></div>
-    <div><h2>Alpha · testing</h2><a id="alpha-release" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases">GitHub ↗</a><small id="alpha-date"></small></div>
+    <div id="alpha-box" hidden><h2>Alpha · testing</h2><a id="alpha-release" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases">GitHub ↗</a><small id="alpha-date"></small></div>
     <div><h2>Plugin build</h2><a id="build-run" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/actions/workflows/build.yml">GitHub ↗</a><small id="build-date"></small></div>
     <div><h2>Model agent</h2><a id="model-agent-run" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/actions/workflows/model-agent.yml">GitHub ↗</a><small id="model-agent-date"></small></div>
     <div><h2>Platform checks</h2><a id="compatibility-run" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/actions/workflows/compatibility.yml">GitHub ↗</a><small id="compatibility-date"></small></div>
@@ -23,7 +23,7 @@
   </div>
   <div class="tool-row"><button type="button" id="refresh-status">Refresh</button><small id="status-note" role="status"></small></div>
   <h2>How to read these checks</h2>
-  <p>Pick a version to read its release notes and download the plugin. Stable is the default for everyday use. Test alphas on a separate server with a backup.</p>
+  <p>Follow the version for its release notes. If a test version is available, it is shown next to it. Try test versions on a separate server.</p>
   <p>The model agent runs weekly and can also run manually. A successful scan can finish without a release if no candidate qualifies. Open the run to see its steps. These checks cover the project on GitHub. They cannot inspect your Jellyfin server or verify playback on your GPU.</p>
   <p>Find automated runs under <strong>Actions</strong>. The <strong>Agents</strong> tab shows Copilot sessions. See <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/main/docs/ASSISTANTS.md">how to run the free checks</a> and select optional agent profiles.</p>
   <a href="roadmap.html">View the roadmap →</a>
@@ -31,7 +31,7 @@
 </main>
 <script src="assets/known-issues.js"></script>
 
-<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.43</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
+<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.44</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
 <script src="assets/nav.js"></script>
 <script src="assets/releases.js"></script>
 </body>

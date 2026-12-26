@@ -1,342 +1,108 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Logging;
-using FFMpegCore;
-using CliWrap;
 using JellyfinUpscalerPlugin.Models;
 
 namespace JellyfinUpscalerPlugin.Services
 {
-    /// <summary>
-    /// Analyzes video files using FFprobe to extract metadata, HDR properties, and interlace detection.
-    /// </summary>
-    public class VideoAnalyzer
+    /// <summary>What ffprobe says about a film.</summary>
+    internal static class VideoAnalyzer
     {
-        private readonly ILogger _logger;
-        private string _ffprobePath;
-
-        internal static double AverageFrameRate(string? ratio, double fallback)
+        public static async Task<VideoInfo> AnalyzeAsync(string ffprobe, string path, CancellationToken cancellationToken)
         {
-            var parts = ratio?.Split('/');
-            if (parts?.Length != 2 || !long.TryParse(parts[0], out var n) ||
-                !long.TryParse(parts[1], out var d) || n <= 0 || d <= 0) return fallback;
-            return (double)n / d;
+            async Task<JsonDocument> ProbeAsync(params string[] what) => JsonDocument.Parse(await FFmpegProcess.ReadAsync(
+                ffprobe, new[] { "-v", "error", "-of", "json" }.Concat(what).Append(path), cancellationToken));
+
+            using var film = await ProbeAsync("-show_streams", "-show_format");
+            var info = Read(film.RootElement);
+            if (HdrFrameContract.IsHdr(info) || HdrFrameContract.IsUntagged(info.ColorTransfer) || HdrFrameContract.IsUntagged(info.ColorPrimaries))
+            {
+                // Colour tags, HDR10+ and Dolby Vision can sit on the frames instead of the stream. They
+                // are on every one, so the first seconds are enough.
+                // "frame=side_data_list" returns empty entries; the side data is a section of its own.
+                using var frames = await ProbeAsync("-select_streams", "V:0", "-read_intervals", "%+10",
+                    "-show_entries", "frame=color_transfer,color_primaries:frame_side_data");
+                ReadFrames(frames.RootElement, info);
+            }
+            info.IsHDR = HdrFrameContract.IsHdr(info);
+            return info;
         }
+
+        internal static VideoInfo Read(JsonElement film)
+        {
+            var streams = film.GetProperty("streams").EnumerateArray().ToList();
+            string Text(JsonElement of, string name) => of.TryGetProperty(name, out var value) ? value.ToString() : "";
+            // A cover picture is a video stream too.
+            var video = streams.FirstOrDefault(s => Text(s, "codec_type") == "video" &&
+                !(s.TryGetProperty("disposition", out var role) && Text(role, "attached_pic") == "1"));
+            if (video.ValueKind == JsonValueKind.Undefined) throw new InvalidDataException("There is no video in this file.");
+
+            double.TryParse(Text(film.TryGetProperty("format", out var format) ? format : video, "duration"),
+                NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds);
+            int.TryParse(Text(video, "bits_per_raw_sample"), out var bits);
+            // yuv420p10le, p010le, gray16be; rgb48le has 48 bits for three colours.
+            var named = Regex.Match(Text(video, "pix_fmt"), @"(\d+)(?:le|be)$") is { Success: true } match ? int.Parse(match.Groups[1].Value) : 8;
+
+            string[] Codecs(string type) => streams.Where(s => Text(s, "codec_type") == type).Select(s => Text(s, "codec_name")).ToArray();
+
+            var info = new VideoInfo
+            {
+                Width = video.GetProperty("width").GetInt32(),
+                Height = video.GetProperty("height").GetInt32(),
+                // r_frame_rate can be the timestamp grid (e.g. 10 for 5 fps H.264).
+                FrameRate = Ratio(Text(video, "avg_frame_rate")) ?? Ratio(Text(video, "r_frame_rate")) ?? 0,
+                Duration = TimeSpan.FromSeconds(seconds),
+                BitDepth = Math.Max(bits, Math.Min(named, 16)),
+                ColorSpace = Text(video, "color_space"),
+                ColorTransfer = Text(video, "color_transfer"),
+                ColorPrimaries = Text(video, "color_primaries"),
+                IsInterlaced = Text(video, "field_order") is "tt" or "bb" or "tb" or "bt",
+                AudioCodecs = Codecs("audio"),
+                SubtitleCodecs = Codecs("subtitle")
+            };
+            ReadGeometry(video, info);
+            HdrFrameContract.ReadMetadata(video, info);
+            return info;
+        }
+
+        internal static void ReadFrames(JsonElement probe, VideoInfo info)
+        {
+            foreach (var frame in probe.GetProperty("frames").EnumerateArray())
+            {
+                HdrFrameContract.ReadMetadata(frame, info);
+                if (HdrFrameContract.IsUntagged(info.ColorTransfer) && frame.TryGetProperty("color_transfer", out var transfer))
+                    info.ColorTransfer = transfer.GetString() ?? "";
+                if (HdrFrameContract.IsUntagged(info.ColorPrimaries) && frame.TryGetProperty("color_primaries", out var primaries))
+                    info.ColorPrimaries = primaries.GetString() ?? "";
+            }
+        }
+
+        internal static double? Ratio(string text) =>
+            text.Split('/') is [var above, var below] && long.TryParse(above, out var n) && long.TryParse(below, out var d) && n > 0 && d > 0
+                ? (double)n / d : null;
 
         /// <summary>
         /// Width, height and pixel shape as ffmpeg's decoder delivers them. ffmpeg applies the
         /// display rotation (phone videos), so a 90 degree turn swaps the coded dimensions.
         /// </summary>
-        internal static void ReadGeometry(JsonElement stream, VideoInfo info)
+        private static void ReadGeometry(JsonElement stream, VideoInfo info)
         {
-            long sarN = 1, sarD = 1;
-            if (stream.TryGetProperty("sample_aspect_ratio", out var sar))
-            {
-                var parts = sar.GetString()?.Split(':');
-                if (parts?.Length == 2 && long.TryParse(parts[0], out var n) &&
-                    long.TryParse(parts[1], out var d) && n > 0 && d > 0) (sarN, sarD) = (n, d);
-            }
+            var shape = stream.TryGetProperty("sample_aspect_ratio", out var sar) ? sar.GetString()?.Split(':') : null;
+            var (wide, high) = shape is [var x, var y] && long.TryParse(x, out var n) && long.TryParse(y, out var d) && n > 0 && d > 0 ? (n, d) : (1, 1);
 
             double rotation = 0;
-            if (stream.TryGetProperty("side_data_list", out var sideData) && sideData.ValueKind == JsonValueKind.Array)
-            {
+            if (stream.TryGetProperty("side_data_list", out var sideData))
                 foreach (var side in sideData.EnumerateArray())
-                    if (side.TryGetProperty("rotation", out var value) && value.TryGetDouble(out var degrees))
-                        rotation = degrees;
-            }
+                    if (side.TryGetProperty("rotation", out var value) && value.TryGetDouble(out var degrees)) rotation = degrees;
 
             if ((int)Math.Round(Math.Abs(rotation) / 90) % 2 == 1)
-            {
-                (info.Width, info.Height) = (info.Height, info.Width);
-                (sarN, sarD) = (sarD, sarN);
-            }
-
-            info.SampleAspectRatio = sarN == sarD ? null : FormattableString.Invariant($"{sarN}/{sarD}");
-            info.AspectRatio = info.Height > 0 ? (double)info.Width * sarN / ((double)info.Height * sarD) : 0;
-        }
-
-        public VideoAnalyzer(ILogger logger, string ffprobePath)
-        {
-            _logger = logger;
-            _ffprobePath = ffprobePath;
-        }
-
-        /// <summary>
-        /// Update the ffprobe path after construction — required when Jellyfin's MediaEncoder
-        /// resolves its ProbePath late (after plugin singletons are already built).
-        /// </summary>
-        public void UpdateFFprobePath(string newPath)
-        {
-            if (!string.IsNullOrEmpty(newPath))
-            {
-                _ffprobePath = newPath;
-            }
-        }
-
-        /// <summary>
-        /// Analyze video properties using FFprobe
-        /// </summary>
-        public async Task<VideoInfo> AnalyzeVideoAsync(string inputPath, CancellationToken cancellationToken = default)
-        {
-            try
-            {
-                // FFMpegCore leaves its "kill ffprobe" callback on the token after ffprobe has ended.
-                // On the job's own token it fired when the job was cancelled later and threw; disposing
-                // a linked source takes the callback with it.
-                using var probeToken = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                var mediaInfo = await FFProbe.AnalyseAsync(inputPath, cancellationToken: probeToken.Token);
-                var videoStream = mediaInfo.VideoStreams.FirstOrDefault();
-
-                if (videoStream == null)
-                {
-                    throw new InvalidOperationException("No video stream found");
-                }
-
-                var info = new VideoInfo
-                {
-                    Width = videoStream.Width,
-                    Height = videoStream.Height,
-                    FrameRate = videoStream.FrameRate,
-                    Duration = mediaInfo.Duration,
-                    Codec = videoStream.CodecName,
-                    BitRate = videoStream.BitRate,
-                    PixelFormat = videoStream.PixelFormat,
-                    ColorSpace = videoStream.PixelFormat ?? "unknown",
-                    ColorRange = "unknown",
-                    FileSize = new FileInfo(inputPath).Length,
-                    HasAudio = mediaInfo.AudioStreams.Any(),
-                    HasSubtitles = mediaInfo.SubtitleStreams.Any(),
-                    SubtitleCodecs = mediaInfo.SubtitleStreams.Select(s => s.CodecName ?? "").ToArray()
-                };
-
-                // Enhanced analysis
-                info.EstimatedQuality = EstimateVideoQuality(info);
-
-                // Detect HDR properties via raw FFprobe for color_transfer/color_primaries/bit_depth
-                await DetectHDRPropertiesAsync(inputPath, info, cancellationToken);
-
-                info.IsHDR = IsHDRVideo(videoStream, info);
-                info.IsInterlaced = await DetectInterlacedAsync(inputPath, cancellationToken);
-
-                _logger.LogInformation("Video analysis: {Width}x{Height} @ {Fps}fps, {Codec}, {BitRate}kbps, HDR: {IsHDR}, BitDepth: {BitDepth}, Interlaced: {Interlaced}",
-                    info.Width, info.Height, info.FrameRate.ToString("F1"), info.Codec, info.BitRate, info.IsHDR, info.BitDepth, info.IsInterlaced);
-
-                return info;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogError(ex, "Video analysis failed");
-                throw;
-            }
-        }
-
-        /// <summary>
-        /// Estimate video quality based on bit rate per pixel
-        /// </summary>
-        public VideoQuality EstimateVideoQuality(VideoInfo info)
-        {
-            var pixelRate = (double)info.Width * info.Height * info.FrameRate;
-            if (pixelRate <= 0) return VideoQuality.VeryLow;
-            var bitRatePerPixel = info.BitRate / pixelRate;
-
-            return bitRatePerPixel switch
-            {
-                > 0.1 => VideoQuality.High,
-                > 0.05 => VideoQuality.Medium,
-                > 0.02 => VideoQuality.Low,
-                _ => VideoQuality.VeryLow
-            };
-        }
-
-        /// <summary>
-        /// Check if video is HDR using pixel format, color transfer, color primaries, and bit depth
-        /// </summary>
-        public bool IsHDRVideo(FFMpegCore.VideoStream? videoStream, VideoInfo info)
-        {
-            // One definition of HDR for analysis and processing. The shortcuts that used to
-            // sit here (a p010 pixel format, BT.2020 primaries at 10 bit) were bit depth or
-            // gamut, not HDR, and pushed SDR files into the HDR-only path.
-            return videoStream != null && HdrFrameContract.IsHdr(info);
-        }
-
-        /// <summary>
-        /// Detect HDR properties (color_transfer, color_primaries, bit_depth) via raw FFprobe JSON output
-        /// </summary>
-        public async Task DetectHDRPropertiesAsync(string inputPath, VideoInfo info, CancellationToken cancellationToken = default)
-        {
-            try
-            {
-                var stdoutBuffer = new StringBuilder();
-                var result = await Cli.Wrap(_ffprobePath)
-                    .WithArguments(args => args
-                        .Add("-v").Add("quiet")
-                        .Add("-select_streams").Add("v:0")
-                        .Add("-show_streams")
-                        .Add("-print_format").Add("json")
-                        .Add(inputPath))
-                    .WithValidation(CommandResultValidation.None)
-                    .WithStandardOutputPipe(PipeTarget.ToStringBuilder(stdoutBuffer))
-                    .ExecuteAsync(cancellationToken);
-
-                if (result.ExitCode != 0)
-                {
-                    _logger.LogDebug("FFprobe HDR detection returned non-zero exit code for {File}", Path.GetFileName(inputPath));
-                    throw new InvalidDataException("Could not establish the video color/HDR contract with ffprobe.");
-                }
-
-                var json = stdoutBuffer.ToString();
-                if (string.IsNullOrWhiteSpace(json)) throw new InvalidDataException("Empty ffprobe color metadata response");
-
-                using var doc = JsonDocument.Parse(json);
-                if (!doc.RootElement.TryGetProperty("streams", out var streams)) throw new InvalidDataException("Missing ffprobe streams");
-                if (streams.GetArrayLength() == 0) throw new InvalidDataException("Missing video stream");
-
-                var stream = streams[0];
-                ReadGeometry(stream, info);
-                HdrFrameContract.ReadMetadata(stream, info);
-                // r_frame_rate can be the timestamp grid (e.g. 10 for 5 fps H.264).
-                if (stream.TryGetProperty("avg_frame_rate", out var rate))
-                    info.FrameRate = AverageFrameRate(rate.GetString(), info.FrameRate);
-                if (stream.TryGetProperty("color_space", out var matrix))
-                    info.ColorSpace = matrix.GetString() ?? "unknown";
-
-                if (stream.TryGetProperty("color_transfer", out var ct))
-                {
-                    info.ColorTransfer = ct.GetString() ?? "";
-                }
-
-                if (stream.TryGetProperty("color_primaries", out var cp))
-                {
-                    info.ColorPrimaries = cp.GetString() ?? "";
-                }
-
-                if (stream.TryGetProperty("bits_per_raw_sample", out var bprs))
-                {
-                    var bprsStr = bprs.GetString() ?? "";
-                    if (int.TryParse(bprsStr, out var bitDepth) && bitDepth > 0)
-                    {
-                        info.BitDepth = bitDepth;
-                    }
-                }
-
-                // Fallback: infer bit depth from pixel format name
-                if (info.BitDepth == 8 && !string.IsNullOrEmpty(info.PixelFormat))
-                {
-                    var pf = info.PixelFormat.ToLowerInvariant();
-                    if (pf.Contains("p010") || pf.Contains("10le") || pf.Contains("10be"))
-                        info.BitDepth = 10;
-                    else if (pf.Contains("p012") || pf.Contains("12le") || pf.Contains("12be"))
-                        info.BitDepth = 12;
-                    else if (pf.Contains("p016") || pf.Contains("16le") || pf.Contains("16be") || pf.StartsWith("rgb48"))
-                        info.BitDepth = 16;
-                }
-
-                if (HdrFrameContract.IsHdr(info))
-                {
-                    // Dynamic metadata may live on frames rather than the stream. Inspect
-                    // every frame before allowing an HDR job to enter extraction/inference.
-                    var frameMetadata = new StringBuilder();
-                    var probe = await Cli.Wrap(_ffprobePath)
-                        .WithArguments(args => args.Add("-v").Add("error").Add("-select_streams").Add("v:0")
-                            .Add("-show_frames").Add("-show_entries").Add("frame=side_data_list")
-                            .Add("-of").Add("json").Add(inputPath))
-                        .WithStandardOutputPipe(PipeTarget.ToStringBuilder(frameMetadata)).ExecuteAsync(cancellationToken);
-                    using var framesDoc = JsonDocument.Parse(frameMetadata.ToString());
-                    HdrFrameContract.ReadMetadata(framesDoc.RootElement, info);
-                    info.IsHDR = true;
-                    HdrFrameContract.ValidateInput(info);
-                }
-
-                _logger.LogDebug("HDR properties: ColorTransfer={Transfer}, ColorPrimaries={Primaries}, BitDepth={BitDepth}",
-                    info.ColorTransfer, info.ColorPrimaries, info.BitDepth);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogError(ex, "Could not establish HDR properties for {File}", Path.GetFileName(inputPath));
-                throw;
-            }
-        }
-
-        /// <summary>
-        /// Detect whether the video is interlaced using FFprobe field_order and stream info
-        /// </summary>
-        public async Task<bool> DetectInterlacedAsync(string inputPath, CancellationToken cancellationToken = default)
-        {
-            try
-            {
-                var stdOutBuffer = new StringBuilder();
-                var result = await Cli.Wrap(_ffprobePath)
-                    .WithArguments(args => args
-                        .Add("-v").Add("quiet")
-                        .Add("-select_streams").Add("v:0")
-                        .Add("-show_entries").Add("stream=field_order")
-                        .Add("-of").Add("json")
-                        .Add(inputPath))
-                    .WithStandardOutputPipe(PipeTarget.ToStringBuilder(stdOutBuffer))
-                    .WithValidation(CommandResultValidation.None)
-                    .ExecuteAsync(cancellationToken);
-
-                if (result.ExitCode == 0)
-                {
-                    var output = stdOutBuffer.ToString();
-
-                    if (output.Contains("\"tt\"") || output.Contains("\"bb\"") ||
-                        output.Contains("\"tb\"") || output.Contains("\"bt\""))
-                    {
-                        _logger.LogInformation("Interlaced content detected via field_order for {File}", Path.GetFileName(inputPath));
-                        return true;
-                    }
-
-                    if (output.Contains("\"progressive\""))
-                    {
-                        return false;
-                    }
-                }
-
-                // Fallback: check full stream info for interlaced indicators
-                var stdOutBuffer2 = new StringBuilder();
-                var result2 = await Cli.Wrap(_ffprobePath)
-                    .WithArguments(args => args
-                        .Add("-v").Add("quiet")
-                        .Add("-select_streams").Add("v:0")
-                        .Add("-show_streams")
-                        .Add("-of").Add("json")
-                        .Add(inputPath))
-                    .WithStandardOutputPipe(PipeTarget.ToStringBuilder(stdOutBuffer2))
-                    .WithValidation(CommandResultValidation.None)
-                    .ExecuteAsync(cancellationToken);
-
-                if (result2.ExitCode == 0)
-                {
-                    var streamJson = stdOutBuffer2.ToString();
-                    using var doc = JsonDocument.Parse(streamJson);
-                    if (doc.RootElement.TryGetProperty("streams", out var streams) && streams.GetArrayLength() > 0)
-                    {
-                        var stream = streams[0];
-                        if (stream.TryGetProperty("field_order", out var fieldOrder))
-                        {
-                            var fo = fieldOrder.GetString()?.ToLowerInvariant() ?? "";
-                            if (fo is "tt" or "bb" or "tb" or "bt")
-                            {
-                                _logger.LogInformation("Interlaced content detected via stream field_order for {File}", Path.GetFileName(inputPath));
-                                return true;
-                            }
-                        }
-                    }
-                }
-
-                return false;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogWarning(ex, "Interlace detection failed for {File}, assuming progressive", Path.GetFileName(inputPath));
-                return false;
-            }
+                (info.Width, info.Height, wide, high) = (info.Height, info.Width, high, wide);
+            info.SampleAspectRatio = wide == high ? null : FormattableString.Invariant($"{wide}/{high}");
         }
     }
 }

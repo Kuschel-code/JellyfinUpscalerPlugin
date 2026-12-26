@@ -82,22 +82,22 @@
       re: /error gathering device information[^\n]*\/dev\/(?:dri|kfd)[^\n]*/i,
       en: ["The host has no `/dev/dri` or `/dev/kfd` that Docker could pass on.", "The device exists only on Linux with a loaded GPU driver. Docker Desktop on Windows and macOS has none.", [
         "On Linux: `ls -l /dev/dri` must list `renderD128`. If not, install the GPU driver of your distribution or pass the GPU to the VM.",
-        "On Windows or macOS: remove the `devices:` lines and use `docker7-cpu`, or the native service of the alpha channel."]],
+        "On Windows or macOS: remove the `devices:` lines and use `docker7-cpu`, or run the service without Docker. Its Windows version uses DirectX 12, the Mac version Core ML."]],
       de: ["Der Host hat kein `/dev/dri` oder `/dev/kfd`, das Docker weitergeben könnte.", "Das Gerät gibt es nur unter Linux mit geladenem Grafiktreiber. Docker Desktop unter Windows und macOS hat keins.", [
         "Unter Linux: `ls -l /dev/dri` muss `renderD128` zeigen. Sonst den Grafiktreiber der Distribution installieren oder die GPU an die VM durchreichen.",
-        "Unter Windows oder macOS: die Zeilen `devices:` entfernen und `docker7-cpu` nutzen, oder den nativen Dienst aus dem Alpha-Kanal."]] },
+        "Unter Windows oder macOS: die Zeilen `devices:` entfernen und `docker7-cpu` nutzen, oder den Dienst ohne Docker starten. Unter Windows nutzt er DirectX 12, auf dem Mac Core ML."]] },
 
     // --- memory and storage ------------------------------------------------------------------
-    { id: "disk-full", kb: "job-stuck-95", at: "disk", check: "clip", hides: ["ffmpeg-exit", "ffmpeg-software"],
+    { id: "disk-full", kb: "job-problem", at: "disk", check: "clip", hides: ["ffmpeg-exit"],
       re: /no space left on device|insufficient disk space[^\n]*|errno 28\b|enospc/i,
-      en: ["The disk is full.", "Upscaling first writes every frame as an image. A film can need several hundred GB for a while.", [
+      en: ["The disk is full.", "The new film is written next to the original and is often larger than it. Plugin versions before 1.8.3.44 also saved every frame as a picture, which took several hundred GB.", [
         "Look for the full disk: `df -h`, and inside the containers `docker exec <container> df -h`.",
-        "Free space there, or move the temporary folder: mount a larger disk to `/tmp` of the Jellyfin container.",
-        "Start with one episode instead of the whole library."]],
-      de: ["Der Speicherplatz ist voll.", "Beim Hochskalieren wird zuerst jedes Einzelbild gespeichert. Ein Film kann dafür zeitweise mehrere hundert GB brauchen.", [
+        "Free space there. A copy often needs one to three times the size of the original.",
+        "Update the plugin to 1.8.3.44 or newer. It needs no temporary space for frames."]],
+      de: ["Der Speicherplatz ist voll.", "Der neue Film wird neben das Original geschrieben und ist oft größer. Plugin-Versionen vor 1.8.3.44 speicherten zusätzlich jedes Einzelbild, das brauchte mehrere hundert GB.", [
         "Den vollen Datenträger suchen: `df -h`, in den Containern `docker exec <container> df -h`.",
-        "Dort Platz schaffen oder den temporären Ordner verlegen: einen größeren Datenträger als `/tmp` in den Jellyfin-Container einbinden.",
-        "Mit einer Folge anfangen statt mit der ganzen Bibliothek."]] },
+        "Dort Platz schaffen. Eine Kopie braucht oft das Ein- bis Dreifache des Originals.",
+        "Das Plugin auf 1.8.3.44 oder neuer aktualisieren. Es braucht keinen Zwischenspeicher für Bilder mehr."]] },
     { id: "gpu-memory", kb: "choose-model", at: "gpu", check: "clip",
       re: /cuda (?:out of memory|oom)[^\n]*|cuda_error_out_of_memory|failed to allocate memory for requested buffer|hip out of memory|vk_error_out_of_device_memory|cl_mem_object_allocation_failure|cl_out_of_resources/i,
       en: ["The graphics card has run out of memory.", "The model and the picture size together need more video memory than is free.", [
@@ -113,29 +113,51 @@
       en: ["The AI service was ended because memory ran out.", "The model and parallel frames need more RAM than the server or the container limit allows.", [
         "Set `MAX_CONCURRENT_REQUESTS=1` for the container.",
         "Pick a smaller model, such as `fsrcnn-x2` or `nomosuni-compact-x2`.",
-        "If the server has RAM to spare, raise `mem_limit` in compose, then `docker compose up -d`."]],
+        "If the server has RAM to spare, remove a `mem_limit` line from compose, then `docker compose up -d`."]],
       de: ["Der KI-Dienst wurde beendet, weil der Arbeitsspeicher voll war.", "Modell und parallele Bilder brauchen mehr RAM, als der Server oder das Limit des Containers erlaubt.", [
         "Für den Container `MAX_CONCURRENT_REQUESTS=1` setzen.",
         "Ein kleineres Modell wählen, etwa `fsrcnn-x2` oder `nomosuni-compact-x2`.",
-        "Hat der Server noch RAM frei, `mem_limit` in der Compose-Datei erhöhen, dann `docker compose up -d`."]] },
+        "Hat der Server noch RAM frei, eine Zeile `mem_limit` aus der Compose-Datei entfernen, dann `docker compose up -d`."]] },
 
     // --- GPU access ---------------------------------------------------------------------------
     { id: "kfd-missing", kb: "amd-vulkan", at: "gpu", check: "gpu", hides: ["rocm", "openvino-gpu", "cpu-fallback"],
       re: /no \/dev\/kfd in the container/i,
       en: ["The container does not get the AMD compute device `/dev/kfd`.", "ROCm needs two devices, `/dev/kfd` and `/dev/dri`. Only one or none is passed on.", [
         "Add to the service in compose: `devices: [\"/dev/kfd:/dev/kfd\", \"/dev/dri:/dev/dri\"]`.",
-        "Add the numeric group IDs of the host: `stat -c '%g' /dev/kfd /dev/dri/renderD128`, then `group_add: [\"<number>\"]`.",
+        UPDATE.en + " From 1.8.3.44 on the container finds the groups of the devices by itself.",
         "`docker compose up -d`."]],
       de: ["Der Container bekommt das AMD-Rechengerät `/dev/kfd` nicht.", "ROCm braucht zwei Geräte, `/dev/kfd` und `/dev/dri`. Davon wird nur eins oder keins durchgereicht.", [
         "Beim Dienst in der Compose-Datei ergänzen: `devices: [\"/dev/kfd:/dev/kfd\", \"/dev/dri:/dev/dri\"]`.",
-        "Die Gruppennummern des Hosts ergänzen: `stat -c '%g' /dev/kfd /dev/dri/renderD128`, dann `group_add: [\"<Nummer>\"]`.",
+        UPDATE.de + " Ab 1.8.3.44 findet der Container die Gruppen der Geräte selbst.",
         "`docker compose up -d`."]] },
+    { id: "gpu-lxc", kb: "gpu-device-not-available", at: "docker", check: "gpu", hides: ["gpu-group", "openvino-gpu", "rocm", "cpu-fallback", "dri-missing", "write-denied"],
+      re: /came without a group \(GID 65534\)[^\n]*|(?:belongs to|owned by) GID \[?65534[^\n]*/i,
+      en: ["The GPU lost its group on the way into the LXC, so nobody in the container may use it.", "An unprivileged LXC does this when `/dev/dri` is mounted with `lxc.mount.entry`.", [
+        "In the LXC run `getent group render` and note the number.",
+        "On Proxmox open `/etc/pve/lxc/<id>.conf`, remove the `lxc.mount.entry` line of `/dev/dri` and add `dev0: /dev/dri/renderD128,gid=<number>`.",
+        "Restart the LXC."]],
+      de: ["Die GPU hat auf dem Weg in den LXC ihre Gruppe verloren, deshalb darf sie dort niemand benutzen.", "Das passiert in einem unprivilegierten LXC, wenn `/dev/dri` mit `lxc.mount.entry` eingebunden ist.", [
+        "Im LXC `getent group render` ausführen und die Nummer merken.",
+        "In Proxmox `/etc/pve/lxc/<id>.conf` öffnen, die Zeile `lxc.mount.entry` für `/dev/dri` entfernen und `dev0: /dev/dri/renderD128,gid=<Nummer>` eintragen.",
+        "Den LXC neu starten."]] },
     { id: "gpu-group", kb: "gpu-device-not-available", at: "gpu", check: "gpu", hides: ["openvino-gpu", "rocm", "cpu-fallback", "dri-missing", "write-denied"],
       re: /belongs to GID|owned by GID|may not open it|can(?:not|'t) open it|permission denied[^\n]*\/dev\/(?:dri|kfd)|\/dev\/(?:dri|kfd)[^\n]*permission denied|cannot open[^\n]*renderd\d+|cannot read \/dev\/dri/i,
-      en: ["The container sees the GPU but is not allowed to use it.", "The device belongs to a group of the host. `group_add: render` does not help, because the name stands for a different number inside the container.", [
-        "{gidstep}", "Recreate the container: `docker compose up -d`."]],
-      de: ["Der Container sieht die GPU, darf sie aber nicht benutzen.", "Das Gerät gehört einer Gruppe des Hosts. `group_add: render` hilft nicht, denn der Name steht im Container für eine andere Nummer.", [
-        "{gidstep}", "Container neu erstellen: `docker compose up -d`."]] },
+      en: ["The container sees the GPU but is not allowed to use it.", "The device belongs to a group of the host. Images from 1.8.3.44 on join that group by themselves, unless a `user:` line stops them.", [
+        UPDATE.en, "Remove the lines `user:` and `group_add:` of the AI service from compose, then `docker compose up -d`.",
+        "Only if you have to keep `user:`: {gidstep}"]],
+      de: ["Der Container sieht die GPU, darf sie aber nicht benutzen.", "Das Gerät gehört einer Gruppe des Hosts. Images ab 1.8.3.44 treten dieser Gruppe selbst bei, außer eine Zeile `user:` verhindert es.", [
+        UPDATE.de, "Die Zeilen `user:` und `group_add:` beim KI-Dienst aus der Compose-Datei entfernen, dann `docker compose up -d`.",
+        "Nur wenn `user:` bleiben muss: {gidstep}"]] },
+    { id: "cap-drop", kb: "docker-images", at: "docker", check: "gpu",
+      re: /may not switch to user[^\n]*/i,
+      en: ["The container is not allowed to change to its own user.", "It starts as root, looks up the GPU and the folders and then gives up these rights. `cap_drop: ALL` forbids that step.", [
+        "Easiest: remove `cap_drop:` of the AI service from compose.",
+        "Or keep it and add the `user:` line the message names. Then you also have to enter the group of the GPU with `group_add:`.",
+        "`docker compose up -d`."]],
+      de: ["Der Container darf nicht zu seinem eigenen Benutzer wechseln.", "Er startet als root, sucht GPU und Ordner und gibt diese Rechte dann ab. `cap_drop: ALL` verbietet diesen Schritt.", [
+        "Am einfachsten: `cap_drop:` beim KI-Dienst aus der Compose-Datei entfernen.",
+        "Oder behalten und die Zeile `user:` eintragen, die in der Meldung steht. Dann muss auch die Gruppe der GPU mit `group_add:` hinein.",
+        "`docker compose up -d`."]] },
     { id: "dri-missing", kb: "gpu-device-not-available", at: "gpu", check: "gpu", hides: ["openvino-gpu", "cpu-fallback"],
       re: /no \/dev\/dri render node|USE_GPU=true but no GPU detected/i,
       en: ["No GPU is passed to the container.", "The image wants to use a GPU, but the container has no device for it.", [
@@ -189,11 +211,11 @@
     { id: "rocm", kb: "amd-vulkan", at: "gpu", check: "gpu", hides: ["cpu-fallback"],
       re: /amd rocm gpu is not usable[^\n]*|hip failure \d+[^\n]*|no rocm-capable device[^\n]*|ep error[\s\S]{0,400}?rocm/i,
       en: ["ROCm cannot use the AMD card.", "Either the container lacks the devices, or ROCm does not support this card. RDNA2 and newer are supported.", [
-        "Pass both devices: `devices: [\"/dev/kfd:/dev/kfd\", \"/dev/dri:/dev/dri\"]`, plus the numeric group IDs of the host with `group_add`.",
+        "Pass both devices: `devices: [\"/dev/kfd:/dev/kfd\", \"/dev/dri:/dev/dri\"]`. " + UPDATE.en,
         "Test: `docker exec <container> rocminfo` must list the card.",
         "Older or integrated AMD GPU: use `docker7-vulkan` with the model `ncnn-animevideo-x2`."]],
       de: ["ROCm kann die AMD-Karte nicht nutzen.", "Entweder fehlen dem Container die Geräte, oder ROCm unterstützt diese Karte nicht. Unterstützt werden RDNA2 und neuer.", [
-        "Beide Geräte durchreichen: `devices: [\"/dev/kfd:/dev/kfd\", \"/dev/dri:/dev/dri\"]`, dazu mit `group_add` die Gruppennummern des Hosts.",
+        "Beide Geräte durchreichen: `devices: [\"/dev/kfd:/dev/kfd\", \"/dev/dri:/dev/dri\"]`. " + UPDATE.de,
         "Test: `docker exec <container> rocminfo` muss die Karte anzeigen.",
         "Ältere oder integrierte AMD-Grafik: `docker7-vulkan` mit dem Modell `ncnn-animevideo-x2` verwenden."]] },
     { id: "wrong-image", kb: "gpu-on-cpu", at: "image", check: "gpu", hides: ["cpu-fallback"],
@@ -214,13 +236,11 @@
       re: /device gpu is not available|openvino gpu is not usable[^\n]*|openvino (?:is )?running on the cpu device[^\n]*|ep error[\s\S]{0,400}?openvino/i,
       en: ["OpenVINO finds no usable Intel GPU and continues on the CPU.", "Either the container may not open the GPU, or the image is too old for your GPU.", [
         "Pass the GPU: `devices: [\"/dev/dri:/dev/dri\"]`.",
-        "Run `stat -c '%g' /dev/dri/renderD128` on the host and enter the number: `group_add: [\"<number>\"]`. The name `render` does not work.",
-        "HD or UHD Graphics up to the 10th generation need image 1.8.3.43 or newer. " + UPDATE.en,
+        UPDATE.en + " From 1.8.3.44 on it finds the group of the GPU by itself and has the driver for older Intel graphics too.",
         "Still on the CPU? Open `http://<server>:5000/doctor` and paste the output here."]],
       de: ["OpenVINO findet keine nutzbare Intel-GPU und rechnet auf der CPU weiter.", "Entweder darf der Container die GPU nicht öffnen, oder das Image ist zu alt für deine GPU.", [
         "Die GPU durchreichen: `devices: [\"/dev/dri:/dev/dri\"]`.",
-        "Auf dem Host `stat -c '%g' /dev/dri/renderD128` ausführen und die Nummer eintragen: `group_add: [\"<Nummer>\"]`. Der Name `render` funktioniert nicht.",
-        "HD oder UHD Graphics bis zur 10. Generation brauchen Image 1.8.3.43 oder neuer. " + UPDATE.de,
+        UPDATE.de + " Ab 1.8.3.44 findet es die Gruppe der GPU selbst und enthält auch den Treiber für ältere Intel-Grafik.",
         "Läuft es weiter auf der CPU? `http://<Server>:5000/doctor` öffnen und die Ausgabe hier einfügen."]] },
     { id: "gpu-test-failed", kb: "gpu-on-cpu", at: "gpu", check: "gpu", hides: ["cpu-fallback"],
       re: /gpu inference verification failed:?\s*([^\n]{0,160})|a test inference on it failed[^\n]*/i,
@@ -234,10 +254,10 @@
       re: /falling back to \[?['"]?cpuexecutionprovider|session created but only cpu active/i,
       en: ["The AI service runs on the CPU instead of the GPU.", "The GPU could not start. The reason is a few lines above this message, or in `/doctor`.", [
         "Open `http://<server>:5000/doctor` and paste the whole output here. It names the failing part.",
-        "On Intel and AMD the cause is usually access: enter the numeric group ID of `/dev/dri/renderD128`, `group_add: [\"<number>\"]`."]],
+        "On Intel and AMD the cause is often access to the GPU. " + UPDATE.en]],
       de: ["Der KI-Dienst rechnet auf der CPU statt auf der GPU.", "Die GPU konnte nicht starten. Der Grund steht wenige Zeilen über dieser Meldung oder in `/doctor`.", [
         "`http://<Server>:5000/doctor` öffnen und die ganze Ausgabe hier einfügen. Dort steht, welcher Teil scheitert.",
-        "Bei Intel und AMD liegt es meist am Zugriff: die Gruppennummer von `/dev/dri/renderD128` eintragen, `group_add: [\"<Nummer>\"]`."]] },
+        "Bei Intel und AMD liegt es oft am Zugriff auf die GPU. " + UPDATE.de]] },
 
     // --- access and connection -----------------------------------------------------------------
     { id: "token-none", kb: "api-token", at: "link", check: "link", hides: ["token-wrong"],
@@ -289,16 +309,16 @@
         "Das Plugin aktualisieren. Aktuelle Versionen leiten Anfragen über Jellyfin und brauchen diese Verbindung nicht.",
         "Jellyfin neu starten und die Seite mit Strg+F5 neu laden.", "Weiter blockiert? Die vollständige Zeile aus der Browserkonsole schicken."]] },
     { id: "connection", kb: "docker-unreachable", at: "link", check: "link", hides: ["service-down"],
-      re: /connection refused[^\n]*|econnrefused[^\n]*|no route to host[^\n]*|ai service (?:unreachable|not reachable)[^\n]*|could not reach docker ai service[^\n]*|unable to connect[^\n]*(?:docker|:5000)[^\n]*|http error communicating with ai service[^\n]*/i,
+      re: /connection refused[^\n]*|econnrefused[^\n]*|no route to host[^\n]*|ai service (?:unreachable|not reachable)[^\n]*|could not reach docker ai service[^\n]*|unable to connect[^\n]*(?:docker|:5000)[^\n]*|http error communicating with ai service[^\n]*|ai service request \S+ failed[^\n]*/i,
       en: ["Jellyfin does not reach the AI service.", "The service is not running, or the address in the plugin is wrong.", [
         "Is it running? `docker ps` must list the container as Up. If not: `docker logs --tail 50 <container>` and paste that here.",
         "Does it answer? On the server: `curl http://127.0.0.1:5000/health`.",
-        "From another device or container, `127.0.0.1` does not work. The default compose file publishes the port only on the server itself. Use a shared Docker network and `http://<container name>:5000`.",
+        "From another device or container, `127.0.0.1` does not work. If the port starts with `127.0.0.1:` in compose, only the server itself reaches it. Use the address of the server, or a shared Docker network and `http://<container name>:5000`.",
         "Enter the working address in the plugin and save."]],
       de: ["Jellyfin erreicht den KI-Dienst nicht.", "Der Dienst läuft nicht, oder die Adresse im Plugin stimmt nicht.", [
         "Läuft er? `docker ps` muss den Container als Up zeigen. Sonst `docker logs --tail 50 <container>` ausführen und hier einfügen.",
         "Antwortet er? Auf dem Server: `curl http://127.0.0.1:5000/health`.",
-        "Von einem anderen Gerät oder Container aus geht `127.0.0.1` nicht. Die mitgelieferte Compose-Datei gibt den Port nur auf dem Server selbst frei. Ein gemeinsames Docker-Netzwerk und `http://<Containername>:5000` verwenden.",
+        "Von einem anderen Gerät oder Container aus geht `127.0.0.1` nicht. Steht in der Compose-Datei `127.0.0.1:` vor dem Port, erreicht ihn nur der Server selbst. Die Adresse des Servers verwenden, oder ein gemeinsames Docker-Netzwerk und `http://<Containername>:5000`.",
         "Die funktionierende Adresse im Plugin eintragen und speichern."]] },
 
     // --- plugin installation ----------------------------------------------------------------
@@ -352,7 +372,7 @@
         UPDATE.en, "Still there? Choose a model with a free picture size: `nomosuni-compact-x2` or `realesrgan-x4`.", "Your own model: export it again with dynamic height and width (`dynamic_axes`)."]],
       de: ["Das Modell nimmt nur eine feste Bildgröße an, bekommt aber eine andere.", "Images vor 1.8.3.43 zerlegen das Bild für solche Modelle nicht. Bei einem eigenen Modell wurde die Bildgröße beim Export festgelegt.", [
         UPDATE.de, "Immer noch da? Ein Modell mit freier Bildgröße wählen: `nomosuni-compact-x2` oder `realesrgan-x4`.", "Eigenes Modell: mit variabler Höhe und Breite neu exportieren (`dynamic_axes`)."]] },
-    { id: "model-broken", kb: "models-self-host", at: "service", check: "clip",
+    { id: "model-broken", kb: "import-models", at: "service", check: "clip",
       re: /invalid_?graph[^\n]*|invalid or corrupt onnx[^\n]*|protobuf parsing failed[^\n]*/i,
       en: ["The model file is damaged or not a valid ONNX model.", "The download is incomplete, or the file was exported incorrectly.", [
         "Download the model again in the plugin.", "If it is your own file, use a model from the catalog to compare."]],
@@ -364,16 +384,16 @@
         "Either choose an ONNX model such as `nomosuni-compact-x2`,", "or change the tag to `docker7-vulkan` and run `docker compose up -d`."]],
       de: ["`ncnn-`Modelle laufen nur im Vulkan-Image.", "Der Container nutzt ein anderes Image.", [
         "Entweder ein ONNX-Modell wählen, etwa `nomosuni-compact-x2`,", "oder das Tag auf `docker7-vulkan` ändern und `docker compose up -d` ausführen."]] },
-    { id: "model-files", kb: "models-self-host", at: "service",
+    { id: "model-files", kb: "import-models", at: "service",
       re: /is experimental\/self-host[^\n]*|needs the ncnn files[^\n]*|is not yet available(?! for this)[^\n]*/i,
       en: ["This model has no automatic download.", "There is no public source for it that the service can verify.", [
         "Choose another model from the catalog, for example `realesrgan-x4-256` or `nomosuni-compact-x2`.",
-        "Or place your own model file in the models folder of the service."]],
+        "Or add a community model or your own file on the plugin page: Models → Import."]],
       de: ["Für dieses Modell gibt es keinen automatischen Download.", "Es fehlt eine öffentliche Quelle, die der Dienst prüfen kann.", [
         "Ein anderes Modell aus dem Katalog wählen, zum Beispiel `realesrgan-x4-256` oder `nomosuni-compact-x2`.",
-        "Oder die eigene Modelldatei in den Modellordner des Dienstes legen."]] },
+        "Oder auf der Plugin-Seite ein Community-Modell oder die eigene Datei hinzufügen: Models → Import."]] },
     { id: "model-download", kb: "docker-unreachable", at: "service", check: "clip", hides: ["no-model"],
-      re: /failed to (?:auto-)?download (?:rife )?model[^\n]*|all attempts to download model[^\n]*/i,
+      re: /failed to (?:auto-)?download model[^\n]*|all attempts to download model[^\n]*/i,
       en: ["The AI service could not download the model.", "The container does not reach the internet, or the source is briefly unavailable.", [
         "Test: `docker exec <container> curl -I https://huggingface.co`. This must return an answer.",
         "If it fails, check DNS, proxy and firewall of the Docker host.", "If it works, start the download again later or choose another model."]],
@@ -405,20 +425,24 @@
       de: ["Die Echtzeit-Hochskalierung bleibt auf Standby, weil die Farben des Videos unbekannt sind.", "Die Plugin-Versionen 1.8.3.31 bis 1.8.3.33 hatten das bei jedem Video. Bei neueren Versionen hat Jellyfin für diese Datei noch keine Farbangaben gespeichert.", [
         "Das Plugin auf die neueste Version aktualisieren, Jellyfin neu starten und den Tab mit Strg+F5 neu laden.", "Meldung noch da? In Jellyfin den Film öffnen und ⋮ → Metadaten aktualisieren wählen.", "Eine andere Datei testen. Scheitert nur diese, fehlen ihr die Farbangaben."]] },
     { id: "hdr", kb: "hdr-support", at: "plugin", check: "clip",
-      re: /hdr requires (?:pq|bt\.2020)[^\n]*|hdr realtime and (?:masking|multi-frame processing) are not supported[^\n]*|unknown transfer functions are not supported[^\n]*|dynamic hdr \(dolby vision[^\n]*/i,
-      en: ["This HDR video uses a format or a combination the plugin does not support.", "HDR10 (PQ) works. HLG, Dolby Vision, HDR10+ and HDR together with masking or multi-frame models do not.", [
-        "HDR works only as a library job (Dashboard → Scheduled Tasks → Scan & Upscale Library), not in real time. Turn off object masking and multi-frame models for it.", "Use an HDR10 or SDR version of the film.", "SDR video reported as HDR? Its colour tags are wrong. Check it with `ffprobe`."]],
-      de: ["Dieses HDR-Video nutzt ein Format oder eine Kombination, die das Plugin nicht unterstützt.", "HDR10 (PQ) funktioniert. HLG, Dolby Vision, HDR10+ und HDR zusammen mit Maskierung oder Mehrbild-Modellen nicht.", [
-        "HDR funktioniert nur als Bibliotheksauftrag (Dashboard → Geplante Aufgaben → Scan & Upscale Library), nicht in Echtzeit. Dafür Objektmaskierung und Mehrbild-Modelle ausschalten.", "Eine HDR10- oder SDR-Fassung des Films verwenden.", "SDR-Video wird als HDR gemeldet? Dann stimmen seine Farbangaben nicht. Mit `ffprobe` prüfen."]] },
+      re: /hdr (?:requires|output requires|denoise and creative|realtime and)[^\n]*|unknown transfer functions are not supported[^\n]*|dynamic hdr[^\n]*|the comparison only works with sdr[^\n]*/i,
+      en: ["This HDR film uses a format or a setting the plugin does not support.", "HDR10 works in the library, saved with `libx265`. HLG, Dolby Vision, HDR10+, HDR while watching, HDR in the comparison and HDR with picture filters do not.", [
+        "For HDR10 set the output codec to `libx265` and turn off the picture filters.",
+        "For Dolby Vision, HDR10+ and HLG use an HDR10 or SDR version of the film.",
+        "Is it an SDR film? Then its colour tags are wrong. Check it with `ffprobe`."]],
+      de: ["Dieser HDR-Film nutzt ein Format oder eine Einstellung, die das Plugin nicht unterstützt.", "HDR10 funktioniert in der Bibliothek, gespeichert mit `libx265`. HLG, Dolby Vision, HDR10+, HDR beim Ansehen, HDR im Vergleich und HDR mit Bildfiltern gehen nicht.", [
+        "Für HDR10 den Ausgabe-Codec auf `libx265` stellen und die Bildfilter ausschalten.",
+        "Bei Dolby Vision, HDR10+ und HLG eine HDR10- oder SDR-Fassung des Films verwenden.",
+        "Ist es ein SDR-Film? Dann stimmen seine Farbangaben nicht. Mit `ffprobe` prüfen."]] },
     { id: "busy", kb: "service-busy", at: "service", check: "clip", hides: ["service-down"],
       re: /rate limit exceeded[^\n]*|circuit breaker (?:open|half-open|re-opened)[^\n]*|too many concurrent requests[^\n]*|"detail"\s*:\s*"busy"|ai service is busy[^\n]*|did not produce an upscaled frame[^\n]*|http (?:503|429)[^\n]*|queue full[^\n]*/i,
       en: ["The AI service is overloaded or pausing after several errors.", "Frames arrive faster than the hardware can process them. After repeated errors the service pauses for a few seconds (HTTP 503).", [
         "Wait until the running job is done, or stop other jobs.",
-        "Choose a faster model. Real time on weak hardware: `fsrcnn-x2`, or the WebGL mode of the player.",
+        "Choose a faster model. Real time on weak hardware: `fsrcnn-x2`, or the Lanczos mode of the player.",
         "If “Circuit breaker” keeps returning, the real error is just above it in `docker logs`. Paste that part here."]],
       de: ["Der KI-Dienst ist überlastet oder macht nach mehreren Fehlern eine Pause.", "Bilder kommen schneller an, als die Hardware sie verarbeitet. Nach wiederholten Fehlern pausiert der Dienst einige Sekunden (HTTP 503).", [
         "Warten, bis der laufende Auftrag fertig ist, oder andere Aufträge stoppen.",
-        "Ein schnelleres Modell wählen. Für Echtzeit auf schwacher Hardware: `fsrcnn-x2` oder den WebGL-Modus des Players.",
+        "Ein schnelleres Modell wählen. Für Echtzeit auf schwacher Hardware: `fsrcnn-x2` oder den Lanczos-Modus des Players.",
         "Kommt „Circuit breaker“ immer wieder, steht der eigentliche Fehler direkt darüber in `docker logs`. Diesen Teil hier einfügen."]] },
     { id: "outside-library", kb: "select-library", at: "plugin", check: "clip",
       re: /outside every media library/i,
@@ -426,14 +450,16 @@
         "Add the folder to a library under Dashboard → Libraries.", "Scan the library, then start the job from there."]],
       de: ["Die Datei liegt in keiner Jellyfin-Bibliothek, deshalb lehnt das Plugin sie ab.", "Das ist ein Schutz. Verarbeitet werden nur Dateien aus deinen Medienbibliotheken.", [
         "Den Ordner unter Dashboard → Bibliotheken hinzufügen.", "Die Bibliothek scannen und den Auftrag von dort starten."]] },
-    { id: "write-denied", kb: "job-stuck-95", at: "disk", check: "clip",
+    { id: "write-denied", kb: "job-problem", at: "disk", check: "clip",
       re: /(?:access to the path|permission denied|read-only file system)[^\n]*/i,
-      en: ["A folder is not writable.", "The user that runs Jellyfin or the AI service has no write permission there, or the folder is mounted read-only.", [
+      en: ["A folder is not writable.", "The upscaled film is saved next to the original, so Jellyfin needs write access to that folder. For `/app/models` or `/app/config` the AI service needs it.", [
         "The line above names the folder. Check its owner: `ls -ld <folder>`.",
-        "Give the Jellyfin user write access to it.", "In compose remove `:ro` behind the volume if the plugin has to save files there."]],
-      de: ["Ein Ordner ist nicht beschreibbar.", "Der Benutzer, unter dem Jellyfin oder der KI-Dienst läuft, darf dort nicht schreiben, oder der Ordner ist nur lesbar eingebunden.", [
+        "Film folder: give the user that runs Jellyfin write access, and in compose remove `:ro` behind this volume at Jellyfin.",
+        "Folder of the AI service: " + UPDATE.en + " From 1.8.3.44 on it takes the owner of the folder by itself."]],
+      de: ["Ein Ordner ist nicht beschreibbar.", "Der hochskalierte Film wird neben dem Original gespeichert, deshalb braucht Jellyfin Schreibrecht in diesem Ordner. Für `/app/models` oder `/app/config` braucht es der KI-Dienst.", [
         "Die Zeile oben nennt den Ordner. Besitzer prüfen: `ls -ld <Ordner>`.",
-        "Dem Jellyfin-Benutzer dort Schreibrecht geben.", "In der Compose-Datei `:ro` hinter dem Volume entfernen, wenn das Plugin dort Dateien speichern soll."]] },
+        "Filmordner: dem Benutzer, unter dem Jellyfin läuft, Schreibrecht geben und in der Compose-Datei `:ro` hinter diesem Volume bei Jellyfin entfernen.",
+        "Ordner des KI-Dienstes: " + UPDATE.de + " Ab 1.8.3.44 übernimmt er den Besitzer des Ordners selbst."]] },
     { id: "ffmpeg-path", kb: "ffmpeg-crash", at: "ffmpeg", check: "clip", hides: ["ffmpeg-exit"],
       re: /ffmpeg\/ffprobe path still unresolved[^\n]*|no such file[^\n]*ffmpeg[^\n]*|cannot start process[^\n]*file ?name[^\n]*|ffmpeg[^\n]*no such file[^\n]*/i,
       en: ["The plugin does not find FFmpeg.", "Jellyfin has no valid FFmpeg path, or the plugin is older than 1.6.1.21.", [
@@ -449,25 +475,24 @@
       de: ["FFmpeg kann diese Videodatei nicht lesen.", "Die Datei ist beschädigt oder unvollständig.", [
         "Testen: `ffmpeg -v error -i <Datei> -f null -`. Jede Ausgabe bedeutet einen Schaden.", "Die Datei ersetzen oder überspringen. Andere Videos sind nicht betroffen."]] },
     { id: "ffmpeg-encoder", kb: "ffmpeg-crash", at: "ffmpeg", check: "clip", hides: ["ffmpeg-exit"],
-      re: /unknown encoder[^\n]*|error (?:while )?opening encoder[^\n]*|cannot load (?:libcuda|libnvidia-encode|nvcuda)[^\n]*|no nvenc capable devices[^\n]*|failed to initiali[sz]e vaapi[^\n]*/i,
-      en: ["The chosen video encoder does not work on this server.", "Hardware encoding needs a GPU that Jellyfin itself can use. The AI service has its own access.", [
+      re: /unknown encoder[^\n]*|error (?:while )?opening encoder[^\n]*|cannot load (?:libcuda|libnvidia-encode|nvcuda)[^\n]*|no (?:nvenc )?capable devices[^\n]*|openencodesessionex failed[^\n]*|error (?:creating|initializing) (?:a )?(?:mfx|the output)[^\n]*|failed to initiali[sz]e vaapi[^\n]*/i,
+      en: ["The chosen video encoder does not work on this server.", "Hardware encoding needs a GPU that Jellyfin itself can use. The access of the AI service does not count.", [
         "Set the output codec in the plugin to `libx264`.",
         "For hardware encoding, pass the GPU to the Jellyfin container too and test it under Dashboard → Playback."]],
-      de: ["Der gewählte Video-Encoder funktioniert auf diesem Server nicht.", "Hardware-Kodierung braucht eine GPU, die Jellyfin selbst nutzen kann. Der KI-Dienst hat einen eigenen Zugriff.", [
+      de: ["Der gewählte Video-Encoder funktioniert auf diesem Server nicht.", "Hardware-Kodierung braucht eine GPU, die Jellyfin selbst nutzen kann. Der Zugriff des KI-Dienstes zählt dafür nicht.", [
         "Im Plugin den Ausgabe-Codec auf `libx264` stellen.",
         "Für Hardware-Kodierung die GPU auch an den Jellyfin-Container durchreichen und unter Dashboard → Wiedergabe testen."]] },
-    { id: "ffmpeg-software", kb: "ffmpeg-crash", at: "ffmpeg", ok: true, hides: ["ffmpeg-exit"],
-      re: /ffmpeg exited with code [^\n]*retrying in software/i,
-      en: ["FFmpeg could not use the GPU for this step and repeats it on the CPU.", "The job continues. It only takes longer.", []],
-      de: ["FFmpeg konnte die GPU für diesen Schritt nicht nutzen und wiederholt ihn auf der CPU.", "Der Auftrag läuft weiter. Es dauert nur länger.", []] },
+
     { id: "ffmpeg-exit", kb: "ffmpeg-crash", at: "ffmpeg", check: "clip",
       re: /ffmpeg[^\n]*(?:exited|crash|failed|exit=|code [1-9])[^\n]*/i,
-      en: ["FFmpeg stopped with an error.", "This line shows only the end. The reason is in the FFmpeg output (stderr) directly before or after it.", [
-        "Look for the lines with `stderr` or `Error` around this message and paste them here as well.",
-        "Check free space: `df -h`.", "Test another video. If only one file fails, that file is damaged."]],
-      de: ["FFmpeg wurde mit einem Fehler beendet.", "Diese Zeile zeigt nur das Ende. Der Grund steht in der FFmpeg-Ausgabe (stderr) direkt davor oder danach.", [
-        "Die Zeilen mit `stderr` oder `Error` rund um diese Meldung suchen und auch hier einfügen.",
-        "Freien Speicherplatz prüfen: `df -h`.", "Ein anderes Video testen. Scheitert nur eine Datei, ist sie beschädigt."]] },
+      en: ["FFmpeg stopped with an error.", "The reason is in the same line behind the exit code. In logs of older plugin versions it is in the lines around it.", [
+        "Test another film. If only one fails, that file is damaged.",
+        "Set the output codec in the plugin to `libx264` and try again. Then the encoder is ruled out.",
+        "Check free space: `df -h`. If it still fails, paste the complete line here."]],
+      de: ["FFmpeg wurde mit einem Fehler beendet.", "Der Grund steht in derselben Zeile hinter dem Exit-Code. Bei älteren Plugin-Versionen steht er in den Zeilen darum herum.", [
+        "Einen anderen Film testen. Scheitert nur einer, ist diese Datei beschädigt.",
+        "Im Plugin den Ausgabe-Codec auf `libx264` stellen und neu versuchen. Dann ist der Encoder ausgeschlossen.",
+        "Freien Speicherplatz prüfen: `df -h`. Scheitert es weiter, die vollständige Zeile hier einfügen."]] },
     { id: "webgpu", kb: "realtime-webgl", at: "browser", check: "play",
       re: /navigator\.gpu missing[^\n]*|requestadapter\(\) returned null[^\n]*|webgpu adapter init threw[^\n]*|webgpu ai fatal[^\n]*|onnxruntime-web from cdn[^\n]*|all model sources failed[^\n]*/i,
       en: ["The AI mode in the browser does not start. The player uses the simple mode instead.", "The browser has no WebGPU, the page is not opened over HTTPS, or the model download is blocked.", [
@@ -481,9 +506,9 @@
     { id: "too-slow", kb: "realtime-webgl", at: "browser", check: "play",
       re: /consecutive slow frames[^\n]*|hardware too weak[^\n]*/i,
       en: ["The device is too slow for this real-time mode.", "Too many frames in a row took too long, so the player stopped.", [
-        "Choose the WebGL mode or a smaller model in the player menu.", "For the best quality let the scheduled task upscale the film in advance."]],
+        "Choose the Lanczos mode in the player menu.", "For the best quality let the scheduled task upscale the film in advance."]],
       de: ["Das Gerät ist zu langsam für diesen Echtzeit-Modus.", "Zu viele Bilder hintereinander haben zu lange gedauert, deshalb hat der Player gestoppt.", [
-        "Im Player-Menü den WebGL-Modus oder ein kleineres Modell wählen.", "Für die beste Qualität den Film vorab über die geplante Aufgabe hochskalieren lassen."]] },
+        "Im Player-Menü den Modus Lanczos wählen.", "Für die beste Qualität den Film vorab über die geplante Aufgabe hochskalieren lassen."]] },
     { id: "webgl", kb: "realtime-webgl", at: "browser", check: "play",
       re: /webgl (?:not supported|context lost|not initialized)[^\n]*|failed to compile shaders/i,
       en: ["The browser cannot use the graphics card for the picture.", "Hardware acceleration is off, or the graphics driver has crashed.", [

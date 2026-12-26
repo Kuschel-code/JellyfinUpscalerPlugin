@@ -7,7 +7,7 @@
 
     // Plugin configuration
     const PLUGIN_ID = 'f87f700e-679d-43e6-9c7c-b3a410dc3f22';
-    const PLUGIN_VERSION = '1.8.3.43';
+    const PLUGIN_VERSION = '1.8.3.44';
 
     // Prevent double-init
     if (window._aiUpscalerLoaded) return;
@@ -22,7 +22,7 @@
         return 'configurationpage?name=' + name + '&release=' + PLUGIN_VERSION;
     }
 
-    // All available models grouped by category (synced with Python AVAILABLE_MODELS)
+    // The models offered in the player, grouped. A test keeps them within the catalog of the AI service.
     const MODEL_CATALOG = {
         realesrgan: {
             label: 'Real-ESRGAN',
@@ -40,8 +40,7 @@
                 { id: 'span-x4', name: 'SPAN x4', scale: 4 },
                 { id: 'realesrgan-x2-plus', name: 'Real-ESRGAN x2+', scale: 2 },
                 { id: 'realesrgan-animevideo-x4', name: 'Real-ESRGAN AnimeVideo x4', scale: 4 },
-                { id: 'swinir-x4', name: 'SwinIR x4', scale: 4 },
-                { id: 'apisr-x3', name: 'APISR x3', scale: 3 }
+                { id: 'swinir-x4', name: 'SwinIR x4', scale: 4 }
             ]
         },
         'video-fast': {
@@ -68,8 +67,7 @@
             label: 'Film Restoration',
             desc: 'Old Movies, DVDs, VHS',
             models: [
-                { id: 'fsdedither-x4', name: 'FSDedither x4', scale: 4 },
-                { id: 'nomos8k-hat-x4', name: 'Nomos8k HAT-S x4', scale: 4 }
+                { id: 'fsdedither-x4', name: 'FSDedither x4', scale: 4 }
             ]
         },
         anime: {
@@ -78,15 +76,6 @@
             models: [
                 { id: 'anime-compact-x4', name: 'Real-ESRGAN Anime Compact x4', scale: 4, badge: 'Fast Anime' },
                 { id: 'apisr-anime-x2', name: 'APISR x2 Anime', scale: 2 }
-            ]
-        },
-        'video-sr': {
-            label: 'Video SR',
-            desc: 'Multi-Frame (Best Batch Quality)',
-            models: [
-                { id: 'edvr-m-x4', name: 'EDVR-M x4 (5 Frame)', scale: 4 },
-                { id: 'realbasicvsr-x4', name: 'RealBasicVSR x4 (5 Frame)', scale: 4 },
-                { id: 'animesr-v2-x4', name: 'AnimeSR v2 x4 (5 Frame)', scale: 4 }
             ]
         },
         edsr: {
@@ -131,8 +120,7 @@
             models: [
                 { id: 'ncnn-animevideo-x2', name: 'AnimeVideo v3 x2 (Vulkan)', scale: 2 },
                 { id: 'ncnn-realesrgan-x4', name: 'Real-ESRGAN x4 (Vulkan)', scale: 4 },
-                { id: 'ncnn-realesrgan-anime-x4', name: 'Real-ESRGAN Anime x4 (Vulkan)', scale: 4 },
-                { id: 'ncnn-realsr-x4', name: 'RealSR x4 (Vulkan)', scale: 4 }
+                { id: 'ncnn-realesrgan-anime-x4', name: 'Real-ESRGAN Anime x4 (Vulkan)', scale: 4 }
             ]
         }
     };
@@ -1776,8 +1764,8 @@
         // ==================================================================
 
         // Everything the auto pane interpolates goes through this. Most of it is
-        // server-generated, but ActiveFilterPreset and FaceRestoreModel are config
-        // strings an admin can set to anything, and they land in innerHTML.
+        // server-generated, but ActiveFilterPreset is a config string an admin
+        // can set to anything, and it lands in innerHTML.
         // Same escape set as _escHtml in configurationpage.html.
         _escapeHtml: function(s) {
             return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
@@ -1914,7 +1902,7 @@
                             '</div>';
                 }
 
-                // 3. Live switches for the four things auto touches. Filters are listed
+                // 3. Live switches for the three things auto touches. Filters are listed
                 //    but deliberately described as a suggestion: v1.8.3.14 stopped auto
                 //    overwriting a preset the user picked, and this text must not
                 //    promise otherwise.
@@ -1925,9 +1913,6 @@
                                 ? 'Your preset: ' + esc(cfg.ActiveFilterPreset) + ' — auto only suggests, never overwrites'
                                 : 'Auto may suggest a look for this content',
                             cfg.EnableVideoFilters === true, false);
-                html += PlayerIntegration._autoRow('face', 'Face restoration',
-                            esc(cfg.FaceRestoreModel || 'gfpgan-v1.4') + ' — sharpens faces, costs extra time per frame',
-                            cfg.EnableFaceRestore === true, false);
                 html += PlayerIntegration._autoRow('realtime', 'Real-time upscaling',
                             'Upscale during playback instead of only in batch jobs',
                             cfg.EnableRealtimeUpscaling !== false, false);
@@ -1958,7 +1943,6 @@
             var map = {
                 master: 'EnableAutoModelSelection',
                 filters: 'EnableVideoFilters',
-                face: 'EnableFaceRestore',
                 realtime: 'EnableRealtimeUpscaling',
                 mask: 'EnableObjectMasking'
             };
@@ -1975,7 +1959,7 @@
                     PlayerIntegration.showPlayerNotification(
                         (key === 'master' ? 'Auto mode' :
                          key === 'filters' ? 'Video filters' :
-                         key === 'face' ? 'Face restoration' : key === 'mask' ? 'Object masking' : 'Real-time upscaling') +
+                         key === 'mask' ? 'Object masking' : 'Real-time upscaling') +
                         (next ? ' on' : ' off'), 'info');
 
                     // Real-time upscaling reads its config when the loop starts, so a

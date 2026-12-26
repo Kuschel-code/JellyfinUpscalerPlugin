@@ -31,7 +31,7 @@ async def test_upscale_rejects_oversized_file(client, monkeypatch):
         upload = UploadFile(filename="test.png", file=io.BytesIO(b"x" * 1025))
         try:
             with pytest.raises(HTTPException) as error:
-                await app_module.upscale_endpoint(Request({"type": "http", "headers": []}), upload, 2)
+                await app_module.upscale_endpoint(Request({"type": "http", "headers": []}), upload, 2, "")
         finally:
             await upload.close()
         assert error.value.status_code == 413
@@ -42,7 +42,7 @@ async def test_upscale_rejects_oversized_file(client, monkeypatch):
     assert app_module.state.processing_count == 0
 
 
-@pytest.mark.parametrize("model_name", ["rife-v4.7", "gfpgan-v1.4", "tiny-yolov3"])
+@pytest.mark.parametrize("model_name", ["gfpgan-v1.4", "tiny-yolov3"])
 def test_non_upscaler_categories_cannot_load_as_upscalers(client, monkeypatch, model_name):
     from app import main
     monkeypatch.setenv("API_TOKEN", "disable")

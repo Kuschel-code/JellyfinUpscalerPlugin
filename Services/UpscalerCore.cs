@@ -9,8 +9,6 @@ using Microsoft.Extensions.Logging;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.MediaEncoding;
 using MediaBrowser.Model.IO;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Processing;
 using JellyfinUpscalerPlugin.Models;
 
 namespace JellyfinUpscalerPlugin.Services
@@ -23,7 +21,7 @@ namespace JellyfinUpscalerPlugin.Services
     /// v1.8.3.13 - the result of an automatic model decision INCLUDING its reasoning.
     /// Before this, the reasoning existed only as LogDebug output (off by default in
     /// Jellyfin) and was discarded, so users saw a model they never picked with no
-    /// explanation - especially when a multi-frame model was silently substituted.
+    /// explanation - especially when another model was substituted.
     /// </summary>
     /// <param name="Model">The model that will actually be used.</param>
     /// <param name="Reason">One human-readable sentence: why this model.</param>
@@ -53,26 +51,22 @@ namespace JellyfinUpscalerPlugin.Services
     public record FilterPick(string Preset, string Reason);
 
     /// <summary>
-    /// v1.8.3.22 - an image upscale AND whether AI actually produced it.
-    ///
-    /// UpscaleImageAsync returns byte[] and never null: on any failure it falls back to a
-    /// Lanczos resize, and as a last resort to the untouched input. A caller holding only
-    /// bytes cannot tell those apart - so ImageUpscaleScanTask stored Lanczos output as
-    /// "&lt;name&gt;_upscaled", counted it a success, fired the completion webhook, and its scan
-    /// filter then skipped that image forever. One AI-service outage mid-run poisoned the
-    /// rest of the library with resizes that would never be retried.
+    /// The picture the AI service made, or why there is none. There is deliberately no local
+    /// resize to fall back on: it was stored as an AI result, counted as a success and never
+    /// tried again (v1.8.3.22), and it made "Test Upscale" succeed without a service.
     /// </summary>
-    /// <param name="Data">The image bytes, whatever produced them.</param>
-    /// <param name="UsedAi">False when this is a Lanczos resize or the untouched original.</param>
-    /// <param name="FallbackReason">Why AI did not produce it (null when UsedAi is true).</param>
-    public record ImageUpscaleResult(byte[] Data, bool UsedAi, string? FallbackReason);
+    /// <param name="Data">The upscaled image, empty when <paramref name="Error"/> is set.</param>
+    /// <param name="Model">The model that made it, which can be one of the fallback chain.</param>
+    /// <param name="Error">Why there is no picture; null on success.</param>
+    public record ImageUpscaleResult(byte[] Data, string? Model, string? Error)
+    {
+        public bool UsedAi => Error == null;
+        public static ImageUpscaleResult Failed(string reason) => new(Array.Empty<byte>(), null, reason);
+    }
 
-    public class UpscalerCore : IUpscalerCore, IDisposable
+    public class UpscalerCore : IUpscalerCore
     {
         private readonly ILogger<UpscalerCore> _logger;
-        private readonly IMediaEncoder _mediaEncoder;
-        private readonly IFileSystem _fileSystem;
-        private readonly IApplicationPaths _appPaths;
         private readonly HttpUpscalerService _httpUpscaler;
 
         /// <summary>
@@ -138,25 +132,13 @@ namespace JellyfinUpscalerPlugin.Services
         })
         { Timeout = TimeSpan.FromSeconds(10) };
         
-        // Hardware detection cache (avoid repeated HTTP calls)
-        private static HardwareProfile? _cachedHardwareProfile;
-        private static DateTime _lastHardwareCheck = DateTime.MinValue;
-        private static readonly object _hwCacheLock = new();
-        
         private PluginConfiguration Config => Plugin.Instance?.Configuration ?? new PluginConfiguration();
-        private volatile bool _disposed;
         
         public UpscalerCore(
             ILogger<UpscalerCore> logger,
-            IMediaEncoder mediaEncoder,
-            IFileSystem fileSystem,
-            IApplicationPaths appPaths,
             HttpUpscalerService httpUpscaler)
         {
             _logger = logger;
-            _mediaEncoder = mediaEncoder;
-            _fileSystem = fileSystem;
-            _appPaths = appPaths;
             _httpUpscaler = httpUpscaler;
             
             var version = typeof(Plugin).Assembly.GetName().Version?.ToString(4) ?? "unknown";
@@ -164,122 +146,51 @@ namespace JellyfinUpscalerPlugin.Services
         }
 
         /// <summary>
-        /// Check if the AI upscaling service is available.
+        /// Upscale an image with the AI service, trying the configured fallback models in turn.
+        /// Never throws for a service problem: the result then says what the service answered.
         /// </summary>
-        public async Task<bool> IsAvailableAsync(CancellationToken cancellationToken = default)
-        {
-            return await _httpUpscaler.IsServiceAvailableAsync(cancellationToken);
-        }
-
-        /// <summary>
-        /// Upscale an image using the Docker AI service.
-        /// </summary>
-        /// <param name="imageData">Raw image bytes</param>
-        /// <param name="model">Model name (optional)</param>
-        /// <param name="scale">Scale factor (2 or 4)</param>
-        /// <param name="cancellationToken">Cancellation token</param>
-        /// <returns>Upscaled image bytes</returns>
-        /// <summary>
-        /// v1.8.3.22 - the upscale AND whether AI produced it. Prefer this over
-        /// <see cref="UpscaleImageAsync"/> anywhere the answer gets STORED or reported,
-        /// because that overload cannot distinguish an AI result from a Lanczos resize.
-        ///
-        /// The first cut of this carried the flag in instance fields. A lock kept the two
-        /// fields consistent but not their PAIRING across the await, so two concurrent
-        /// callers could swap results. Both overloads now share a private core that returns
-        /// the flag with the bytes - no shared state, correct under any concurrency.
-        /// </summary>
-        public Task<ImageUpscaleResult> UpscaleImageDetailedAsync(
-            byte[] imageData, string model = "auto", int scale = 2, CancellationToken cancellationToken = default,
-            bool allowLocalFallback = true)
-            => UpscaleImageCoreAsync(imageData, model, scale, cancellationToken, allowLocalFallback);
-
-        public async Task<byte[]> UpscaleImageAsync(byte[] imageData, string model = "auto", int scale = 2, CancellationToken cancellationToken = default)
-            => (await UpscaleImageCoreAsync(imageData, model, scale, cancellationToken)).Data;
-
-        private async Task<ImageUpscaleResult> UpscaleImageCoreAsync(byte[] imageData, string model = "auto", int scale = 2,
-            CancellationToken cancellationToken = default, bool allowLocalFallback = true)
+        /// <param name="unpacked">Ask for BMP: packing a frame as PNG takes longer than many models.</param>
+        public async Task<ImageUpscaleResult> UpscaleImageAsync(byte[] imageData, string model = "auto", int scale = 2,
+            CancellationToken cancellationToken = default, bool unpacked = false)
         {
             var stopwatch = Stopwatch.StartNew();
-            string failureReason = "no usable upscaler in the model chain";
+            var failureReason = "no usable upscaler in the model chain";
 
-            try
+            foreach (var candidateModel in ModelAvailability.Chain(ModelAvailability.IsAuto(model) ? ResolveAutoModel() : model, Config.ModelFallbackChain))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                // Resolve "auto" to the best model for the content
-                var effectiveModel = model == "auto" ? ResolveAutoModel() : model;
-
-                // Build model chain: primary model + fallback chain from config
-                var modelChain = BuildModelChain(effectiveModel);
-
-                foreach (var candidateModel in modelChain)
+                try
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    try
+                    _logger.LogDebug("Trying model {Model} for image upscale ({Size} bytes, scale={Scale})",
+                        candidateModel, imageData.Length, scale);
+
+                    var loadError = await _httpUpscaler.EnsureModelAsync(candidateModel, cancellationToken);
+                    if (loadError != null)
                     {
-                        _logger.LogDebug("Trying model {Model} for image upscale ({Size} bytes, scale={Scale})",
-                            candidateModel, imageData.Length, scale);
-
-                        var modelLoaded = await _httpUpscaler.EnsureModelLoadedAsync(candidateModel, cancellationToken);
-                        if (!modelLoaded)
-                        {
-                            cancellationToken.ThrowIfCancellationRequested();
-                            failureReason = $"could not load model {candidateModel}";
-                            _logger.LogWarning("Could not load model {Model}, trying next in chain", candidateModel);
-                            continue;
-                        }
-
-                        var result = await _httpUpscaler.UpscaleImageAsync(imageData, scale, cancellationToken, requireSuccess: true);
-
-                        if (result != null && result.Length > 0)
-                        {
-                            stopwatch.Stop();
-                            _logger.LogInformation("Image upscaled with {Model}: {InputSize} -> {OutputSize} bytes in {Time}ms",
-                                candidateModel, imageData.Length, result.Length, stopwatch.ElapsedMilliseconds);
-                            return new ImageUpscaleResult(result, true, null);
-                        }
-
-                        failureReason = $"model {candidateModel} returned no image";
-                        _logger.LogWarning("Model {Model} returned empty result, trying next", candidateModel);
+                        failureReason = $"could not load model {candidateModel}: {loadError}";
+                        _logger.LogWarning("Could not load model {Model} ({Error}), trying next in chain", candidateModel, loadError);
+                        continue;
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException && modelChain.IndexOf(candidateModel) < modelChain.Count - 1)
+
+                    var result = await _httpUpscaler.UpscaleImageAsync(imageData, scale, cancellationToken, requireSuccess: true, unpacked);
+                    if (result is { Length: > 0 })
                     {
-                        failureReason = ex.Message;
-                        _logger.LogWarning(ex, "Model {Model} failed, trying next in fallback chain", candidateModel);
+                        _logger.Log(unpacked ? LogLevel.Debug : LogLevel.Information, "Image upscaled with {Model}: {InputSize} -> {OutputSize} bytes in {Time}ms",
+                            candidateModel, imageData.Length, result.Length, stopwatch.ElapsedMilliseconds);
+                        return new ImageUpscaleResult(result, candidateModel, null);
                     }
+
+                    failureReason = $"model {candidateModel} returned no image";
+                    _logger.LogWarning("Model {Model} returned empty result, trying next", candidateModel);
                 }
-
-                _logger.LogError("AI model chain failed: {Reason}", failureReason);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                failureReason = ex.Message;
-                _logger.LogError(ex, "AI upscaling failed");
-            }
-
-            // Video/library jobs must not pay for a CPU resize that they will reject anyway.
-            cancellationToken.ThrowIfCancellationRequested();
-            var fallback = allowLocalFallback ? await FallbackResizeAsync(imageData, scale) : Array.Empty<byte>();
-            return new ImageUpscaleResult(fallback, false, failureReason);
-        }
-
-        /// <summary>
-        /// Build a model fallback chain: primary model + configured fallback models.
-        /// </summary>
-        private List<string> BuildModelChain(string primaryModel)
-        {
-            var chain = new List<string> { primaryModel };
-            var fallbackConfig = Config.ModelFallbackChain;
-            if (!string.IsNullOrWhiteSpace(fallbackConfig))
-            {
-                var fallbacks = fallbackConfig.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                foreach (var fb in fallbacks)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    if (!chain.Contains(fb, StringComparer.OrdinalIgnoreCase))
-                        chain.Add(fb);
+                    failureReason = ex.Message;
+                    _logger.LogWarning(ex, "Model {Model} failed, trying next in fallback chain", candidateModel);
                 }
             }
-            return chain.FindAll(ModelAvailability.IsUsableUpscaler);
+
+            _logger.LogError("AI model chain failed: {Reason}", failureReason);
+            return ImageUpscaleResult.Failed(failureReason);
         }
 
         /// <summary>
@@ -382,84 +293,55 @@ namespace JellyfinUpscalerPlugin.Services
             return "realesrgan-x4";
         }
 
-        /// <summary>
-        /// Pick the first available model from a preferred → fallback chain. Logs the fallback
-        /// decision (the underlying <see cref="ModelAvailability.PickAvailable"/> is pure; this
-        /// wrapper adds telemetry).
-        /// </summary>
-        /// <remarks>
-        /// v1.6.1.19 - the underlying <c>KnownUnavailable</c> set + pure picker live in
-        /// <see cref="ModelAvailability"/> so <see cref="HardwareBenchmarkService"/> and any
-        /// future resolver can use the same source of truth. Before v1.6.1.19 this was a private
-        /// HashSet inside UpscalerCore which led to v1.6.1.18's audit catching the same bug
-        /// pattern duplicated in HardwareBenchmarkService.
-        /// </remarks>
         private string PickAvailable(string preferred, params string[] fallbacks)
         {
             var picked = ModelAvailability.PickAvailable(preferred, fallbacks);
-            if (picked == preferred)
-            {
-                return picked;
-            }
-
-            // Did we land on the ultimate fallback (realesrgan-x4) only because every explicit
-            // candidate was unavailable? That deserves a Warning. Otherwise this is a normal
-            // one-step fallback and Information is enough.
-            bool everyCandidateUnavailable = ModelAvailability.IsKnownUnavailable(preferred);
-            foreach (var fb in fallbacks)
-            {
-                if (string.IsNullOrWhiteSpace(fb)) continue;
-                if (!ModelAvailability.IsKnownUnavailable(fb)) { everyCandidateUnavailable = false; break; }
-            }
-
-            if (everyCandidateUnavailable && picked == "realesrgan-x4")
-            {
-                _logger.LogWarning("Auto-model: {Preferred} and all fallbacks are unavailable, defaulting to realesrgan-x4", preferred);
-            }
-            else
-            {
-                _logger.LogInformation("Auto-model: {Preferred} is unavailable (self-host required), falling back to {Fallback}", preferred, picked);
-            }
+            if (picked != preferred)
+                _logger.LogInformation("Auto-model: {Preferred} is not available, using {Fallback}", preferred, picked);
             return picked;
         }
 
-        /// <summary>
-        /// Resolve the best model for video content based on metadata.
-        /// Considers: anime vs live-action, resolution, batch vs real-time.
-        /// </summary>
-        /// <param name="genres">Content genre tags (e.g. "Animation", "Anime")</param>
-        /// <param name="width">Source video width</param>
-        /// <param name="height">Source video height</param>
-        /// <param name="isBatch">True for scheduled batch processing, false for real-time</param>
-        /// <param name="inputFrames">Available multi-frame model frame count (from service status)</param>
-        /// <returns>Best model name for the content</returns>
-        public string ResolveModelForVideo(
-            IEnumerable<string>? genres = null,
-            int width = 0,
-            int height = 0,
-            bool isBatch = true,
-            int inputFrames = 1,
-            bool forceAuto = false)
-            => ResolveModelForVideoDetailed(genres, width, height, isBatch, inputFrames, forceAuto).Model;
-
-        /// <summary>
-        /// v1.8.3.14 - hardware tier from the service's /recommend ("strong-gpu", "weak-cpu", ...),
-        /// cached because it effectively never changes for a given box. The resolver is
-        /// synchronous and must never perform a network call, so this is refreshed by callers
-        /// that are async anyway. Null means "unknown" and disables the cap entirely.
-        /// </summary>
+        // Both come from the service's /recommend. They describe a machine, so they hardly ever change.
         private static volatile string? _hardwareTier;
+        private static volatile string? _vulkanModel;
+        private static DateTime _hardwareCheckedUtc = DateTime.MinValue;
 
-        /// <summary>Last known hardware tier, or null when the service was never reached.</summary>
+        /// <summary>How strong the hardware of the AI service is ("strong-gpu", "weak-cpu", ...); null means unknown and caps nothing.</summary>
         public static string? HardwareTier => _hardwareTier;
 
-        /// <summary>
-        /// Store the tier reported by the AI service. A null/blank value clears the cap
-        /// rather than pinning a stale one.
-        /// </summary>
         public static void UpdateHardwareTier(string? tier)
         {
             _hardwareTier = string.IsNullOrWhiteSpace(tier) ? null : tier.Trim();
+            _vulkanModel = null;
+        }
+
+        /// <summary>Remembers what the service's /recommend says. An unreadable answer changes nothing.</summary>
+        internal static void ReadHardware(string? recommendation)
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(recommendation ?? "");
+                string? Text(string name) => doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                    doc.RootElement.TryGetProperty(name, out var value) ? value.ToString() : null;
+                if (Text("tier") is not { Length: > 0 } tier) return;
+                UpdateHardwareTier(tier);
+                if (Text("recommended_model") is { } model && model.StartsWith("ncnn-", StringComparison.Ordinal)) _vulkanModel = model;
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                // An older service or a proxy's error page.
+            }
+        }
+
+        /// <summary>
+        /// Asks the service how strong its hardware is, at most every ten minutes. Without an answer
+        /// automatic mode works uncapped, as its "Hardware: unknown" says.
+        /// </summary>
+        public async Task RefreshHardwareAsync(CancellationToken cancellationToken = default)
+        {
+            if (DateTime.UtcNow - _hardwareCheckedUtc < TimeSpan.FromMinutes(10)) return;
+            _hardwareCheckedUtc = DateTime.UtcNow; // first, or a dead service would be asked by every request
+            ReadHardware(await _httpUpscaler.GetRecommendationAsync(cancellationToken));
         }
 
         /// <summary>
@@ -474,7 +356,6 @@ namespace JellyfinUpscalerPlugin.Services
             int width = 0,
             int height = 0,
             bool isBatch = true,
-            int inputFrames = 1,
             bool forceAuto = false)
         {
             var configured = Config.Model;
@@ -506,7 +387,6 @@ namespace JellyfinUpscalerPlugin.Services
                 signals.Add("Resolution: unknown");
             }
             signals.Add(isBatch ? "Job: batch (quality first)" : "Job: real-time (speed first)");
-            if (inputFrames > 1) signals.Add($"Multi-frame available: {inputFrames} frames");
 
             // v1.8.3.14 - hardware budget. The content heuristic knows what SUITS the
             // material; the service's /recommend knows what the MACHINE can do. Until now
@@ -603,9 +483,7 @@ namespace JellyfinUpscalerPlugin.Services
                 {
                     return new AutoPick(picked, reason, signals.ToArray(), null, null, ModelScale.NativeScaleOf(picked));
                 }
-                var why = ModelAvailability.IsKnownUnavailable(preferred)
-                    ? $"{preferred} has no public ONNX build (self-host required), so the closest available model was used instead."
-                    : $"{preferred} is not available on this service, so the closest available model was used instead.";
+                var why = $"{preferred} is not available on this service, so the closest available model was used instead.";
                 return new AutoPick(picked, reason, signals.ToArray(), preferred, why, ModelScale.NativeScaleOf(picked));
             }
 
@@ -615,25 +493,18 @@ namespace JellyfinUpscalerPlugin.Services
             // a client can show; cleaning up compression artefacts does.
             if (ModelScale.TargetScaleFor(width, height) <= 1)
             {
-                return Pick($"{width}x{height} is already 4K - clean up compression artefacts instead of enlarging.",
-                    isAnime ? "denoise-realplksr-1x" : "dejpg-realplksr-1x",
+                // Not capped by the hardware: a lighter model would enlarge to 8K, which costs more still.
+                var restorer = PickAvailable(isAnime ? "denoise-realplksr-1x" : "dejpg-realplksr-1x",
                     "denoise-realplksr-1x", "nomosuni-compact-x2");
+                return new AutoPick(restorer, $"{width}x{height} is already 4K - clean up compression artefacts instead of enlarging.",
+                    signals.ToArray(), null, null, ModelScale.NativeScaleOf(restorer));
             }
 
-            if (isBatch && inputFrames > 1)
+            // The CPU runs everything but ncnn models on such a service. Models the user chose stay.
+            if (_vulkanModel is { } vulkan && string.IsNullOrWhiteSpace(isAnime ? Config.PreferredAnimeModel : Config.PreferredLiveActionModel))
             {
-                if (isAnime)
-                {
-                    return Pick("Anime content in a batch job with multi-frame support -> AnimeSR v2 (temporal consistency).",
-                        "animesr-v2-x4", "realesrgan-animevideo-x4", "anime-compact-x4");
-                }
-                if (isVeryLowRes)
-                {
-                    return Pick($"Very low resolution ({width}x{height}) in a batch job with multi-frame support -> RealBasicVSR handles heavy degradation best.",
-                        "realbasicvsr-x4", "ultrasharp-v2-x4", "realesrgan-x4");
-                }
-                return Pick("Batch job with multi-frame support -> EDVR-M for temporal consistency.",
-                    "edvr-m-x4", "ultrasharp-v2-x4", "nomos2-realplksr-x4", "realesrgan-x4");
+                return new AutoPick(vulkan, "The AI service uses Vulkan, and only this kind of model runs on its graphics card.",
+                    signals.ToArray(), null, null, ModelScale.NativeScaleOf(vulkan));
             }
 
             if (isAnime)
@@ -658,7 +529,7 @@ namespace JellyfinUpscalerPlugin.Services
                     return Pick($"Anime batch job on {(width > 0 ? $"{width}x{height}" : "large")} material - 2x; a 4x pass would target 8K for no visible gain.",
                         "apisr-anime-x2", "span-x2", "realesrgan-animevideo-x4");
                 }
-                return Pick("Anime content in real time -> lightweight anime compact model (speed first).",
+                return Pick("Anime content in real time - speed first.",
                     "anime-compact-x4", "realesrgan-animevideo-x4", "realesrgan-x4");
             }
 
@@ -674,10 +545,10 @@ namespace JellyfinUpscalerPlugin.Services
             {
                 if (isLowRes)
                 {
-                    return Pick($"Low resolution ({width}x{height}) in real time -> SPAN 2x stays fast and keeps the output size manageable.",
+                    return Pick($"Low resolution ({width}x{height}) in real time - 2x stays fast and keeps the output size manageable.",
                         "span-x2", "nomosuni-compact-x2", "realesrgan-x4");
                 }
-                return Pick("HD content in real time -> ultra-fast 2x model for mild enhancement.",
+                return Pick("HD content in real time - a fast 2x model for mild enhancement.",
                     "nomosuni-compact-x2", "span-x2", "realesrgan-x4");
             }
 
@@ -700,17 +571,6 @@ namespace JellyfinUpscalerPlugin.Services
             return Pick($"Batch job on {(width > 0 ? $"{width}x{height}" : "large")} material - 2x; a 4x pass would target 8K for no visible gain.",
                 "realesrgan-x2-plus", "span-x2", "realesrgan-x4");
         }
-
-        /// <summary>
-        /// Returns the preset key ("none", "vivid", "sharp-hd", ...) best suited for
-        /// the given content. Mapped against VideoFilterService.GetPresetFilters keys.
-        /// Conservative by default: returns "none" when we lack signal to choose.
-        /// </summary>
-        public string ResolveFilterForVideo(
-            IEnumerable<string>? genres = null,
-            int width = 0,
-            int height = 0)
-            => ResolveFilterForVideoDetailed(genres, width, height).Preset;
 
         /// <summary>
         /// v1.8.3.20 - the filter choice WITH the signal it reacted to.
@@ -769,122 +629,8 @@ namespace JellyfinUpscalerPlugin.Services
             return new FilterPick("none", "No strong signal - no filter beats a wrong one");
         }
 
-        /// <summary>
-        /// Fallback resize using ImageSharp when AI service is unavailable.
-        /// </summary>
-        private async Task<byte[]> FallbackResizeAsync(byte[] imageData, int scale)
-        {
-            try
-            {
-                using var image = Image.Load(imageData);
-                var newWidth = image.Width * scale;
-                var newHeight = image.Height * scale;
-                
-                image.Mutate(x => x.Resize(newWidth, newHeight, KnownResamplers.Lanczos3));
-                
-                using var outputStream = new MemoryStream();
-                await image.SaveAsPngAsync(outputStream);
-                return outputStream.ToArray();
-            }
-            catch (Exception ex)
-            {
-                // Known silent fallback: returning original bytes unmodified when all resize paths fail
-                _logger.LogError(ex, "Fallback resize also failed, returning original image unmodified");
-                return imageData; // Return original as last resort
-            }
-        }
-
-        /// <summary>
-        /// Detect available hardware capabilities.
-        /// </summary>
-        public async Task<HardwareProfile> DetectHardwareAsync()
-        {
-            // Return cached profile if fresh (cache for 60 seconds)
-            lock (_hwCacheLock)
-            {
-                if (_cachedHardwareProfile != null && (DateTime.UtcNow - _lastHardwareCheck).TotalSeconds < 60)
-                {
-                    return _cachedHardwareProfile;
-                }
-            }
-
-            var profile = new HardwareProfile
-            {
-                DetectionTime = DateTime.UtcNow
-            };
-
-            try
-            {
-                var status = await _httpUpscaler.GetServiceStatusAsync();
-
-                if (status != null)
-                {
-                    profile.CudaAvailable = status.AvailableProviders.Any(p =>
-                        p.Contains("CUDA", StringComparison.OrdinalIgnoreCase) ||
-                        p.Contains("TensorRT", StringComparison.OrdinalIgnoreCase));
-
-                    profile.DirectMlAvailable = status.AvailableProviders.Any(p =>
-                        p.Contains("DirectML", StringComparison.OrdinalIgnoreCase));
-
-                    profile.SupportsCUDA = profile.CudaAvailable;
-                    profile.SupportsDirectML = profile.DirectMlAvailable;
-                    profile.ServiceAvailable = true;
-                    profile.AvailableProviders = new List<string>(status.AvailableProviders);
-                    profile.MaxConcurrentStreams = status.MaxConcurrent;
-                }
-                else
-                {
-                    profile.ServiceAvailable = false;
-                    _logger.LogWarning("Could not connect to AI service for hardware detection");
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Hardware detection failed");
-                profile.ServiceAvailable = false;
-            }
-
-            profile.CpuCores = Environment.ProcessorCount;
-
-            // Cache the result
-            lock (_hwCacheLock)
-            {
-                _cachedHardwareProfile = profile;
-                _lastHardwareCheck = DateTime.UtcNow;
-            }
-
-            return profile;
-        }
-
-        /// <summary>
-        /// Get service status summary.
-        /// </summary>
-        public async Task<ServiceStatus?> GetServiceStatusAsync()
-        {
-            return await _httpUpscaler.GetServiceStatusAsync();
-        }
-
-        /// <summary>
-        /// Get current performance metrics.
-        /// </summary>
-        public Dictionary<string, object> GetPerformanceMetrics()
-        {
-            return new Dictionary<string, object>
-            {
-                ["hardware_cached"] = _cachedHardwareProfile != null
-            };
-        }
-
-        public void Dispose()
-        {
-            if (!_disposed)
-            {
-                // Do NOT dispose _httpUpscaler - it is a singleton managed by the DI container
-                _disposed = true;
-            }
-            GC.SuppressFinalize(this);
-        }
+        /// <summary>How many frames the AI service takes at the same time.</summary>
+        public async Task<int> ParallelFramesAsync(CancellationToken cancellationToken) =>
+            Math.Max(1, (await _httpUpscaler.GetServiceStatusAsync(cancellationToken))?.MaxConcurrent ?? 1);
     }
-
-    // PerformanceMetrics class moved to Models/UpscalerModels.cs to avoid duplication
 }

@@ -7,104 +7,56 @@
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
-<header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.43</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
+<header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.44</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
 
 <main class="container-narrow">
-  <h1>Security model</h1>
-  <p class="lead" style="color: var(--text-dim);">Threat model, hardening defaults, and the audit trail of fixes that shaped the current posture.</p>
+<h1>Security</h1>
+  <p class="lead" style="color: var(--text-dim);">What protects the plugin and the AI service, and what you should do yourself.</p>
 
-  <h2>Threat model</h2>
-  <p>The plugin + service combo sits inside your home LAN by default. We assume:</p>
+  <h2>What you should do</h2>
   <ul>
-    <li><strong>Trusted:</strong> the Jellyfin server itself, the host OS, the Docker daemon.</li>
-    <li><strong>Semi-trusted:</strong> authenticated non-admin Jellyfin users. They can play media but should not be able to read server paths, manipulate the service, or enumerate other users' jobs.</li>
-    <li><strong>Untrusted:</strong> everything outside the LAN. If you expose Jellyfin via reverse proxy, assume the attacker can hit every plugin endpoint with a valid user token.</li>
+    <li>Give the service a long random <code>API_TOKEN</code>. The <a href="installation.html">installation</a> shows how.</li>
+    <li>Do not open port 5000 in your router. The token protects the service, but the connection is not encrypted. For access from outside put an HTTPS proxy in front, see <a href="deployment.html#proxy">Deployment</a>.</li>
+    <li>If Jellyfin runs on the same machine, publish the port only there: <code>-p 127.0.0.1:5000:5000</code>.</li>
+    <li>If you want to decide yourself when the image changes, use a fixed version such as <code>v1.8.3.44</code> instead of <code>docker7</code>.</li>
+    <li>Remove your token, addresses and private file names before you post a log. The log check on the <a href="index.html">start page</a> does most of that for you.</li>
   </ul>
 
-  <h2>Authentication</h2>
-  <h3>Plugin controller (<code>/Upscaler/*</code>)</h3>
+  <h2>The plugin in Jellyfin</h2>
   <ul>
-    <li>Standard Jellyfin auth - every endpoint requires a valid <code>X-Emby-Token</code>.</li>
-    <li>Mutating / privileged endpoints additionally require the admin role via <code>[Authorize(Policy = "RequiresElevation")]</code>: model download, model load/unload, wrapper install, active-jobs list.</li>
-    <li>Read-only endpoints used by the in-player menu (libraries, models, recommend-model) allow any authenticated user.</li>
+    <li>Every address needs a signed-in Jellyfin user.</li>
+    <li>Everything that changes something, starts jobs or shows server folders needs an administrator. The <a href="api.html">API reference</a> lists both groups.</li>
+    <li>Other users can load models and send frames for their own playback. They never see the address or token of the AI service.</li>
+    <li>Films are only read from inside your Jellyfin libraries, and the result is written next to them.</li>
+    <li>Filter values are limited to fixed ranges. Free ffmpeg options are not accepted, because they could read other files.</li>
   </ul>
 
-  <h3>AI service (<code>:5000</code>)</h3>
+  <h2>The AI service</h2>
   <ul>
-    <li>Shared-secret token in <code>X-Api-Token</code>, configured via the <code>API_TOKEN</code> environment variable.</li>
-    <li>If <code>API_TOKEN</code> is unset, the service runs with <em>no</em> auth - fine inside a closed LAN, unacceptable if the port is reachable from the internet.</li>
-    <li><code>/health</code> is intentionally public (for container orchestrator probes).</li>
+    <li>Every request that does something needs the token. Without a token on the service it refuses them all. Only <code>API_TOKEN=disable</code> opens it.</li>
+    <li>These addresses are open, because Docker, Jellyfin and monitoring read them: <code>/</code>, <code>/health</code>, <code>/health/detailed</code>, <code>/status</code>, <code>/doctor</code>, <code>/hardware</code>, <code>/gpus</code>, <code>/gpu-verify</code>, <code>/recommend</code>, <code>/models</code>, <code>/models/disk-usage</code>, <code>/models/import-catalog</code> and <code>/metrics</code>. They show versions, hardware and model names, but no films, folders of your library or tokens.</li>
+    <li>The log needs the token.</li>
+    <li>The service never runs as root. It takes over the user that owns the model folder.</li>
+    <li>Every model of the catalog has a fixed checksum. A file that differs is deleted, not loaded.</li>
+    <li>Model names cannot contain folders. Uploads have a size limit and are tested before they are added.</li>
+    <li>Named tokens are stored as a hash.</li>
+  </ul>
+  <div class="callout warn">Convert <code>.pth</code> files only from sources you trust. That format can contain program code. Use the separate converter image for it and switch back afterwards.</div>
+
+  <h2>Data that leaves your server</h2>
+  <ul>
+    <li>Films and pictures only travel between Jellyfin, the AI service and your player.</li>
+    <li>The service downloads models from GitHub and HuggingFace. The browser mode with AI loads its small model from HuggingFace on the device that plays.</li>
+    <li>Webhooks are only sent if you enter an address.</li>
+    <li>There is no telemetry.</li>
   </ul>
 
-  <div class="callout warn">
-    <strong>Never expose <code>:5000</code> directly to the internet</strong> even with a token. Put it behind a reverse proxy that enforces the token at the edge and rate-limits - see <a href="deployment.html">Deployment → Reverse proxy</a>.
-  </div>
-
-  <h2>Input validation</h2>
-  <ul>
-    <li><strong>Model IDs + preset IDs:</strong> validated against <code>^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$</code> on both sides. Traversal patterns (<code>..</code>, leading or trailing dots) are rejected before any filesystem access.</li>
-    <li><strong>Item IDs:</strong> parsed as Jellyfin <code>Guid</code>. Malformed input returns 400 before hitting the library.</li>
-    <li><strong>Base64 frames:</strong> size-limited server-side; oversized payloads return 413.</li>
-    <li><strong>Filter sliders:</strong> clamped server-side to their documented ranges; the client's clamping is not trusted.</li>
-  </ul>
-
-  <h2>Audit history</h2>
-  <p>Notable security-relevant fixes from the changelog:</p>
-  <table>
-    <thead><tr><th>Version</th><th>Finding</th><th>Fix</th></tr></thead>
-    <tbody>
-      <tr>
-        <td><code>v1.6.1.11</code></td>
-        <td><code>/Upscaler/jobs</code> leaked absolute file paths to any authenticated user, not just admins.</td>
-        <td>Endpoint gated with <code>[Authorize(Policy = "RequiresElevation")]</code>. Path strings additionally filtered to show relative segments only.</td>
-      </tr>
-      <tr>
-        <td><code>v1.6.1.9</code></td>
-        <td>Model ID regex was permissive, allowed dot-segments without constraints - theoretical path escape.</td>
-        <td>Tightened regex to explicit dot-separated segments: <code>^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$</code>.</td>
-      </tr>
-      <tr>
-        <td><code>v1.6.1.7</code></td>
-        <td>Wrapper-install endpoint accepted arbitrary command strings from the request body.</td>
-        <td>Rewritten to generate a fixed template on the server; request body is ignored.</td>
-      </tr>
-      <tr>
-        <td><code>v1.6.1.4</code></td>
-        <td>Service-side <code>/logs-stream</code> SSE exposed full log content without auth when the shared token wasn't set.</td>
-        <td>Moved behind the same token as every other endpoint; health probe remains the only anonymous route.</td>
-      </tr>
-    </tbody>
-  </table>
-
-  <h2>Hardening checklist (public / semi-public deploys)</h2>
-  <ol>
-    <li>Set <code>API_TOKEN</code> to a long random value. Rotate on any suspected leak.</li>
-    <li>Do not port-forward <code>:5000</code>. Put it behind a reverse proxy and enforce the token at the proxy as well.</li>
-    <li>Disable FFmpeg Remote Transcoding if you don't use it; the SSH path is a potential sharp edge.</li>
-    <li>Run the AI service container with <code>read_only: true</code> except for <code>/app/models</code>.</li>
-    <li>Pin an explicit image tag (<code>kuscheltier/jellyfin-ai-upscaler:v1.8.3.43</code>), not <code>docker7</code>.</li>
-    <li>Use a maintained Jellyfin 12 release for plugin v1.8.3.43 and follow the official server security advisories.</li>
-    <li>Review the weekly container digest against the published SHA before updating.</li>
-  </ol>
-
-  <h2>Reporting vulnerabilities</h2>
-  <p>For a security issue (not a functionality bug), <strong>do not open a public GitHub issue.</strong> Instead:</p>
-  <ul>
-    <li>Use GitHub's <em>Private vulnerability reporting</em> on the repository Security tab.</li>
-    <li>Alternatively, email the maintainer as listed on the GitHub profile with <code>[security]</code> in the subject.</li>
-    <li>Expect acknowledgement within 72 hours and a patch timeline within 10 days for reproducible, in-scope issues.</li>
-  </ul>
-
-  <h2>Out of scope</h2>
-  <ul>
-    <li>Jellyfin core vulnerabilities - report to <a href="https://github.com/jellyfin/jellyfin/security">jellyfin/jellyfin</a>.</li>
-    <li>Docker / container-runtime escapes - upstream Docker/Moby issue.</li>
-    <li>Social engineering, physical access, or any scenario requiring prior root on the host.</li>
-    <li>Findings in deliberately-public info (weights on HuggingFace mirrors, public schema).</li>
-  </ul>
+  <h2>Report a security problem</h2>
+  <p>Please do not open a public issue. Use <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/security">Security → Report a vulnerability</a> on GitHub. Describe the version, the steps and what an attacker gains.</p>
+  <p>Fixed problems are listed in the <a href="changelog.html">changelog</a>. Problems in Jellyfin itself belong to <a href="https://github.com/jellyfin/jellyfin">jellyfin/jellyfin</a>.</p>
 </main>
 
-<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.43</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
+<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.44</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
 <script src="assets/nav.js"></script>
 </body>
 </html>

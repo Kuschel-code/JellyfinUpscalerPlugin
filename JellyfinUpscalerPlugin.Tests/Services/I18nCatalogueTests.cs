@@ -48,7 +48,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         private static IEnumerable<string> UsedKeys()
         {
             // t('some.key') / t("some.key") and data-i18n="some.key"
-            foreach (var file in new[] { "configurationpage.html", "player-integration.js", "sidebar-upscaler.js" })
+            foreach (var file in new[] { "configurationpage.html", "player-integration.js" })
             {
                 var src = ConfigFile(file);
                 foreach (Match m in Regex.Matches(src, @"\bt\(\s*['""]([a-zA-Z0-9._]+)['""]"))

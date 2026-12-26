@@ -26,7 +26,7 @@ The repository is prepared for it:
 - [AGENTS.md](../AGENTS.md) holds the project rules and known traps.
 - [copilot-setup-steps.yml](../.github/workflows/copilot-setup-steps.yml) installs .NET, Python and the test tools before a session on GitHub Actions starts.
 
-Good first tasks: ask **Bug Hunter** to reproduce one open issue and add a failing test, or ask **Release Manager** to audit the latest release. Use **main** as the base, or the latest **alpha/** branch for preview features. Review every pull request before merging. Sessions never receive the signing key or the Docker Hub token, so they cannot publish a release.
+Good first tasks: ask **Bug Hunter** to reproduce one open issue and add a failing test, or ask **Release Manager** to audit the latest release. Use **main** as the base. Review every pull request before merging. Sessions never receive the signing key or the Docker Hub token, so they cannot publish a release.
 
 Scheduled automations in the Agents tab work only in private repositories. Here the weekly workflows above do that job.
 

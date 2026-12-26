@@ -1,23 +1,19 @@
-# Docker images — sizes, what they are for, and the frozen AMD stack
+# Docker images: sizes, contents, reproducibility
 
-Measured from the Docker Hub registry manifests on 2026-07-25 for v1.8.3.19 (compressed
-download size, `linux/amd64`). Pick deliberately: the AMD image is two orders
-of magnitude larger than the CPU one.
+Which image to choose is explained in the [guide of the AI service](../docker-ai-service/README.md).
+This page holds the details behind it.
 
-| Tag | Download | Use it when | Notes |
-|---|---:|---|---|
-| `docker7-cpu` | **0.27 GB** | no usable GPU, or a NAS/mini-PC | multi-arch (amd64 + arm64) |
-| `docker7-converter` | **0.53 GB** | you want to convert OpenModelDB `.pth` models to ONNX | CPU image + torch-cpu + spandrel; the CPU-only torch index keeps it small (only +0.26 GB over `docker7-cpu`) |
-| `docker7-intel` | 0.67 GB | Intel Arc, Iris Xe and older HD/UHD Graphics (OpenVINO) | two GPU drivers, see below |
-| `docker7-apple` | 0.27 GB | macOS Apple Silicon | multi-arch; Docker on macOS cannot pass through the Apple GPU — CPU-only in practice, native run required for GPU |
-| `docker7-vulkan` | 0.53 GB | AMD pre-RDNA2, Intel iGPU (ncnn/Vulkan) | multi-arch |
-| `docker7` (NVIDIA) | 3.38 GB | NVIDIA CUDA + cuDNN 9 | also published as `latest` |
-| `docker7-amd` | **20.36 GB** | AMD ROCm | see the frozen-stack section below before pulling |
+Download sizes of version 1.8.3.43, measured on Docker Hub on 2026-12-26 (compressed, `amd64`):
 
-> `docker7-apple` (0.51 -> 0.27 GB) and `docker7-vulkan` (0.98 -> 0.53 GB) shrank
-> between v1.8.3.13 and v1.8.3.19. Both are re-measured here with the same method,
-> not estimated. Apple now matches the CPU image, which is consistent with what the
-> table already says: Docker on macOS cannot pass through the Apple GPU.
+| Tag | Download | Contents |
+|---|---:|---|
+| `docker7-cpu` | 0.30 GB | ONNX Runtime for the processor, also for `arm64` |
+| `docker7-apple` | 0.30 GB | the same for a Mac. Docker cannot use the graphics chip there |
+| `docker7-vulkan` | 0.48 GB | plus ncnn with Vulkan, also for `arm64` |
+| `docker7-converter` | 0.59 GB | `docker7-cpu` plus torch (processor) and spandrel |
+| `docker7-intel` | 0.81 GB | OpenVINO and two Intel drivers, see below |
+| `docker7` | 3.41 GB | CUDA and cuDNN 9, also published as `latest` |
+| `docker7-amd` | 7.63 GB | ROCm 7.2 |
 
 ## Reproducibility: what each variant actually guarantees
 
@@ -31,57 +27,37 @@ ranges, and five of seven verify every wheel's hash.
 | `docker7-intel` | `requirements-intel.lock` | yes |
 | `docker7-vulkan` | `requirements-vulkan.lock` | yes |
 | `docker7-apple` | `requirements-apple.lock` | yes |
-| `docker7-converter` | `requirements-converter.txt` | **no** |
+| `docker7-converter` | `requirements-converter.lock` | **no** |
 | `docker7-amd` | `requirements-amd.txt` | **no** |
 
 The two exceptions are deliberate and neither is a shortcut:
 
 - **converter** pulls CPU-only torch from `--extra-index-url download.pytorch.org`,
   which pip-tools cannot generate hashes against. Removing that index would pull
-  PyPI's torch, i.e. the CUDA build, taking the image from 0.27 GB of shared base
-  plus deps to roughly 2.5 GB - a very large price for a hash.
+  PyPI's torch, i.e. the CUDA build, taking the image from 0.6 GB to roughly 2.5 GB - a very large price for a hash.
 - **amd** resolves its stack inside the ROCm base. It still keeps `numpy<2` and
   `opencv<4.12` (see below); locking it here would fight that resolution rather than
   record it.
 
-Both still pin versions through their `.txt` ranges. What they do without is the
+The converter still installs exactly the versions of its lock; what it does without is the
 content guarantee - a re-uploaded wheel at the same version would install.
 
-`intel` and `nvidia` had **never** produced a lock before v1.8.3.20: the OpenVINO
-base runs as a non-root user and could not write the output file, and the CUDA
-runtime base ships no Python at all. Both are fixed in the generator workflow.
+## The `docker7-amd` base
 
-## The `docker7-amd` base (changed for issue #98)
+The base is `rocm/dev-ubuntu-22.04:7.2.4-complete`, and `onnxruntime-rocm` is pinned to `1.22.2.post3`,
+which is built against exactly this ROCm. **Bump the two together or not at all.** With another ROCm
+the library cannot be opened, and ONNX Runtime silently calculates on the processor (issue #98), although
+`get_available_providers()` still lists ROCm. The build fails if a library does not resolve (`ldd`).
 
-Until v1.8.3.35 the base was `rocm/pytorch:rocm6.2_…_pytorch_2.3.0` (about 20 GB, almost all
-of it a PyTorch build this service never used). It also could not work: the
-`pip install "onnxruntime-rocm<=1.22.99"` line resolved to **1.22.2.post3**, which is built
-against **ROCm 7.2.4** (`NEEDED libamdhip64.so.7`, `libhipblas.so.3`, `RUNPATH /opt/rocm-7.2.4/lib`),
-while ROCm 6.2 ships `libamdhip64.so.6`. The ROCm EP library could not be opened and ONNX
-Runtime silently ran on the CPU. `get_available_providers()` still listed
-`ROCMExecutionProvider` (it reports the build, not a load), so the build guard passed. On top
-of that, the service had no ROCm provider chain at all.
-
-Now the base is `rocm/dev-ubuntu-22.04:7.2.4-complete` (ROCm runtime and libraries, no
-PyTorch; about 7.3 GB compressed), and the wheel is pinned to exactly `1.22.2.post3`. **Bump the
-two together or not at all.** The build fails if the ROCm EP library does not resolve against
-the image (`ldd`, not `dlopen`: loading it initialises HIP, which aborts without a GPU).
-
-Verified on 2026-10-07 by unpacking that base and running the Dockerfile's apt, pip and guard
-steps in it: the guard passes, and it fails with `libamdhip64.so.7 => not found` when that
-library is removed (the old mismatch). Without a GPU, creating a ROCm session **aborts the
-process** (`HIP failure 100: no ROCm-capable device is detected`), so the service probes ROCm
-in a child process first and falls back to the CPU with a reason in `/status` and `/doctor`.
-Not verified: inference on a real AMD GPU (no AMD hardware in CI or the dev sandbox).
+Without a graphics card, creating a ROCm session aborts the process. The service therefore tries it in a
+child process first and names the reason in `/status` and `/doctor`. Inference on a real AMD card is not
+verified, the project has none.
 
 GPU targets of the wheel: gfx908, gfx942, gfx1030, gfx1100, gfx1101, gfx1200, gfx1201. Other
 RDNA2/RDNA3 cards need `HSA_OVERRIDE_GFX_VERSION=10.3.0` / `11.0.0`.
 
-**Dependency caps:** `numpy<2` and `opencv-contrib-python<4.12` were forced by the base's
-torch 2.3. There is no torch now, so they can be lifted (opencv 4.12+ also closes
-**CVE-2025-53644**, JPEG2000, not reachable here). They are kept for this change on purpose:
-lifting them is a separate, behaviour-changing dependency jump that needs its own full
-dry-run.
+`numpy<2` and `opencv-contrib-python<4.12` are left over from an older base and could be lifted in a
+change of their own.
 
 ## The two Intel GPU drivers
 
@@ -117,8 +93,7 @@ exported ONNX coexist briefly. Rules of thumb:
 
 - Typical community models (1–100 MB): unproblematic, ~1 GB peak.
 - Near the 500 MB upload cap (`MAX_MODEL_UPLOAD_BYTES`): expect **2–4 GB peak**.
-- The shipped `docker-compose.yml` sets `mem_limit: 8g`, which covers this. On a
-  box with less RAM, lower `MAX_MODEL_UPLOAD_BYTES` accordingly.
+- With less memory, lower `MAX_MODEL_UPLOAD_BYTES`.
 
 Transformer architectures (DAT, SwinIR class) additionally need a CPU with
 **AVX2** to convert — older CPUs fail with `Your CPU does not support FBGEMM`.

@@ -7,9 +7,9 @@
     <TreatWarningsAsErrors Condition="'$(Configuration)'=='Release'">true</TreatWarningsAsErrors>
     <TreatWarningsAsErrors Condition="'$(Configuration)'!='Release'">false</TreatWarningsAsErrors>
     <AssemblyTitle>AI Upscaler Plugin</AssemblyTitle>
-    <Version>1.8.3.43</Version>
-    <AssemblyVersion>1.8.3.43</AssemblyVersion>
-    <FileVersion>1.8.3.43</FileVersion>
+    <Version>1.8.3.44</Version>
+    <AssemblyVersion>1.8.3.44</AssemblyVersion>
+    <FileVersion>1.8.3.44</FileVersion>
     <NoWarn>CS8632</NoWarn>
     <Nullable>enable</Nullable>
     <!-- AI processing now handled by external Docker service - minimal dependencies -->
@@ -25,10 +25,6 @@
     <PackageReference Include="Jellyfin.Controller" Version="12.0.0" PrivateAssets="all" />
     <!-- Microsoft.Extensions and System.Text.Json provided transitively by Jellyfin.Controller -->
     
-    <!-- FFmpeg Integration (for frame extraction/encoding only) -->
-    <PackageReference Include="FFMpegCore" Version="5.1.0" />
-    <PackageReference Include="CliWrap" Version="3.6.4" />
-    
     <!-- Image Processing (lightweight, no native dependencies) -->
     <PackageReference Include="SixLabors.ImageSharp" Version="4.1.3" />
   </ItemGroup>
@@ -36,9 +32,7 @@
   <!-- Embedded resources for configuration -->
   <ItemGroup>
     <EmbeddedResource Include="Configuration\configurationpage.html" />
-    <EmbeddedResource Include="Configuration\quick-menu.js" />
     <EmbeddedResource Include="Configuration\player-integration.js" />
-    <EmbeddedResource Include="Configuration\sidebar-upscaler.js" />
     <EmbeddedResource Include="Configuration\webgl-upscaler.js" />
     <EmbeddedResource Include="Configuration\webgpu-ai-realtime.js" />
     <EmbeddedResource Include="Configuration\anime4k.js" />
@@ -53,15 +47,12 @@
     <EmbeddedResource Include="Configuration\strings.en.json"
                       WithCulture="false"
                       LogicalName="JellyfinUpscalerPlugin.Configuration.strings.en.json" />
-    <!-- Auto-generated fallback model list, regenerate via Scripts/sync-fallback-models.ps1 -->
+    <!-- Written by Scripts/sync-models.py -->
     <EmbeddedResource Include="Resources\models-fallback.json" />
-    <EmbeddedResource Include="thumb.png" />
   </ItemGroup>
 
   <ItemGroup>
     <None Include="meta.json" CopyToOutputDirectory="Always" />
-    <None Include="Scripts\upscale-ffmpeg.sh" CopyToOutputDirectory="Always" />
-    <None Include="Scripts\upscale-ffmpeg.bat" CopyToOutputDirectory="Always" />
   </ItemGroup>
 
   <ItemGroup>

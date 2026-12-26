@@ -1,38 +1,38 @@
 (function () {
   'use strict';
-  function suggest({ os, install, service = 'docker', channel = 'stable', gpu, vram, content, resolution }) {
+  function suggest({ os, install, service = 'docker', gpu, vram, content, resolution }) {
     const height = Number(resolution);
     const memory = Number(vram);
     const anime = content === 'anime';
     const native = service === 'native';
     const network = native ? (install === 'docker' ?
-      'Jellyfin in Docker cannot reach the native host service through its own loopback. Arrange a protected connection first, or run both on one private Docker network.' :
-      'Use http://127.0.0.1:5000 and the private token created by the native installer on the same host.') :
-      install === 'docker' ? 'Share a private Docker network with Jellyfin.' :
-      'Use a loopback port on the same host as Jellyfin.';
+      'A Jellyfin in a container cannot reach a service that runs without Docker on the same machine. Use the Docker image in that case.' :
+      'Enter http://127.0.0.1:5000 and the token the installer created.') :
+      install === 'docker' ? 'Put the service into the same Docker network as Jellyfin.' :
+      'Jellyfin and the service talk over a port on this machine.';
     let backend = gpu;
     const notes = [];
     if (native) {
       backend = os === 'mac' ? 'CoreML' : os === 'windows' && gpu !== 'cpu' ? 'DirectML' : 'cpu';
-      if (backend === 'CoreML') notes.push('Use the native macOS installer with arm64 Python for CoreML on Apple Silicon. Translated x64 Python selects CPU.');
-      else if (backend === 'DirectML') notes.push('Choose the DirectML backend in the Windows x64 installer. Check for DirectX 12, compatible drivers and the Visual C++ x64 runtime.');
-      else if (os === 'windows') notes.push('Windows native CPU selected. Choose a GPU above for DirectML on a supported DirectX 12 device.');
-      else notes.push('The Linux native installer uses CPU. Choose Docker for the GPU variants in this guide.');
+      if (backend === 'CoreML') notes.push('The installer chooses Core ML if Python is the arm64 version.');
+      else if (backend === 'DirectML') notes.push('Start the Windows installer with -Backend directml. It works with every DirectX 12 card and a current driver.');
+      else if (os === 'windows') notes.push('With a DirectX 12 graphics card choose it above, then DirectML is used.');
+      else notes.push('Without Docker the service calculates on the processor on Linux. For a graphics card choose Docker.');
     } else if (os === 'mac') {
       backend = 'apple';
-      notes.push('Apple Silicon Docker uses CPU. Core ML needs a separate native setup.');
+      notes.push('Docker on a Mac cannot use the graphics chip. Without Docker it can.');
     } else if (os === 'windows' && gpu !== 'cpu') {
-      if (gpu === 'nvidia') notes.push('CUDA requires a working GPU container runtime under WSL2. If unavailable, start with the CPU image.');
+      if (gpu === 'nvidia') notes.push('Docker Desktop passes NVIDIA cards on. Without Docker it works as well.');
       else {
         backend = 'cpu';
-        notes.push('The Linux device commands in this guide need a Linux host. Start with Docker CPU on Windows.');
+        notes.push('Docker on Windows cannot use this card with this command. Run the service without Docker, then it can.');
       }
     }
     const cpu = backend === 'cpu' || backend === 'apple';
     const vulkan = backend === 'vulkan';
-    if (backend === 'amd') notes.push('Confirm a supported ROCm runtime and ROCMExecutionProvider after loading an ONNX model. Try Vulkan with an ncnn model if the runtime fails.');
-    if (backend === 'intel') notes.push('Check the OpenVINO device after loading the model. Shared memory does not guarantee GPU inference.');
-    if (vulkan) notes.push('The service downloads the model. Only ncnn models use the GPU in the Vulkan image. Check /status after loading.');
+    if (backend === 'amd') notes.push('If ROCm does not start with your card, use the Vulkan image.');
+    if (backend === 'intel') notes.push('Graphics before Iris Xe are about as fast as the processor next to them.');
+    if (vulkan) notes.push('Only the models that start with ncnn- use the graphics card in this image.');
     const constrained = cpu || memory < 6 || height >= 1080;
     const small = vulkan && constrained;
     const scale = vulkan && !small ? 4 : 2;
@@ -41,17 +41,16 @@
     const lighter = cpu ? 'fsrcnn-x2' : 'nomosuni-compact-x2';
     const primary = vulkan || !constrained ? quality : lighter;
     const alternative = vulkan ? 'fsrcnn-x2' : (primary === quality ? lighter : quality);
-    const prefix = channel === 'alpha5' ? 'rc-v1.8.3.42' : 'docker7';
-    const tag = native ? null : prefix + (backend === 'nvidia' ? '' : '-' + backend);
+    const tag = native ? null : 'docker7' + (backend === 'nvidia' ? '' : '-' + backend);
     const skip = height >= 2160 || (vulkan && height * scale > 2160);
-    if (constrained) notes.push('Use a short batch job first. Larger frames and limited memory can make playback fall behind.');
-    if (skip) notes.push('At this resolution, keep the original for playback. The model below is an optional offline test.');
+    if (constrained) notes.push('Let the server upscale films in advance. During playback use Lanczos or Anime4K, which run on the device that plays.');
+    if (skip) notes.push('This film is large enough. Keep the original.');
     return {
       settings: { backend, dockerTag: tag, model: primary, scale, outputHeight: height * scale, concurrentJobs: 1,
         mode: skip ? 'original' : 'test-clip', network },
       reasoning: notes,
       comparison: { backend: vulkan ? 'cpu' : backend, model: alternative, scale: vulkan ? 2 : scale,
-        dockerTag: vulkan ? prefix + '-cpu' : tag,
+        dockerTag: vulkan ? 'docker7-cpu' : tag,
         tradeoff: vulkan ? 'A fallback on the CPU. Switch images for this test.' :
           primary === quality ? 'Try the compact model if processing time or memory use is too high.' :
           anime ? 'Try a model trained for animation. Compare line edges and motion on the same clip.' :
@@ -68,8 +67,7 @@
     options.querySelectorAll('select').forEach(el => { inputs[el.id.slice(8)] = el.value; });
     const advice = suggest(inputs);
     document.getElementById('advisor-docker').hidden = inputs.service === 'native';
-    document.getElementById('channel-label').hidden = inputs.service === 'native';
-    const query = new URLSearchParams({ backend: advice.settings.backend, channel: inputs.channel,
+    const query = new URLSearchParams({ backend: advice.settings.backend,
       connection: inputs.install === 'docker' ? 'shared' : 'local' });
     document.getElementById('advisor-docker').href = 'hardware.html?' + query + '#configurator';
     snapshot = { format: 'upscaler-setup-notes-v1', inputs, ...advice };
@@ -80,7 +78,7 @@
       const heading = document.createElement('h2');
       heading.textContent = title;
       const model = document.createElement('code');
-      model.textContent = (config.dockerTag || 'Native · ' + config.backend) + '  /  ' + config.model + '  ·  ' + config.scale + '×';
+      model.textContent = (config.dockerTag || 'Without Docker · ' + config.backend) + '  /  ' + config.model + '  ·  ' + config.scale + '×';
       section.append(heading, model);
       for (const text of lines) {
         const p = document.createElement('p');
@@ -90,7 +88,7 @@
       results.append(section);
     }
     entry(advice.settings.mode === 'original' ? 'Keep original playback' : 'First test', advice.settings,
-      [advice.settings.network, 'Native model output is ' + advice.settings.outputHeight + 'p at this input height.', ...advice.reasoning]);
+      [advice.settings.network, 'The result is ' + advice.settings.outputHeight + 'p.', ...advice.reasoning]);
     entry('Compare with', advice.comparison, [advice.comparison.tradeoff]);
     save.disabled = false;
   }

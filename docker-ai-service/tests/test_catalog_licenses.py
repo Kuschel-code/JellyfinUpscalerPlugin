@@ -5,7 +5,7 @@ one turned out to be non-commercial upstream - ``span-x2`` and ``foolhardy-remac
 are CC-BY-NC-SA-4.0 on OpenModelDB, ``codeformer`` is S-Lab License 1.0 - and were
 offered like any other model, with nothing telling the user so.
 
-Read with ast, like Scripts/sync-fallback-models.ps1: importing app.main needs cv2 and
+Read with ast, like Scripts/sync-models.py: importing app.main needs cv2 and
 onnxruntime, which CI does not install, and would fail this file at collection.
 """
 import ast
@@ -20,10 +20,6 @@ NC_NAME_FLAG = "[non-commercial license]"
 KNOWN_UNLICENSED = {
     # xiongjie/lightweight-real-ESRGAN-anime: no licence tag, no LICENSE file.
     "anime-compact-x4",
-    # realsr-df2k-x4 ships inside the ncnn wheel; the origin of the weights is not established.
-    "ncnn-realsr-x4",
-    # Not on OpenModelDB, and Phhofm/models carries no repository-level licence.
-    "bhi-realplksr-x4",
 }
 
 

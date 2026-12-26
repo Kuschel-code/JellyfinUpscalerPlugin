@@ -7,221 +7,193 @@
 <link rel="stylesheet" href="assets/style.css?v=5">
 </head>
 <body>
-<header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.43</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
+<header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.44</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
 
 <main class="container-narrow">
-  <h1>REST API reference</h1>
-  <h2>Alpha 5 · Administrator preview</h2>
-  <p><code>POST /Upscaler/preview/{itemId}?model=fsrcnn-x2&amp;scale=2</code> returns a private, silent MP4 comparison of the first ten seconds of a local SDR library video. Use the Jellyfin item ID and a single-frame model at its native scale (1× to 4×). The service can switch models. Only one preview can run at a time.</p>
-  <p class="lead" style="color: var(--text-dim);">Two API surfaces: the <strong>plugin controller</strong> (proxied behind Jellyfin auth at <code>/Upscaler/*</code>) and the <strong>AI service</strong> (direct, <code>:5000</code>).</p>
+<h1>REST API reference</h1>
+  <p class="lead" style="color: var(--text-dim);">The plugin answers under <code>/Upscaler</code> in Jellyfin. The AI service has its own address on port 5000. You need neither to use the plugin. This page is for scripts and integrations.</p>
 
-  <h2>Auth</h2>
+  <h2>Signing in</h2>
   <ul>
-    <li><strong>Plugin controller:</strong> Jellyfin's standard <code>X-Emby-Token</code> access-token header. Elevated endpoints additionally require admin role (<code>RequiresElevation</code>).</li>
-    <li><strong>AI service:</strong> shared-secret <code>X-Api-Token</code> header when <code>API_TOKEN</code> env var is set on the container. Plain HTTP with no token if unset (homelab-friendly default).</li>
+    <li><strong>Plugin:</strong> an access token or API key of Jellyfin in the header <code>Authorization: MediaBrowser Token="…"</code>. Jellyfin 12 refuses the old <code>X-Emby-Token</code> header by default. Create a key under Dashboard → API Keys.</li>
+    <li><strong>AI service:</strong> the secret in the header <code>X-Api-Token</code>. Some addresses that only read the state are open, see <a href="security.html">Security</a>.</li>
   </ul>
 
-  <h2 id="api-token">🔐 Securing the AI service (API token)</h2>
-  <p>The AI service on <code>:5000</code> does the GPU work and has <strong>no login of its own</strong>. If it's reachable beyond a fully trusted LAN, protect it with the <code>X-Api-Token</code> header. There are <strong>three</strong> distinct pieces - keep them apart and the rest is easy:</p>
+  <h2 id="api-token">The API token of the AI service</h2>
+  <p>The service has no login of its own. It accepts requests that carry the right token and refuses everything else. Without a token on its side it refuses all work, so set one before the first start.</p>
   <table>
-    <thead><tr><th>Piece</th><th>Where you set it</th><th>Role</th></tr></thead>
+    <thead><tr><th>What</th><th>Where you set it</th><th>What it does</th></tr></thead>
     <tbody>
-      <tr><td><code>API_TOKEN</code> <em>(env)</em></td><td>Docker container environment variable</td><td><strong>Master / bootstrap secret.</strong> Read once at container startup. Always valid and <strong>cannot be revoked from the UI</strong> - so you can never lock yourself out.</td></tr>
-      <tr><td><em>AI Service API Token</em></td><td>Plugin → <strong>Settings</strong> tab (field)</td><td>What the <strong>plugin itself</strong> sends on every call. Must equal a value the service accepts (the env token, or a managed one).</td></tr>
-      <tr><td><strong>Managed tokens</strong></td><td>Plugin → <strong>API Tokens</strong> tab</td><td>Named, optionally-expiring tokens for <strong>other clients</strong> (scripts, integrations) that hit <code>:5000</code> directly. Generated in the UI, stored hashed, individually revocable.</td></tr>
+      <tr><td><code>API_TOKEN</code></td><td>Environment variable of the container, usually in <code>upscaler.env</code></td><td>The main secret. Read at the start. Always valid.</td></tr>
+      <tr><td>AI Service API Token</td><td>Plugin → Settings</td><td>What the plugin sends. Must be the same value.</td></tr>
+      <tr><td>Named tokens</td><td>Plugin → API Tokens</td><td>Extra tokens for your own scripts, with an expiry date if you like. Each one can be revoked by itself.</td></tr>
     </tbody>
   </table>
-  <p>A request is accepted when its <code>X-Api-Token</code> matches <strong>either</strong> the env <code>API_TOKEN</code> <strong>or</strong> any active (non-expired) managed token - both compared in constant time (<code>hmac.compare_digest</code>).</p>
-
-  <h3>Turn auth on - 3 steps</h3>
   <ol>
-    <li>Generate a strong secret locally: <code>openssl rand -base64 32</code> (≈256 bit). <strong>Don't reuse it anywhere else.</strong></li>
-    <li>Set it as <code>API_TOKEN</code> on the container (compose / run below) and <strong>restart the container</strong>.</li>
-    <li>Paste the <strong>identical</strong> value into <em>Plugin → Settings → AI Service API Token</em> and save. <strong>⚠️ If the two differ, every call returns <code>401/403</code></strong> - the #1 setup mistake. Then hit <strong>Test Connection</strong>: green means the tokens match.</li>
+    <li>Create the secret once: <code>echo "API_TOKEN=$(openssl rand -hex 32)" &gt; upscaler.env</code></li>
+    <li>Start the container with <code>--env-file upscaler.env</code>. The <a href="hardware.html#configurator">Docker configurator</a> writes the whole command.</li>
+    <li>Paste the value behind <code>API_TOKEN=</code> into Plugin → Settings → AI Service API Token, save, and press <strong>Test Connection</strong>.</li>
   </ol>
-  <div class="callout"><strong>Keep authentication enabled.</strong> The Alpha 5 native installer creates a private token and binds to loopback. For Docker, use the <a href="hardware.html#configurator">private environment file</a> and restrict service access to the host or a dedicated container network. Keep tokens out of support logs.</div>
+  <p>If the two values differ, the service answers <code>403</code> and Test Connection says so. Named tokens are shown once and stored as a hash in <code>/app/config</code>. Keep that folder in a volume, or they are gone after an update. <code>API_TOKEN=disable</code> turns the check off. Use that only in a network nobody else can reach.</p>
 
-  <h3>Generating named tokens in Jellyfin (<em>API Tokens</em> tab)</h3>
-  <p>Once auth is on, the plugin's <strong>API Tokens</strong> tab (Jellyfin <strong>admin only</strong>) mints extra tokens without ever touching the env var:</p>
-  <ol>
-    <li>Type a <strong>name</strong> (e.g. <em>Living-room TV</em>), pick an <strong>expiry</strong> (30 / 90 / 365 days, or never), click <strong>Create token</strong>.</li>
-    <li>The value is shown <strong>once</strong> - copy it immediately. Only a SHA-256 hash is stored; it can never be displayed again.</li>
-    <li><strong>Revoke</strong> any token individually; the others and the env bootstrap stay valid. Expired tokens stop working automatically (no sweep needed).</li>
-  </ol>
-  <div class="callout">🔒 <strong>Why minting needs admin - and an env token first:</strong> the service has no identity of its own, so it can't safely hand out its own auth. The env <code>API_TOKEN</code> is the <em>bootstrap</em> that lets the plugin talk to the service; once that handshake works, the admin-gated <em>API Tokens</em> tab can issue the rest. Managed tokens live in a dedicated <code>/app/config</code> volume (not the cache) so they survive container recreates.</div>
-
-  <h3>docker-compose</h3>
-  <pre><code>services:
-  ai-upscaler:
-    image: kuscheltier/jellyfin-ai-upscaler:docker7   # or :docker7-intel / :docker7-amd / :docker7-cpu (CPU)
-    environment:
-      - API_TOKEN=change-me-to-a-long-random-string        # or: disable
-    ports:
-      - "5000:5000"
-    volumes:
-      - upscaler-models:/app/models
-      - upscaler-config:/app/config        # persists managed API tokens across recreates
-    restart: unless-stopped</code></pre>
-
-  <h3>docker run</h3>
-  <pre><code>docker run -d --name jellyfin-ai-upscaler \
-  -e API_TOKEN=change-me-to-a-long-random-string \
-  -p 5000:5000 \
-  kuscheltier/jellyfin-ai-upscaler:docker7</code></pre>
-
-  <h3>Confirm it's active</h3>
-  <p>Call <code>GET /status</code> on the service - <code>"api_token_configured": true</code> and <code>"auth_enabled": true</code> mean the token is enforced. The Operator Console at <code>:5000</code> shows the same on its <em>API</em> tab. Then click <strong>Test Connection</strong> in the plugin: a green result means the plugin's token matches the container's.</p>
-
-  <h2>Plugin controller endpoints (<code>/Upscaler/*</code>)</h2>
+  <h2>Plugin: <code>/Upscaler</code></h2>
+  <h3>For every signed-in user</h3>
   <table>
     <thead><tr><th>Method</th><th>Path</th><th>Purpose</th></tr></thead>
     <tbody>
-      <tr><td><code>GET</code></td><td><code>/Upscaler/health/detailed</code></td><td>Proxies the AI service health check; returns status, circuit-breaker state and GPU posture. <em>(There is no bare <code>/Upscaler/health</code> &mdash; it was documented for a while and never existed.)</em></td></tr>
-      <tr><td><code>GET</code></td><td><code>/Upscaler/libraries</code></td><td>Enumerates Jellyfin virtual folders (ID, name, collectionType, paths). Used by the Select-Libraries chip picker. <strong>Admin only</strong> since v1.8.3.37 - before, any signed-in user could list every library with its server folder paths.</td></tr>
-      <tr><td><code>GET</code></td><td><code>/Upscaler/config</code></td><td>The settings the in-player menu needs, for <strong>any signed-in user</strong> (since v1.8.3.37; the player used Jellyfin's admin-only plugin configuration before, so real-time upscaling never started for non-admins). Carries no AI service URL, token or webhook. Changing settings still goes through Jellyfin's admin-only <code>/Plugins/{id}/Configuration</code>.</td></tr>
-      <tr><td><code>GET</code></td><td><code>/Upscaler/preupscaled?page=&amp;pageSize=&amp;search=&amp;filter=&amp;refresh=</code></td><td>Library videos below the configured minimum resolution and whether an upscaled copy (<code>&lt;name&gt;_upscaled</code>) exists, for the Pre-upscaled tab. Each folder is scanned once and kept for a minute; <code>refresh=true</code> rescans. <strong>Admin only.</strong></td></tr>
-      <tr><td><code>GET</code></td><td><code>/Upscaler/queue</code></td><td>Library-job queue: jobs, their state and errors. <strong>Admin only</strong> since v1.8.3.37.</td></tr>
-      <tr><td><code>POST</code></td><td><code>/Upscaler/queue/add</code></td><td>Queues an upscale job for a library item. <strong>Admin only</strong> since v1.8.3.37.</td></tr>
-      <tr><td><code>POST</code></td><td><code>/Upscaler/queue/{jobId}/cancel</code>, <code>/Upscaler/queue/{jobId}/priority?priority=</code></td><td>Cancels or reprioritises a queued job. <strong>Admin only</strong> since v1.8.3.37 - before, any signed-in user could cancel other people's jobs.</td></tr>
-      <tr><td><code>POST</code></td><td><code>/Upscaler/queue/pause</code>, <code>/Upscaler/queue/resume</code></td><td>Pauses or resumes the queue. Admin only.</td></tr>
-      <tr><td><code>GET</code></td><td><code>/Upscaler/models</code></td><td>Model catalog proxied from service, merged with per-user preference marks.</td></tr>
-      <tr><td><code>POST</code></td><td><code>/Upscaler/models/{id}/load</code></td><td>Warms the model in GPU memory via service. Admin only.</td></tr>
-      <tr><td><code>POST</code></td><td><code>/Upscaler/models/{id}/download</code></td><td>Pulls ONNX weights. Admin only.</td></tr>
-      <tr><td><code>GET</code></td><td><code>/Upscaler/jobs</code></td><td>Active jobs list. <strong>Admin only</strong> - previously leaked paths to any authenticated user, fixed in v1.6.1.11.</td></tr>
-      <tr><td><code>POST</code></td><td><code>/Upscaler/upscale-frame</code></td><td>Base64-encoded frame in, upscaled frame out. Uses currently-loaded model.</td></tr>
-      <tr><td><code>GET</code></td><td><code>/Upscaler/benchmark-frame?width=&amp;height=</code></td><td>Single-frame benchmark pass; returns fps + ms. <strong>GET</strong>, not POST &mdash; documented wrongly until v1.8.3.27. Needs a loaded model, otherwise 400 with <code>detail: "No model loaded"</code>.</td></tr>
-      <tr><td><code>GET</code></td><td><code>/Upscaler/filter-preview/frame/{itemId}</code></td><td>Extracts a real frame from a Jellyfin library item, applies the selected preset, returns before/after PNGs. <strong>Admin only</strong> since v1.8.3.43.</td></tr>
-      <tr><td><code>POST</code></td><td><code>/Upscaler/filter-config</code></td><td>Persists the 6 advanced filter params (gamma/sharpness/temp/vignette/grain/denoise).</td></tr>
-      <tr><td><code>GET</code></td><td><code>/Upscaler/recommend-model</code></td><td>Content-based pick for one video: model, scale, reason, signals, and a filter <em>suggestion</em> (never applied automatically). Used by Auto-Mode.</td></tr>
-      <tr><td><code>GET</code></td><td><code>/Upscaler/hardware-benchmark</code></td><td>Local hardware benchmark: CPU cores, GPU/provider detection, platform. <strong>Replaces <code>/Upscaler/recommendations</code></strong>, which remains as a deprecated alias with an identical payload.</td></tr>
-      <tr><td><code>GET</code></td><td><code>/Upscaler/tokens</code></td><td>List managed AI-service tokens (proxied). Admin only.</td></tr>
-      <tr><td><code>POST</code></td><td><code>/Upscaler/tokens</code></td><td>Create a managed token (<code>name</code>, optional <code>expiresDays</code>). Returns the value once. Admin only.</td></tr>
-      <tr><td><code>DELETE</code></td><td><code>/Upscaler/tokens/{id}</code></td><td>Revoke a managed token. Admin only.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/config</code></td><td>The settings the player needs. Contains no address, token or webhook.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/status</code></td><td>Is the plugin on, and does it reach the AI service?</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/service-health</code></td><td>State of the AI service, asked by the Jellyfin server.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/models</code></td><td>Model catalog with the state of each model.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/models/importable</code></td><td>Community models that can be added with one click.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/models/import-status/{jobId}</code></td><td>Progress of an import.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/models/download-status/{jobId}</code></td><td>Progress of a download.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/recommend</code></td><td>What the AI service recommends for its hardware.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/recommend-model</code></td><td>What automatic mode picks for a film: <code>genres</code>, <code>width</code>, <code>height</code>. Returns model, factor and reason.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/gpus</code></td><td>GPUs the AI service sees.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/models/load</code></td><td>Loads a model: <code>model_name</code>.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/model-benchmark</code></td><td>Speed of the loaded model.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/benchmark-frame</code></td><td>Speed at the size the player sends: <code>width</code>, <code>height</code>.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/upscale/image</code></td><td>One picture, enlarged. This is what Test Upscale uses. Ten per minute.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/upscale-frame</code></td><td>One frame for the player. JPEG in, JPEG out. <code>503</code> when the service is busy.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/detect-mask</code></td><td>One frame in, the same frame with covered objects out. The rules come from the settings.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/filter-config</code></td><td>The active picture filter.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/face-restore/status</code></td><td>Which face model is loaded.</td></tr>
     </tbody>
   </table>
-
-  <h2>AI service endpoints (<code>:5000</code>)</h2>
-
-  <div class="callout">🧪 <strong>Interactive docs (try-it-out):</strong> every running service auto-generates always-current API docs from its FastAPI handler signatures - open <code>http://&lt;your-host&gt;:5000/docs</code> (Swagger UI), <code>/redoc</code> (ReDoc) or <code>/openapi.json</code> right in the browser. The Operator Console's <em>API</em> tab links the same three. The table below is a hand-kept overview; the live schema is the source of truth.</div>
-
-  <h3>System</h3>
+  <h3>For administrators</h3>
   <table>
     <thead><tr><th>Method</th><th>Path</th><th>Purpose</th></tr></thead>
     <tbody>
-      <tr><td><code>GET</code></td><td><code>/health</code></td><td>Basic liveness - returns 200 once the FastAPI app is up.</td></tr>
-      <tr><td><code>GET</code></td><td><code>/status</code></td><td>Detailed: service version, provider, <code>api_token_configured</code>, <code>auth_enabled</code>.</td></tr>
-      <tr><td><code>GET</code></td><td><code>/features</code></td><td>Feature capability matrix (face-restore, rife, tensorrt, etc).</td></tr>
-      <tr><td><code>GET</code></td><td><code>/metrics</code></td><td>Prometheus-compatible - per-model latency, queue depth, VRAM, request counts.</td></tr>
-      <tr><td><code>GET</code></td><td><code>/openapi.json</code></td><td>Full OpenAPI 3.1 schema. Feed it to any generator.</td></tr>
-      <tr><td><code>GET</code></td><td><code>/logs-stream</code></td><td>Server-Sent Events stream of service logs. Powers the in-UI Console tab.</td></tr>
-      <tr><td><code>GET</code></td><td><code>/auth/tokens</code></td><td>List managed tokens (hash + secret never returned; each has a derived <code>expired</code> flag).</td></tr>
-      <tr><td><code>POST</code></td><td><code>/auth/tokens</code></td><td>Create a hashed token (<code>name</code>, optional <code>expires_days</code>); returns the plaintext once.</td></tr>
-      <tr><td><code>DELETE</code></td><td><code>/auth/tokens/{id}</code></td><td>Revoke a managed token by id.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/doctor</code></td><td>Setup check: GPU, device access, folders, token and loaded model, each with its fix.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/metrics</code></td><td>Numbers of the AI service in Prometheus format.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/libraries</code></td><td>Libraries with id, name and folders.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/preupscaled</code></td><td>Videos below the minimum size and whether an upscaled copy exists: <code>page</code>, <code>pageSize</code>, <code>search</code>, <code>filter</code>, <code>refresh</code>.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/process/item/{itemId}</code></td><td>Upscales a film now: <code>model</code>, <code>scale</code>. Uses the profile of its library.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/process</code></td><td>The same for a file path in the JSON body. Only files in your libraries.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/jobs</code></td><td>Running jobs.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/jobs/{jobId}/pause</code></td><td>Pauses a running job.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/jobs/{jobId}/resume</code></td><td>Continues it.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/jobs/{jobId}/cancel</code></td><td>Stops it.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/queue</code></td><td>The queue with state and errors.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/queue/add</code></td><td>Puts a film into the queue.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/queue/{jobId}/cancel</code></td><td>Removes a waiting job.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/queue/{jobId}/priority</code></td><td>Priority from 1 (first) to 10 (last): <code>priority</code>.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/queue/pause</code></td><td>Starts no further job. Running ones finish.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/queue/resume</code></td><td>Continues the queue.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/compare/{itemId}</code></td><td>One frame of a film, before and after.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/preview/{itemId}</code></td><td>Ten seconds of an SDR film as MP4, original and result side by side: <code>model</code>, <code>scale</code>.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/upscale-images/{itemId}</code></td><td>Enlarges poster, backdrop and logo of an item. The originals stay.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/models/featured</code></td><td>Tested community models.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/models/download-async</code></td><td>Downloads a model: <code>modelName</code>. Returns a job id.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/models/import</code></td><td>Adds a community model and waits for it.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/models/import-async</code></td><td>The same in the background. Returns a job id.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/models/convert</code></td><td>Converts a <code>.pth</code> model. Needs the converter image.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/models/upload-file</code></td><td>Adds a model from your computer: <code>file</code>, <code>modelName</code>, <code>scale</code>.</td></tr>
+      <tr><td><code>DELETE</code></td><td><code>/Upscaler/models/import/{modelName}</code></td><td>Deletes an added model. Models of the catalog are refused.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/filter-config</code></td><td>Changes the picture filter. Fields you leave out stay as they are.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/filter-preview</code></td><td>Shows the ffmpeg filter of a preset, with a picture in the body also the result.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/filter-preview/frame/{itemId}</code></td><td>The same on a frame of a film.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/object-mask/load-model</code></td><td>Loads the detector for covering objects.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/face-restore/load</code></td><td>Loads a face model: <code>model_name</code>.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/face-restore/unload</code></td><td>Removes it from memory.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/face-restore/frame</code></td><td>Restores the faces of one frame.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/tokens</code></td><td>Named tokens of the AI service, without their values.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/tokens</code></td><td>Creates one: <code>name</code>, <code>expiresDays</code>. The value is returned once.</td></tr>
+      <tr><td><code>DELETE</code></td><td><code>/Upscaler/tokens/{id}</code></td><td>Revokes one.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/Upscaler/settings/export</code></td><td>The settings as JSON.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/Upscaler/settings/import</code></td><td>Restores them.</td></tr>
     </tbody>
   </table>
 
-  <h3>Hardware</h3>
+  <h2>AI service: port 5000</h2>
+  <p>Every running service describes itself: open <code>http://&lt;address&gt;:5000/docs</code> to see all routes and try them. That page always fits the version you run.</p>
+  <h3>State and setup</h3>
   <table>
+    <thead><tr><th>Method</th><th>Path</th><th>Purpose</th></tr></thead>
     <tbody>
-      <tr><td><code>GET</code></td><td><code>/hardware</code></td><td>Providers with version strings, ONNX runtime version, build flags.</td></tr>
-      <tr><td><code>GET</code></td><td><code>/gpus</code></td><td>Per-GPU: name, VRAM total/free, driver, compute capability.</td></tr>
-      <tr><td><code>POST</code></td><td><code>/benchmark/run</code></td><td>Triggers a full benchmark sweep across all loaded models; async, poll <code>/benchmark/status</code>.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/</code></td><td>Web page with overview, models, hardware and log.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/health</code></td><td>Alive? Also names the loaded model and whether the GPU is used.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/health/detailed</code></td><td>The same with GPU memory and error counters.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/status</code></td><td>Version, loaded model, processor and the reason if a model runs on the CPU.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/doctor</code></td><td>Checks GPU, folders, token and model and names the fix for each problem.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/hardware</code></td><td>CPU, GPU and available runtimes.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/gpus</code></td><td>GPUs for the selection.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/gpu-verify</code></td><td>Output of the driver tools.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/recommend</code></td><td>Model and factor for this hardware.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/metrics</code></td><td>Prometheus format.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/logs/recent</code></td><td>The last log lines: <code>limit</code>.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/logs/stream</code></td><td>The log as it happens (server-sent events).</td></tr>
+      <tr><td><code>POST</code></td><td><code>/config</code></td><td>GPU on or off, GPU number, frames at the same time.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/auth/tokens</code></td><td>Named tokens without their values.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/auth/tokens</code></td><td>Creates one: <code>name</code>, <code>expires_days</code>.</td></tr>
+      <tr><td><code>DELETE</code></td><td><code>/auth/tokens/{token_id}</code></td><td>Revokes one.</td></tr>
     </tbody>
   </table>
-
   <h3>Models</h3>
   <table>
+    <thead><tr><th>Method</th><th>Path</th><th>Purpose</th></tr></thead>
     <tbody>
-      <tr><td><code>GET</code></td><td><code>/models</code></td><td>Full catalog with per-model state.</td></tr>
-      <tr><td><code>GET</code></td><td><code>/models/{id}</code></td><td>Single model details - scale, input shape, provider compat, SHA.</td></tr>
-      <tr><td><code>POST</code></td><td><code>/models/{id}/download</code></td><td>Fetch ONNX weights. Streams progress via <code>/models/{id}/progress</code>.</td></tr>
-      <tr><td><code>POST</code></td><td><code>/models/{id}/load</code></td><td>Create inference session, preallocate tensors, optional TensorRT conversion.</td></tr>
-      <tr><td><code>POST</code></td><td><code>/models/{id}/unload</code></td><td>Dispose session, free VRAM.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/models</code></td><td>The catalog with the state of each model.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/models/disk-usage</code></td><td>Space the downloaded models take.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/models/load</code></td><td>Loads a model, downloads it first if necessary: <code>model_name</code>, <code>use_gpu</code>, <code>gpu_device_id</code>.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/models/download</code></td><td>Downloads a model and waits.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/models/download-async</code></td><td>Downloads in the background, returns a job id.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/models/download-status/{job_id}</code></td><td>Progress of that download.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/models/cleanup</code></td><td>Deletes catalog models that were not used for a while: <code>max_age_days</code>, <code>dry_run</code>. Only shows them unless <code>dry_run=false</code>.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/models/import-catalog</code></td><td>Community models from OpenModelDB.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/models/import-from-catalog</code></td><td>Adds one of them.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/models/convert-from-catalog</code></td><td>Adds a <code>.pth</code> model. Converter image only.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/models/import-async</code></td><td>Adds one in the background.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/models/import-status/{job_id}</code></td><td>Progress of that import.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/models/upload</code></td><td>Adds your own <code>.onnx</code> file: <code>file</code>, <code>model_name</code>, <code>scale</code>.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/models/convert-upload</code></td><td>Adds your own <code>.pth</code> file. Converter image only.</td></tr>
+      <tr><td><code>DELETE</code></td><td><code>/models/upload/{model_name}</code></td><td>Deletes an added model.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/models/load-detector</code></td><td>Loads an object detector: <code>model_name</code>, <code>input_size</code>.</td></tr>
+    </tbody>
+  </table>
+  <h3>Pictures</h3>
+  <table>
+    <thead><tr><th>Method</th><th>Path</th><th>Purpose</th></tr></thead>
+    <tbody>
+      <tr><td><code>POST</code></td><td><code>/upscale</code></td><td>One picture as form field <code>file</code>, PNG out. The factor is that of the loaded model.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/upscale-hdr</code></td><td>One 16-bit PNG of an HDR10 film, 16-bit PNG out.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/upscale-frame</code></td><td>One JPEG as body, JPEG out. Made for playback, <code>503</code> when busy.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/detect-mask</code></td><td>Covers objects: <code>classes</code>, <code>mode</code>, <code>confidence</code>, <code>pad</code>.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/face-restore/load</code></td><td>Loads a face model.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/face-restore/unload</code></td><td>Removes it from memory.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/face-restore/status</code></td><td>Which face model is loaded.</td></tr>
+      <tr><td><code>POST</code></td><td><code>/face-restore/frame</code></td><td>Restores the faces of one picture.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/benchmark</code></td><td>Speed of the loaded model.</td></tr>
+      <tr><td><code>GET</code></td><td><code>/benchmark-frame</code></td><td>Speed at a certain size: <code>width</code>, <code>height</code>.</td></tr>
     </tbody>
   </table>
 
-  <h3>Inference</h3>
-  <table>
-    <tbody>
-      <tr><td><code>POST</code></td><td><code>/upscale-frame</code></td><td>Single-frame inference. Body: <code>{ image, model, scale }</code>.</td></tr>
-      <tr><td><code>POST</code></td><td><code>/upscale-batch</code></td><td>Multi-frame batched inference; better throughput than per-frame.</td></tr>
-      <tr><td><code>POST</code></td><td><code>/face-restore/detect</code></td><td>Returns face bounding boxes (Haar cascade).</td></tr>
-      <tr><td><code>POST</code></td><td><code>/face-restore/restore</code></td><td>Applies GFPGAN or CodeFormer to a face crop.</td></tr>
-      <tr><td><code>POST</code></td><td><code>/face-restore/pipeline</code></td><td>End-to-end: detect → upscale → feathered paste-back.</td></tr>
-      <tr><td><code>POST</code></td><td><code>/models/load-detector</code></td><td>Loads an ONNX object detector <em>alongside</em> the upscaler. Form: <code>model_name</code>, <code>input_size</code>.</td></tr>
-      <tr><td><code>POST</code></td><td><code>/detect-mask</code></td><td>Frame in, frame out, with detected objects covered. Query: <code>classes</code>, <code>mode</code>, <code>confidence</code>, <code>pad</code>.</td></tr>
-    </tbody>
-  </table>
-
-  <h2>Object masking</h2>
-  <p><strong>Since v1.8.3.24 this runs during playback.</strong> The player already captured
-  frames for server-side upscaling; with masking enabled it sends them to
-  <code>Upscaler/detect-mask</code> instead and draws the covered frame back onto the overlay.
-  It <em>replaces</em> upscaling on that stream — two full inference passes per frame do not
-  keep up with playback. Enable it on the Settings tab, or in the player menu under
-  <em>Auto &rarr; Cover objects</em>.</p>
-  <table>
-    <tbody>
-      <tr><td><code>POST</code></td><td><code>/Upscaler/detect-mask</code></td><td>Plugin proxy used by the player. Masking parameters come from the plugin config, not the query string.</td></tr>
-      <tr><td><code>POST</code></td><td><code>/Upscaler/object-mask/load-model</code></td><td>Loads the configured detector into the AI service. <strong>Admin only.</strong></td></tr>
-    </tbody>
-  </table>
-  <p>Covers things you do not want on screen &mdash; the original request was to stop a dog
-  reacting to dogs and cats on TV. Detection runs here rather than in ffmpeg, because
-  jellyfin-ffmpeg is built without any DNN backend, so <code>dnn_detect</code> cannot run
-  there at all; and accepting arbitrary <code>-vf</code> would expose ffmpeg's file-reading
-  filters (<code>movie=</code>, <code>subtitles=</code>) to every authenticated user.</p>
-  <p><strong>No detection model ships with the service.</strong> Every catalog entry carries a
-  verified sha256 pin, and inventing one for an unhashed model would break the guarantee the
-  importer exists to provide. Import your own &mdash; for example
-  <code>tiny-yolov3-11.onnx</code> from the ONNX model zoo &mdash; through the normal upload
-  path, which pins and verifies it.</p>
-  <p>Both detector families work and the service picks between them by reading the loaded
-  model's own inputs and outputs, not by guessing: single-head exports (YOLOv5/v7/v8/v9, one
-  tensor of raw anchors) and the NMS-head ONNX YOLOv3 exports (two inputs, three outputs,
-  boxes already in source coordinates). A model it does not recognise is rejected at load
-  time, because a misread tensor does not raise &mdash; it paints boxes over the wrong part
-  of the picture.</p>
-  <pre><code>TOKEN=your-api-token
+  <h2>Example: enlarge one picture</h2>
+  <pre><code>TOKEN=your-secret
 BASE=http://localhost:5000
 
-# 1. load a detector you imported earlier
-curl -X POST "$BASE/models/load-detector" -H "X-Api-Token: $TOKEN" \
-     -F model_name=tiny-yolov3 -F input_size=416
+curl -X POST "$BASE/models/load" -H "X-Api-Token: $TOKEN" -F model_name=realesrgan-x4
+curl -X POST "$BASE/upscale"     -H "X-Api-Token: $TOKEN" -F file=@photo.png -F scale=4 -o large.png</code></pre>
 
-# 2. cover every animal in a frame with a solid box
-curl -X POST "$BASE/detect-mask?classes=animals&amp;mode=box&amp;pad=12" \
-     -H "X-Api-Token: $TOKEN" --data-binary @frame.jpg -o masked.jpg
+  <h2>Covering objects</h2>
+  <p>The service can cover things in the picture. It started with a dog that barked at dogs on TV. Turn it on under Settings, or in the player menu under Auto. It takes the place of upscaling for that film, because both together are too slow for playback.</p>
+  <p>The detector <code>tiny-yolov3</code> is in the catalog. Other ONNX detectors of the YOLOv5, v7, v8, v9 and v3 families work too. A model the service does not recognise is refused when it is loaded, so it cannot cover the wrong part of the picture.</p>
+  <pre><code>curl -X POST "$BASE/models/load-detector" -H "X-Api-Token: $TOKEN" -F model_name=tiny-yolov3 -F input_size=416
 
-# blur instead of a filled box, and only dogs
-curl -X POST "$BASE/detect-mask?classes=dog&amp;mode=blur" \
-     -H "X-Api-Token: $TOKEN" --data-binary @frame.jpg -o masked.jpg</code></pre>
-  <p>The response carries <code>X-Detections</code> with the number of regions covered.
-  <code>classes</code> takes COCO names or the <code>animals</code> group;
-  <code>pad</code> grows each box, which matters because a detector's box hugs the animal and
-  the ears sticking out set a dog off just as well.</p>
+curl -X POST "$BASE/detect-mask?classes=dog&amp;mode=blur&amp;pad=12" \
+  -H "X-Api-Token: $TOKEN" --data-binary @frame.jpg -o masked.jpg</code></pre>
+  <p><code>classes</code> takes COCO names or <code>animals</code>, <code>mode</code> is <code>box</code> or <code>blur</code>. The answer carries the number of covered places in <code>X-Detections</code>.</p>
 
-  <h2>Example: load a model + upscale a frame</h2>
-  <pre><code>TOKEN=your-api-token
-BASE=http://localhost:5000
-
-# 1. Load model
-curl -X POST -H "X-Api-Token: $TOKEN" $BASE/models/realesrgan-x4plus/load
-
-# 2. Upscale a PNG (base64 in, base64 out)
-IMG=$(base64 -w 0 input.png)
-curl -X POST -H "X-Api-Token: $TOKEN" -H "Content-Type: application/json" \
-  -d "{\"image\":\"$IMG\",\"model\":\"realesrgan-x4plus\",\"scale\":4}" \
-  $BASE/upscale-frame | jq -r .image | base64 -d &gt; output.png</code></pre>
-
-  <h2>Rate limiting &amp; concurrency</h2>
-  <p>The service has a single GPU serialiser - concurrent <code>/upscale-frame</code> requests queue behind one active inference. The <code>MaxConcurrentStreams</code> plugin config gates how many requests the plugin will have in-flight at once; tune this based on VRAM headroom.</p>
-
-  <h2>ID validation regex</h2>
-  <p>Model IDs and filter preset IDs are validated against <code>^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$</code> - dot-separated segments are allowed (for <code>rife-v4.9</code> etc) but traversal patterns (<code>..</code>, leading/trailing dots) are blocked.</p>
+  <h2>Names and limits</h2>
+  <ul>
+    <li>Model names consist of letters, digits, <code>_</code>, <code>-</code> and single dots. Anything else is refused.</li>
+    <li>The service works on up to four frames at the same time (<code>MAX_CONCURRENT_REQUESTS</code>). Playback gets <code>503</code> instead of waiting.</li>
+    <li>The factor always comes from the loaded model. A different <code>scale</code> in the request changes nothing.</li>
+  </ul>
 </main>
 
-<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.43</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
+<footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.44</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>
 <script src="assets/nav.js"></script>
 </body>
 </html>

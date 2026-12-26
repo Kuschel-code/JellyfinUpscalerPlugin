@@ -8,15 +8,13 @@ python-multipart>=0.0.30,<1.0
 onnxruntime>=1.20.0,<2.0.0
 numpy>=1.24.0,<3.0.0
 
-# ncnn Vulkan — installed separately in Dockerfile with fallback chain
-# (realsr-ncnn-vulkan-python -> ncnn -> build from source)
+# ncnn: its wheels are Vulkan builds. "ncnn-vulkan" is not a PyPI package.
+ncnn>=1.0.20250503,<2.0
 
 # Image Processing - OpenCV with DNN Super Resolution
 opencv-contrib-python>=4.12.0,<5.0
 
-# No Pillow: the service decodes and encodes every image with OpenCV. Its only Pillow
-# user was the realsr-ncnn-vulkan-python path, which never installed in any image and
-# is gone. Tests (requirements-test.txt) and the converter (via torchvision) still get it.
+# No Pillow: the service decodes and encodes every image with OpenCV.
 
 # Utilities
 httpx>=0.26.0

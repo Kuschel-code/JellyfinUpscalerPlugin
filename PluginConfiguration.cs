@@ -21,48 +21,28 @@ namespace JellyfinUpscalerPlugin
         private const string DefaultModel = "";
         private const int DefaultScaleFactor = 2;
         private const string DefaultQualityLevel = "medium";
-        private const int DefaultMaxVRAM = 2048;
-        private const int DefaultCpuThreads = 4;
         private const int DefaultMaxConcurrentStreams = 1;
-        private const int DefaultMaxCacheAgeDays = 30;
-        private const int DefaultCacheSizeMB = 5120;
         private const int DefaultMaxQueueSize = 100;
-        private const int DefaultCircuitBreakerThreshold = 5;
-        private const int DefaultCircuitBreakerResetSeconds = 60;
-        private const int DefaultHealthCheckIntervalSeconds = 60;
         private const int DefaultMinResolutionWidth = 1920;
         private const int DefaultMinResolutionHeight = 1080;
-        private const int DefaultRealtimeTargetFps = 24;
         private const int DefaultRealtimeCaptureWidth = 480;
-        private const int DefaultModelDiskQuotaMB = 2048;
-        private const int DefaultModelCleanupDays = 30;
 
         // ── Backing Fields (validated properties) ────────────────────────
         private int _scaleFactor = DefaultScaleFactor;
-        private int _maxVRAMUsage = DefaultMaxVRAM;
-        private int _cpuThreads = DefaultCpuThreads;
         private int _maxConcurrentStreams = DefaultMaxConcurrentStreams;
-        private int _maxCacheAgeDays = DefaultMaxCacheAgeDays;
-        private int _cacheSizeMB = DefaultCacheSizeMB;
         private int _gpuDeviceIndex;
         private int _minResolutionWidth = DefaultMinResolutionWidth;
         private int _minResolutionHeight = DefaultMinResolutionHeight;
         private int _maxItemsPerScan;
-        private int _realtimeTargetFps = DefaultRealtimeTargetFps;
         private int _realtimeCaptureWidth = DefaultRealtimeCaptureWidth;
         private int _maxQueueSize = DefaultMaxQueueSize;
-        private int _healthCheckIntervalSeconds = DefaultHealthCheckIntervalSeconds;
-        private int _circuitBreakerThreshold = DefaultCircuitBreakerThreshold;
-        private int _circuitBreakerResetSeconds = DefaultCircuitBreakerResetSeconds;
-        private int _modelDiskQuotaMB = DefaultModelDiskQuotaMB;
-        private int _modelCleanupDays = DefaultModelCleanupDays;
 
         // ── Basic Settings ───────────────────────────────────────────────
 
         /// <summary>Master switch to enable/disable the upscaler plugin.</summary>
         public bool EnablePlugin { get; set; } = true;
 
-        /// <summary>Default AI model name (e.g. "realesrgan-x4", "span-x4").</summary>
+        /// <summary>The model of custom mode, see <see cref="EnableAutoModelSelection"/>.</summary>
         public string Model { get; set; } = DefaultModel;
 
         /// <summary>
@@ -79,33 +59,13 @@ namespace JellyfinUpscalerPlugin
             set => _scaleFactor = Math.Clamp(value, 1, 8);
         }
 
-        /// <summary>Output quality preset: "fast", "medium", or "high".</summary>
+        /// <summary>How well finished films are encoded: "low", "medium" or "high".</summary>
         public string QualityLevel { get; set; } = DefaultQualityLevel;
 
         /// <summary>Enable GPU hardware acceleration for inference.</summary>
         public bool HardwareAcceleration { get; set; } = true;
 
-        /// <summary>Show upscale toggle button in the video player UI.</summary>
-        public bool PlayerButton { get; set; } = true;
-
-        /// <summary>Show browser notifications for upscaling events.</summary>
-        public bool Notifications { get; set; } = true;
-
         // ── Performance Settings ─────────────────────────────────────────
-
-        /// <summary>Maximum VRAM usage in MB (0 = unlimited).</summary>
-        public int MaxVRAMUsage
-        {
-            get => _maxVRAMUsage;
-            set => _maxVRAMUsage = Math.Clamp(value, 0, 65536); // v1.7.2 - DoS upper-clamp (64 GB cap)
-        }
-
-        /// <summary>Number of CPU threads for processing (minimum 1).</summary>
-        public int CpuThreads
-        {
-            get => _cpuThreads;
-            set => _cpuThreads = Math.Clamp(value, 1, 256); // v1.7.2 - DoS upper-clamp
-        }
 
         /// <summary>Maximum concurrent upscaling streams (minimum 1).</summary>
         public int MaxConcurrentStreams
@@ -119,39 +79,6 @@ namespace JellyfinUpscalerPlugin
         /// <summary>Player button position: "left" or "right".</summary>
         public string ButtonPosition { get; set; } = "right";
 
-        /// <summary>Automatically retry upscaling on transient failures.</summary>
-        public bool AutoRetryButton { get; set; } = true;
-
-        // ── Features ─────────────────────────────────────────────────────
-
-        /// <summary>Enable side-by-side before/after comparison view.</summary>
-        public bool EnableComparisonView { get; set; } = true;
-
-        /// <summary>Pre-process and cache upscaled content for instant playback.</summary>
-        public bool EnablePreProcessingCache { get; set; } = false;
-
-        /// <summary>Collect and expose performance metrics (FPS, processing time).</summary>
-        public bool EnablePerformanceMetrics { get; set; } = true;
-
-        /// <summary>Automatically benchmark hardware on service startup.</summary>
-        public bool EnableAutoBenchmarking { get; set; } = false;
-
-        // ── Cache Settings ───────────────────────────────────────────────
-
-        /// <summary>Maximum age of cached content in days before expiry (minimum 1).</summary>
-        public int MaxCacheAgeDays
-        {
-            get => _maxCacheAgeDays;
-            set => _maxCacheAgeDays = Math.Clamp(value, 1, 3650); // v1.7.2 - DoS upper-clamp (10 years)
-        }
-
-        /// <summary>Maximum cache size in MB (0 = unlimited). Default 5120 (5 GB).</summary>
-        public int CacheSizeMB
-        {
-            get => _cacheSizeMB;
-            set => _cacheSizeMB = Math.Clamp(value, 0, 1048576); // v1.7.2 - DoS upper-clamp (1 TB)
-        }
-
         // ── AI Service Configuration (Docker) ────────────────────────────
 
         /// <summary>Base URL of the Docker AI upscaler service.</summary>
@@ -159,9 +86,6 @@ namespace JellyfinUpscalerPlugin
 
         /// <summary>Bearer/X-Api-Token shared secret used to authenticate to the Docker AI service. Must match the API_TOKEN env var on the container.</summary>
         public string AiServiceApiToken { get; set; } = string.Empty;
-
-        /// <summary>URL prefix for downloading AI model files.</summary>
-        public string ModelDownloadUrl { get; set; } = "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/models-v1.0";
 
         /// <summary>GPU device index for multi-GPU systems (0-based).</summary>
         public int GpuDeviceIndex
@@ -199,23 +123,36 @@ namespace JellyfinUpscalerPlugin
         /// </summary>
         public string EnabledLibraryIds { get; set; } = "";
 
+        /// <summary>Libraries with a model or quality of their own.</summary>
+        public LibraryScanProfile[] LibraryScanProfiles { get; set; } = Array.Empty<LibraryScanProfile>();
+
+        /// <summary>The scan starts films only between these server-local hours and while nobody watches one.</summary>
+        public bool EnableSmartNightMode { get; set; } = false;
+
+        public int NightStartHour
+        {
+            get => _nightStartHour;
+            set => _nightStartHour = Math.Clamp(value, 0, 23);
+        }
+        private int _nightStartHour = 22;
+
+        public int NightEndHour
+        {
+            get => _nightEndHour;
+            set => _nightEndHour = Math.Clamp(value, 0, 23);
+        }
+        private int _nightEndHour = 6;
+
         // ── Real-Time Upscaling ──────────────────────────────────────────
 
         /// <summary>Enable real-time upscaling during video playback.</summary>
         public bool EnableRealtimeUpscaling { get; set; } = true;
 
-        /// <summary>Real-time mode: "auto", "webgl" (client-side), or "server" (AI service).</summary>
+        /// <summary>How the player enlarges videos; see RealtimeModeRegistry.</summary>
         public string RealtimeMode { get; set; } = "auto";
 
         /// <summary>Disable plugin upscaling when the playback device already upscales in its driver.</summary>
         public bool ClientDriverUpscalingActive { get; set; } = false;
-
-        /// <summary>Target frames per second for real-time upscaling.</summary>
-        public int RealtimeTargetFps
-        {
-            get => _realtimeTargetFps;
-            set => _realtimeTargetFps = Math.Clamp(value, 1, 120); // v1.7.2 - UI max=120
-        }
 
         /// <summary>Capture width for real-time server-side upscaling.</summary>
         public int RealtimeCaptureWidth
@@ -226,20 +163,19 @@ namespace JellyfinUpscalerPlugin
 
         // ── Auto Model Selection ─────────────────────────────────────────
 
-        /// <summary>Automatically pick the best model per content type (anime, low-res, multi-frame).
-        /// Default false — user must opt in. When true, the in-player client calls /Upscaler/recommend-model
-        /// on video loadedmetadata and the batch scan task uses ResolveModelForVideo on each item.</summary>
-        public bool EnableAutoModelSelection { get; set; } = true; // v1.8.3.12 - Auto mode is the default; the dashboard Mode switch flips to Custom
+        /// <summary>
+        /// Pick the model per film from its content, its size and the hardware, in the player and for
+        /// library films. <see cref="Model"/> only counts when this is off.
+        /// </summary>
+        public bool EnableAutoModelSelection { get; set; } = true;
 
         /// <summary>Comma-separated fallback models if primary fails (e.g. "realesrgan-x4,span-x4").</summary>
         public string ModelFallbackChain { get; set; } = "";
 
         /// <summary>Override model for anime content (empty = auto-select).
         ///
-        /// v1.8.3.15: this used to default to anime-compact-x4 to stop auto-mode falling
-        /// through to animesr-v2-x4, which needs self-hosting. ModelAvailability
-        /// .KnownUnavailable has handled that centrally since v1.6.1.20, so the workaround
-        /// was obsolete - and harmful: a shipped default is indistinguishable from a
+        /// v1.8.3.15: this used to default to anime-compact-x4, which was harmful: a shipped
+        /// default is indistinguishable from a
         /// deliberate user override, so EVERY anime pick took the override path, skipping
         /// both the hardware budget and the scale logic. A CPU-only box was handed a 4x
         /// model on 1080p (7680x4320) with no way for auto-mode to intervene.
@@ -254,18 +190,7 @@ namespace JellyfinUpscalerPlugin
         /// <summary>Video output encoder; see CodecRegistry.OutputCodecs.</summary>
         public string OutputCodec { get; set; } = "libx264";
 
-        /// <summary>Maximum upscaled file size in MB (0 = unlimited, skip larger videos).</summary>
-        public long MaxUpscaledFileSizeMB
-        {
-            get => _maxUpscaledFileSizeMB;
-            set => _maxUpscaledFileSizeMB = Math.Clamp(value, 0L, 1099511627776L); // v1.7.2 - DoS upper-clamp (1 TB cap, long type)
-        }
-        private long _maxUpscaledFileSizeMB;
-
         // ── Processing Queue ─────────────────────────────────────────────
-
-        /// <summary>Enable background processing queue for batch upscaling.</summary>
-        public bool EnableProcessingQueue { get; set; } = true;
 
         /// <summary>Maximum number of pending jobs in the queue (minimum 1).</summary>
         public int MaxQueueSize
@@ -282,9 +207,6 @@ namespace JellyfinUpscalerPlugin
 
         // ── Notifications and Webhooks ───────────────────────────────────
 
-        /// <summary>Send SignalR progress updates to connected clients.</summary>
-        public bool EnableProgressNotifications { get; set; } = true;
-
         /// <summary>Webhook URL to POST job events (empty = disabled, must be http/https).</summary>
         public string WebhookUrl { get; set; } = "";
 
@@ -293,63 +215,6 @@ namespace JellyfinUpscalerPlugin
 
         /// <summary>Fire webhook on job failure.</summary>
         public bool WebhookOnFailure { get; set; } = true;
-
-        // ── Model Management ─────────────────────────────────────────────
-
-        /// <summary>Preload the preferred model into VRAM on service startup.
-        /// v1.6.1.21 - currently no-op (no consumer pipeline). Marked for v1.7.0 pipeline
-        /// implementation. Setting this has no effect today.</summary>
-        public bool EnableModelPreloading { get; set; } = false;
-
-        /// <summary>Maximum disk space for downloaded models in MB (0 = unlimited).</summary>
-        public int ModelDiskQuotaMB
-        {
-            get => _modelDiskQuotaMB;
-            set => _modelDiskQuotaMB = Math.Clamp(value, 0, 1048576); // v1.7.2 - DoS upper-clamp (1 TB)
-        }
-
-        /// <summary>Automatically delete models not used within ModelCleanupDays.
-        /// v1.6.1.21 - currently no-op (no consumer cleanup task). Marked for v1.7.0 pipeline
-        /// implementation. Setting this has no effect today; manual cleanup via /Upscaler/cache/clear.</summary>
-        public bool EnableModelAutoCleanup { get; set; } = true;
-
-        /// <summary>Days before unused models are cleaned up (minimum 1).</summary>
-        public int ModelCleanupDays
-        {
-            get => _modelCleanupDays;
-            set => _modelCleanupDays = Math.Clamp(value, 1, 3650); // v1.7.2 - 10 year sane upper-cap
-        }
-
-        // ── Health and Monitoring ────────────────────────────────────────
-
-        /// <summary>Periodically check Docker AI service health.
-        /// v1.6.1.21 - currently no-op (no periodic health-check timer; only on-demand
-        /// InvalidateHealthCache exists). Marked for v1.7.0 pipeline implementation.</summary>
-        public bool EnableHealthMonitoring { get; set; } = true;
-
-        /// <summary>Health check polling interval in seconds (minimum 5).</summary>
-        public int HealthCheckIntervalSeconds
-        {
-            get => _healthCheckIntervalSeconds;
-            set => _healthCheckIntervalSeconds = Math.Clamp(value, 10, 3600); // v1.7.2 - fix lower-bound drift (UI min=10) + 1h upper-cap
-        }
-
-        /// <summary>Fall back to CPU inference if GPU becomes unavailable.</summary>
-        public bool EnableGpuFallbackToCpu { get; set; } = true;
-
-        /// <summary>Number of consecutive failures before the circuit breaker opens (minimum 1).</summary>
-        public int CircuitBreakerThreshold
-        {
-            get => _circuitBreakerThreshold;
-            set => _circuitBreakerThreshold = Math.Clamp(value, 1, 1000); // v1.7.2 - sane upper-cap
-        }
-
-        /// <summary>Seconds before a tripped circuit breaker attempts recovery (minimum 1).</summary>
-        public int CircuitBreakerResetSeconds
-        {
-            get => _circuitBreakerResetSeconds;
-            set => _circuitBreakerResetSeconds = Math.Clamp(value, 10, 3600); // v1.7.2 - fix lower-bound drift (UI min=10) + 1h upper-cap
-        }
 
         // ── Scan Filtering ───────────────────────────────────────────────
 
@@ -361,65 +226,6 @@ namespace JellyfinUpscalerPlugin
 
         /// <summary>Leave out file copies ("Copy of film.mkv", "film (1).mkv") during library scans.</summary>
         public bool SkipDuplicatesAndCopies { get; set; } = false;
-
-        // ── Quality Metrics ───────────────────────────────────────────────
-
-        /// <summary>Enable PSNR/SSIM quality metrics computation after upscaling.
-        /// v1.6.1.21 - currently no-op (no metric computation pipeline). Marked for v1.7.0
-        /// pipeline implementation. Setting this has no effect today; the per-job
-        /// VideoProcessingOptions.EnableQualityMetrics is also unconsumed.</summary>
-        public bool EnableQualityMetrics { get; set; } = true;
-
-        // ── Face Enhancement ─────────────────────────────────────────────
-
-        /// <summary>Enable AI face enhancement (GFPGAN/CodeFormer) post-processing.
-        /// v1.6.1.21 - currently no-op for the global toggle (no auto-pipeline). Face restore is
-        /// available via the dedicated /face-restore/{load,status,unload} endpoints (manual opt-in
-        /// per session). Marked for v1.7.0 auto-pipeline implementation.</summary>
-        public bool EnableFaceEnhancement { get; set; } = true;
-
-        /// <summary>Face enhancement blend strength (0.0 = off, 1.0 = full). Default 0.7.</summary>
-        public double FaceEnhanceStrength
-        {
-            get => _faceEnhanceStrength;
-            set => _faceEnhanceStrength = Math.Clamp(value, 0.0, 1.0);
-        }
-        private double _faceEnhanceStrength = 0.7;
-
-        // ── Film Grain Management ────────────────────────────────────────
-
-        /// <summary>Enable film grain removal before upscaling and optional re-addition after.
-        /// v1.6.1.21 - the toggle itself is currently no-op (no consumer guards on the grain
-        /// pipeline); GrainDenoiseStrength + GrainReaddIntensity ARE wired to the Docker service
-        /// via /Upscaler/settings/export at L1281-1282. Marked for v1.7.0 to gate the actual
-        /// grain pipeline behind this toggle.</summary>
-        public bool EnableGrainManagement { get; set; } = true;
-
-        /// <summary>Denoise strength for grain removal (1-30). Higher = more smoothing.</summary>
-        public int GrainDenoiseStrength
-        {
-            get => _grainDenoiseStrength;
-            set => _grainDenoiseStrength = Math.Clamp(value, 1, 30);
-        }
-        private int _grainDenoiseStrength = 5;
-
-        /// <summary>Grain re-addition intensity after upscaling (0 = off, 1-50 = noise σ).</summary>
-        public double GrainReaddIntensity
-        {
-            get => _grainReaddIntensity;
-            set => _grainReaddIntensity = Math.Clamp(value, 0.0, 50.0);
-        }
-        private double _grainReaddIntensity = 0.0;
-
-        // ── Custom Model Upload ──────────────────────────────────────────
-
-        /// <summary>Allow users to upload custom ONNX models to the AI service.</summary>
-        public bool EnableCustomModelUpload { get; set; } = true;
-
-        // ── API Documentation ────────────────────────────────────────────
-
-        /// <summary>Expose OpenAPI/Swagger docs on the AI service (/docs, /redoc).</summary>
-        public bool EnableApiDocs { get; set; } = true;
 
         // ── Video Filters (Camera-Style) ────────────────────────────────
 
@@ -504,16 +310,6 @@ namespace JellyfinUpscalerPlugin
         /// <summary>Path to a .cube LUT file for color grading (empty = disabled). Only used when preset is "custom".</summary>
         public string FilterLutPath { get; set; } = "";
 
-        // ── Pipeline parallelism (v1.8.3, experimental) ──
-
-        /// <summary>
-        /// Overlap frame EXTRACTION with UPSCALING instead of running them as two sequential
-        /// phases (extract all, then upscale all). Off by default; when off, the pipeline is
-        /// byte-identical to before. Experimental: the throughput win shows on fast hardware;
-        /// verify on your box before relying on it.
-        /// </summary>
-        public bool EnablePipelineParallelism { get; set; } = false;
-
         // ── Denoise prefilter (v1.8.2 — Netflix lesson: denoise before encode/upscale) ──
 
         /// <summary>
@@ -542,22 +338,6 @@ namespace JellyfinUpscalerPlugin
 
         /// <summary>Face-restore model ID: "gfpgan-v1.4" or "codeformer".</summary>
         public string FaceRestoreModel { get; set; } = "gfpgan-v1.4";
-
-        /// <summary>Maximum faces to restore per frame (1-20). Protects against runaway detection.</summary>
-        public int FaceRestoreMaxPerFrame
-        {
-            get => _faceRestoreMaxPerFrame;
-            set => _faceRestoreMaxPerFrame = Math.Clamp(value, 1, 20);
-        }
-        private int _faceRestoreMaxPerFrame = 6;
-
-        /// <summary>Only run face restore on frames where the upscaled resolution is below this width (pixels). 0 = always. Keeps 4K content out.</summary>
-        public int FaceRestoreMaxWidth
-        {
-            get => _faceRestoreMaxWidth;
-            set => _faceRestoreMaxWidth = Math.Clamp(value, 0, 7680);
-        }
-        private int _faceRestoreMaxWidth = 1920;
 
         // ── Object Masking (discussion #11) ──────────────────────────────
         //
@@ -604,6 +384,14 @@ namespace JellyfinUpscalerPlugin
         // ── Version Tracking ─────────────────────────────────────────────
 
         /// <summary>Current plugin version string for webhook payloads and diagnostics.</summary>
-        public string PluginVersion { get; set; } = "1.8.3.43";
+        public string PluginVersion { get; set; } = "1.8.3.44";
+    }
+
+    /// <summary>Empty fields use the general setting; the model "auto" picks one per film.</summary>
+    public sealed class LibraryScanProfile
+    {
+        public string LibraryId { get; set; } = "";
+        public string Model { get; set; } = "";
+        public string QualityLevel { get; set; } = "";
     }
 }

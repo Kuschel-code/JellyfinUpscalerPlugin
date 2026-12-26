@@ -25,8 +25,6 @@ namespace JellyfinUpscalerPlugin.Models
         public bool EnableAutoModelSelection { get; init; }
         public bool EnableVideoFilters { get; init; }
         public string ActiveFilterPreset { get; init; } = string.Empty;
-        public bool EnableFaceRestore { get; init; }
-        public string FaceRestoreModel { get; init; } = string.Empty;
         public bool EnableObjectMasking { get; init; }
         public string ObjectMaskMode { get; init; } = string.Empty;
         public string ObjectMaskClasses { get; init; } = string.Empty;
@@ -45,8 +43,6 @@ namespace JellyfinUpscalerPlugin.Models
             EnableAutoModelSelection = config.EnableAutoModelSelection,
             EnableVideoFilters = config.EnableVideoFilters,
             ActiveFilterPreset = config.ActiveFilterPreset,
-            EnableFaceRestore = config.EnableFaceRestore,
-            FaceRestoreModel = config.FaceRestoreModel,
             EnableObjectMasking = config.EnableObjectMasking,
             ObjectMaskMode = config.ObjectMaskMode,
             ObjectMaskClasses = config.ObjectMaskClasses,

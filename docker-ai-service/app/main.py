@@ -36,7 +36,7 @@ import httpx
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Request, Body
 from fastapi.responses import Response, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from .runtime_paths import service_path
+from .runtime_paths import service_path, write_problem
 from app.hdr_contract import PNG_SIGNATURE, require_pq, require_rgb16_png, reject_realtime_hdr
 
 # Try to import ONNX Runtime (optional)
@@ -117,10 +117,9 @@ def _attach_buffer_to_uvicorn():
 
 # Paths — env-var overrides allow running outside Docker (e.g. CI unit tests)
 MODELS_DIR = service_path("models")
-CACHE_DIR = service_path("cache")
 STATIC_DIR = service_path("static")
 # CONFIG_DIR — PERSISTENT auth/config state (managed API tokens). Deliberately
-# separate from the wipe-able CACHE_DIR and from MODELS_DIR; mount as its own volume.
+# separate from MODELS_DIR; mount as its own volume.
 CONFIG_DIR = service_path("config")
 
 from . import token_store  # hashed, persistent multi-token store (lazy expiry)
@@ -171,6 +170,7 @@ class AppState:
         # count: it never uses the GPU, so it says nothing about the hardware.
         self.gpu_failed: bool = False
         self.processing_count: int = 0
+        self.jobs_at_memory_release: int = 0
         self.max_concurrent: int = 4
         self.gpu_device_id: int = 0  # GPU device index for multi-GPU systems
 
@@ -181,17 +181,12 @@ class AppState:
         self.cpu_name: str = "Unknown"
         self.cpu_cores: int = 0
 
-        # Plugin connections
-        self.plugin_connections: list = []
 
         # Benchmark results
         self.last_benchmark: dict = {}
 
         # Last model load error (for surfacing in API responses)
         self.last_load_error: Optional[str] = None
-
-        # Multi-frame model support (e.g. EDVR uses 5 input frames)
-        self.current_model_input_frames: int = 1
 
         # Metrics tracking
         self.total_jobs: int = 0
@@ -211,11 +206,6 @@ class AppState:
         self.circuit_open_at: float = 0
         self.circuit_breaker_threshold: int = 5
         self.circuit_breaker_reset_seconds: int = 60
-
-        # Interpolation (RIFE) model
-        self.rife_session = None
-        self.rife_model_name: Optional[str] = None
-        self.rife_loaded: bool = False
 
         # Face-restore model (v1.6.1.7: GFPGAN / CodeFormer)
         self.face_restore_session = None
@@ -310,9 +300,6 @@ class RealtimeStats:
             self._durations.clear()
 
 
-_realtime_stats = RealtimeStats()
-
-
 class ModelNotReadyError(ValueError):
     """Raised when no model is loaded and upscaling is attempted."""
     pass
@@ -337,8 +324,6 @@ _circuit_lock = threading.Lock()
 # Threading lock for processing_count (+=/-= is not atomic in CPython)
 _processing_count_lock = threading.Lock()
 
-# Threading lock for plugin_connections list mutations
-_connections_lock = threading.Lock()
 
 # Per-model download lock — prevents concurrent downloads of the same model
 _download_locks: dict[str, asyncio.Lock] = {}
@@ -350,6 +335,7 @@ _download_locks_guard = threading.Lock()
 # and returns a job id the caller polls via /models/download-status/{id}.
 _download_jobs: dict[str, dict] = {}
 _download_jobs_guard = threading.Lock()
+_download_errors: dict[str, str] = {}  # model -> why its last download failed
 
 # AVAILABLE_MODELS mutations (upload, delete) are serialised by _model_lock.
 # The /models list endpoint takes a snapshot under _model_lock to prevent
@@ -431,44 +417,15 @@ def _safe_int_env(name: str, default: int, min_val: Optional[int] = None, max_va
     return value
 
 ONNX_TILE_SIZE = _safe_int_env("ONNX_TILE_SIZE", 512, min_val=64, max_val=2048)
-ONNX_TILE_SIZE_MULTIFRAME = _safe_int_env("ONNX_TILE_SIZE_MULTIFRAME", 256, min_val=64, max_val=1024)
 MAX_UPLOAD_BYTES = _safe_int_env("MAX_UPLOAD_BYTES", 50 * 1024 * 1024, min_val=1024, max_val=500 * 1024 * 1024)
 MAX_IMAGE_PIXELS = 16000 * 16000  # ~256 MP — prevent OOM from decompression bombs
-MAX_INPUT_FRAMES = 10  # Safety cap for multi-frame endpoints
 
 # FP16 mixed precision for ONNX inference.
 # "auto" = enable on CUDA/TensorRT GPUs with compute capability >= 7.0 (Volta+)
 # "true" = force FP16, "false" = force FP32
 USE_FP16 = os.getenv("USE_FP16", "auto").lower().strip()
 
-# Scene-change detection threshold for multi-frame VSR models.
-# When a scene change is detected within the frame window, the service
-# falls back to single-frame upscaling to avoid ghosting artifacts.
-# Range 0.0 (never detect) to 1.0 (always detect). Default 0.35.
-try:
-    SCENE_CHANGE_THRESHOLD = max(0.0, min(1.0, float(os.getenv("SCENE_CHANGE_THRESHOLD", "0.35"))))
-except (ValueError, TypeError):
-    SCENE_CHANGE_THRESHOLD = 0.35
-
 # ── Feature toggles (all configurable via env vars) ──────────────────────
-
-# Quality metrics: compute PSNR/SSIM after upscaling
-ENABLE_QUALITY_METRICS = os.getenv("ENABLE_QUALITY_METRICS", "true").lower() == "true"
-
-# Face enhancement: GFPGAN/CodeFormer post-processing
-ENABLE_FACE_ENHANCE = os.getenv("ENABLE_FACE_ENHANCE", "true").lower() == "true"
-try:
-    FACE_ENHANCE_STRENGTH = max(0.0, min(1.0, float(os.getenv("FACE_ENHANCE_STRENGTH", "0.7"))))
-except (ValueError, TypeError):
-    FACE_ENHANCE_STRENGTH = 0.7
-
-# Film grain management: denoise before upscaling, optional re-grain after
-ENABLE_GRAIN_MANAGEMENT = os.getenv("ENABLE_GRAIN_MANAGEMENT", "true").lower() == "true"
-GRAIN_DENOISE_STRENGTH = max(1, min(30, _safe_int_env("GRAIN_DENOISE_STRENGTH", 5, 1, 30)))
-try:
-    GRAIN_READD_INTENSITY = max(0.0, min(50.0, float(os.getenv("GRAIN_READD_INTENSITY", "0.0"))))
-except (ValueError, TypeError):
-    GRAIN_READD_INTENSITY = 0.0
 
 # Custom model upload
 ENABLE_MODEL_UPLOAD = os.getenv("ENABLE_MODEL_UPLOAD", "true").lower() == "true"
@@ -826,19 +783,6 @@ AVAILABLE_MODELS = {
         "license": "GPL-3.0-only",
         "available": True
     },
-    "nomos8k-hat-x4": {
-        "name": "Nomos8k HAT-S x4 (Film Restoration)",
-        "url": "https://github.com/Phhofm/models/raw/main/4xNomos8kSCHAT-S/4xNomos8kSCHAT-S.onnx",
-        "scale": 4,
-        "description": "HAT Transformer trained on 8k dataset. Handles JPG compression + blur. 57MB.",
-        "type": "onnx",
-        "category": "film-restore",
-        "model_type": "hat",
-        "license": "CC-BY-4.0",
-        # HAT transformer uses ops (LayerNorm with dynamic shape) that fail on CPUExecutionProvider
-        # in this ONNX Runtime build. Re-enable once CUDA/ROCm EP is available or model is re-exported.
-        "available": False
-    },
 
     # --- Anime Video Specialist ---
     "anime-compact-x4": {
@@ -861,18 +805,6 @@ AVAILABLE_MODELS = {
         "model_type": "rrdb",
         "license": "GPL-3.0",
         "available": True
-    },
-    "apisr-x3": {
-        "name": "APISR x3 (General Quality) [self-host required]",
-        "url": "https://huggingface.co/Xenova/3x_APISR_RRDB_GAN_generator-onnx/resolve/main/onnx/model.onnx",
-        "scale": 3,
-        "description": "CVPR 2024 — general 3x for photos & video. Ideal for 720p to 1080p. ~25MB. License GPL-3.0; the authors release it for academic use only. [Upstream Xenova repo gated — see docs/MODEL-HOSTING.md to self-host.]",
-        "type": "onnx",
-        "category": "nextgen",
-        "model_type": "rrdb",
-        "license": "GPL-3.0",
-        # Xenova repo returns 401 anonymously — gated or removed upstream. See docs/MODEL-HOSTING.md for self-hosting instructions.
-        "available": False
     },
 
     # ============================================================
@@ -948,52 +880,6 @@ AVAILABLE_MODELS = {
     },
 
     # ============================================================
-    # === VIDEO SR Models (Multi-Frame) ===
-    # ============================================================
-    "edvr-m-x4": {
-        "name": "EDVR-M x4 (Video SR - 5 Frame) [self-host required]",
-        "url": "https://huggingface.co/kuscheltier/jellyfin-vsr-models/resolve/main/edvr_m_x4.onnx",
-        "scale": 4,
-        "description": "EDVR-M — Multi-frame video super-resolution. Uses 5 frames for temporal consistency. Best batch quality. [Requires self-hosted ONNX export — see docs/MODEL-HOSTING.md]",
-        "type": "onnx",
-        "category": "video-sr",
-        "model_type": "edvr",
-        "input_frames": 5,
-        "self_host": True,
-        "license": "Apache-2.0",
-        # Multi-frame VSR has no public ONNX mirror. User must export from official PyTorch weights — see docs/MODEL-HOSTING.md.
-        "available": False
-    },
-    "realbasicvsr-x4": {
-        "name": "RealBasicVSR x4 (Video SR - 5 Frame) [self-host required]",
-        "url": "https://huggingface.co/kuscheltier/jellyfin-vsr-models/resolve/main/realbasicvsr_x4.onnx",
-        "scale": 4,
-        "description": "RealBasicVSR — Recurrent VSR with optical flow (CVPR 2022). Best for real-world degraded video (VHS, DVD, streaming). ~50MB. [Requires self-hosted ONNX — see docs/MODEL-HOSTING.md]",
-        "type": "onnx",
-        "category": "video-sr",
-        "model_type": "realbasicvsr",
-        "input_frames": 5,
-        "self_host": True,
-        "license": "Apache-2.0",
-        # Multi-frame VSR has no public ONNX mirror. User must export from official PyTorch weights — see docs/MODEL-HOSTING.md.
-        "available": False
-    },
-    "animesr-v2-x4": {
-        "name": "AnimeSR v2 x4 (Anime Video SR - 5 Frame) [self-host required]",
-        "url": "https://huggingface.co/kuscheltier/jellyfin-vsr-models/resolve/main/animesr_v2_x4.onnx",
-        "scale": 4,
-        "description": "AnimeSR v2 — Anime-specialized multi-frame VSR (NeurIPS 2022). Preserves line art and flat colors. ~30MB. [Requires self-hosted ONNX — see docs/MODEL-HOSTING.md]",
-        "type": "onnx",
-        "category": "video-sr",
-        "model_type": "animesr",
-        "input_frames": 5,
-        "self_host": True,
-        "license": "Apache-2.0",
-        # Multi-frame VSR has no public ONNX mirror. User must export from official PyTorch weights — see docs/MODEL-HOSTING.md.
-        "available": False
-    },
-
-    # ============================================================
     # === VULKAN Models (ncnn — for AMD pre-RDNA2, Intel iGPU) ===
     # ============================================================
     "ncnn-animevideo-x2": {
@@ -1004,7 +890,6 @@ AVAILABLE_MODELS = {
         "type": "ncnn",
         "category": "vulkan",
         "model_type": "realesrgan",
-        "ncnn_model": "realesr-animevideov3-x2",
         "ncnn_files": {
             ".param": ("models/realesr-animevideov3-x2.param", "b88ff4f00ebf019a7fdac17fdd45a7fd3665d37509efc5baf2e4da2e24420a04"),
             ".bin": ("models/realesr-animevideov3-x2.bin", "548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d"),
@@ -1020,7 +905,6 @@ AVAILABLE_MODELS = {
         "type": "ncnn",
         "category": "vulkan",
         "model_type": "realesrgan",
-        "ncnn_model": "realesrgan-x4plus",
         "ncnn_files": {
             ".param": ("models/realesrgan-x4plus.param", "35330ececcea33b6c397a72548e788d5d53becee4734c50b7fada36e89f10a86"),
             ".bin": ("models/realesrgan-x4plus.bin", "713ee713b0353afaa27976f0563a64a5043bd70b9bd8936c2e26e25ebcdbcddf"),
@@ -1036,107 +920,12 @@ AVAILABLE_MODELS = {
         "type": "ncnn",
         "category": "vulkan",
         "model_type": "realesrgan",
-        "ncnn_model": "realesrgan-x4plus-anime",
         "ncnn_files": {
             ".param": ("models/realesrgan-x4plus-anime.param", "2b8fb6e0ae4d2d85704ca08c119a2f5ea40add4f2ecd512eb7f4cd44b6127ed4"),
             ".bin": ("models/realesrgan-x4plus-anime.bin", "fe01c269cfd10cdef8e018ab66ebe750cf79c7af4d1f9c16c737e1295229bacc"),
         },
         "license": "BSD-3-Clause",
         "available": NCNN_AVAILABLE
-    },
-    "ncnn-realsr-x4": {
-        "name": "RealSR x4 (Vulkan GPU)",
-        "url": "",
-        "scale": 4,
-        "description": "RealSR DF2K x4 via ncnn-Vulkan. Photo-realistic super-resolution on Vulkan GPUs.",
-        "type": "ncnn",
-        "category": "vulkan",
-        "model_type": "realsr",
-        "ncnn_model": "realsr-df2k-x4",
-        "available": NCNN_AVAILABLE
-    },
-
-    # ============================================================
-    # === RIFE Models (Frame Interpolation) ===
-    # URLs point to yuvraj108c/rife-onnx — community ONNX exports of Practical-RIFE.
-    # All three variants verified live (HEAD 200) as of v1.6.1.12 release.
-    # ============================================================
-    "rife-v4.7": {
-        "name": "RIFE v4.7 (Fast Frame Interpolation)",
-        "url": "https://huggingface.co/yuvraj108c/rife-onnx/resolve/main/rife47_ensemble_True_scale_1_sim.onnx",
-        "scale": 1,
-        "description": "RIFE v4.7 — Faster Frame Interpolation (2x FPS). Ensemble enabled, scale=1. Lighter model for real-time use. 21MB.",
-        "type": "onnx",
-        "category": "interpolation",
-        "model_type": "rife",
-        "input_frames": 2,
-        "license": "MIT",
-        "available": True
-    },
-    "rife-v4.8": {
-        "name": "RIFE v4.8 (Balanced Frame Interpolation)",
-        "url": "https://huggingface.co/yuvraj108c/rife-onnx/resolve/main/rife48_ensemble_True_scale_1_sim.onnx",
-        "scale": 1,
-        "description": "RIFE v4.8 — Balanced Frame Interpolation (2x FPS). Middle ground between v4.7 (fast) and v4.9 (quality). 21MB.",
-        "type": "onnx",
-        "category": "interpolation",
-        "model_type": "rife",
-        "input_frames": 2,
-        "license": "MIT",
-        "available": True
-    },
-    "rife-v4.9": {
-        "name": "RIFE v4.9 (Quality Frame Interpolation)",
-        "url": "https://huggingface.co/yuvraj108c/rife-onnx/resolve/main/rife49_ensemble_True_scale_1_sim.onnx",
-        "scale": 1,
-        "description": "RIFE v4.9 — Best-quality Real-Time Frame Interpolation (2x FPS). Ensemble enabled, scale=1. Recommended for film/anime. 21MB.",
-        "type": "onnx",
-        "category": "interpolation",
-        "model_type": "rife",
-        "arch": "rife",
-        "input_frames": 2,
-        "license": "MIT",
-        "available": True
-    },
-
-    # ============================================================
-    # === Frame-Interpolation — second architectures (v1.8.2) ===
-    # RIFE (above) is the only self-hosted interpolation arch. IFRNet and CAIN
-    # are wired into the (architecture-adaptive) interpolation engine but are
-    # experimental + available:False: there is no checksum-verified public ONNX
-    # export to auto-download, so they are "bring-your-own / self-host" until we
-    # host one. The engine runs them correctly once the ONNX is in the models dir
-    # (IFRNet = 3-input incl. timestep; CAIN = 2-input, fixed midpoint).
-    # ============================================================
-    "ifrnet": {
-        "name": "IFRNet (Frame Interpolation — experimental)",
-        "url": "https://github.com/ltkong218/IFRNet",
-        "scale": 1,
-        "description": "IFRNet intermediate-flow interpolation (2x FPS). Second interpolation architecture beside RIFE — arbitrary-timestep capable. Experimental: self-host an ONNX export in the models dir (no verified public export yet).",
-        "type": "onnx",
-        "category": "interpolation",
-        "model_type": "ifrnet",
-        "arch": "ifrnet",
-        "input_frames": 2,
-        "experimental": True,
-        "self_host": True,
-        "license": "MIT",
-        "available": False
-    },
-    "cain": {
-        "name": "CAIN (Frame Interpolation — experimental)",
-        "url": "https://github.com/myungsub/CAIN",
-        "scale": 1,
-        "description": "CAIN channel-attention interpolation (2x FPS, fixed midpoint). Second interpolation architecture beside RIFE — 2-input, no timestep. Experimental: self-host an ONNX export in the models dir (no verified public export yet).",
-        "type": "onnx",
-        "category": "interpolation",
-        "model_type": "cain",
-        "arch": "cain",
-        "input_frames": 2,
-        "experimental": True,
-        "self_host": True,
-        "license": "MIT",
-        "available": False
     },
 
     # ============================================================
@@ -1171,90 +960,7 @@ AVAILABLE_MODELS = {
     },
 
     # ============================================================
-    # v1.6.1.17 - New SOTA models (2025/2026 releases)
-    # ============================================================
-
-    # Real-CUGAN-Pro (Bilibili AI Lab) - Cascaded U-Net.
-    # Cleaner anime line-art than Real-ESRGAN-AnimeVideo, sharper than waifu2x.
-    # ONNX mirror: mayhug/Real-CUGAN. Closes the long-standing gap users complained about.
-    "real-cugan-x2": {
-        "name": "Real-CUGAN x2 (Anime Quality) [self-host required]",
-        "url": "https://github.com/styler00dollar/VSGAN-tensorrt-docker/releases/download/models/cugan_up2x-latest-conservative_op18_clamp.onnx",
-        "scale": 2,
-        "description": "Real-CUGAN x2 - Bilibili AI Lab. Original HF mirror is gone; the only public ONNX exports (styler00dollar op18) declare opset 18 but keep the pre-18 ReduceMean 'axes' attribute, so onnxruntime rejects them (INVALID_GRAPH; they target TensorRT). Use fallin-soft-x2 (same cugan architecture, verified) or self-host: docs/MODEL-HOSTING.md.",
-        "type": "onnx",
-        "category": "anime",
-        "model_type": "cugan",
-        "license": "MIT",
-        "attribution": "bilibili/ailab Real-CUGAN",
-        # 2026-07: mayhug HF repo gone; styler00dollar op18 exports fail ORT load (verified locally: InvalidGraph ReduceMean axes).
-        "available": False
-    },
-    "real-cugan-x4": {
-        "name": "Real-CUGAN x4 (Anime Quality) [self-host required]",
-        "url": "https://github.com/styler00dollar/VSGAN-tensorrt-docker/releases/download/models/cugan_up4x-latest-conservative_op18_clamp.onnx",
-        "scale": 4,
-        "description": "Real-CUGAN x4 - Bilibili AI Lab. Original HF mirror is gone; the only public ONNX exports (styler00dollar op18) fail onnxruntime load (INVALID_GRAPH, TensorRT-oriented export). Use fallin-soft-x2 (cugan arch) or realesrgan-animevideo-x4, or self-host: docs/MODEL-HOSTING.md.",
-        "type": "onnx",
-        "category": "anime",
-        "model_type": "cugan",
-        "license": "MIT",
-        "attribution": "bilibili/ailab Real-CUGAN",
-        # 2026-07: mayhug HF repo gone; styler00dollar op18 exports fail ORT load (verified locally: InvalidGraph ReduceMean axes).
-        "available": False
-    },
-
-    # DRCT-L (Phips/aaronespasa) - Dense-Residual Connected Transformer.
-    # Sharper than DAT2/UltraSharp on real-world photo content, same VRAM class.
-    # Trained on 4xRealWebPhoto_v4 dataset - robust against streaming JPG/WebP artefacts.
-    "drct-l-x4": {
-        "name": "DRCT-L x4 (SOTA Photo) [self-host required]",
-        "url": "https://github.com/Phhofm/models/releases/download/4xRealWebPhoto_v4_drct-l/4xRealWebPhoto_v4_drct-l_fp32.onnx",
-        "scale": 4,
-        "description": "DRCT-L x4 - Dense-Residual Connected Transformer. The only verified public ONNX (Phhofm RealWebPhoto v4 DRCT-L) is a FIXED 1x3x64x64-input export, which this pipeline's dynamic tiler cannot feed (edge tiles are smaller than 64px). Needs a dynamic-axes re-export - see docs/MODEL-HOSTING.md.",
-        "type": "onnx",
-        "category": "video-quality",
-        "model_type": "drct",
-        "license": "CC-BY-4.0",
-        "attribution": "Philip Hofmann / Helaman (4xRealWebPhoto_v4_drct-l)",
-        # 2026-07: original URL had no ONNX; Phhofm export verified to LOAD but has a fixed 64px input shape — incompatible with dynamic tiling. Candidate alternative (unverified): huggingworld 4xNomos2_hq_drct-l.onnx (184MB).
-        "available": False
-    },
-
-    # BHI-RealPLKSR (Phhofm) - RealPLKSR architecture trained on BHI dataset.
-    # ~2x throughput vs DAT2 at comparable quality. Sweet spot for mid-tier GPU
-    # library batch processing. Fast enough for near-realtime on RTX 3060+.
-    "bhi-realplksr-x4": {
-        "name": "BHI-RealPLKSR x4 (Speed Champion) [self-host required]",
-        "url": "https://github.com/Phhofm/models/releases/download/4xbhi_realplksr/4xBHI_realplksr.onnx",
-        "scale": 4,
-        "description": "BHI-RealPLKSR x4 - 2x faster than DAT2 at comparable quality. Release asset renamed upstream; no stable ONNX URL. See docs/MODEL-HOSTING.md. Alternative: purephoto-realplksr-x4 (same architecture).",
-        "type": "onnx",
-        "category": "video-fast",
-        "model_type": "realplksr",
-        # 2026-07 URL sweep: GitHub release asset 404 (assets renamed upstream).
-        "available": False
-    },
-
-    # RIFE 4.25 (hzwer/Practical-RIFE) - current SOTA real-life frame interpolation.
-    # Replaces v4.7-4.9 as Auto-Mode default. Better scene-cut detection (less ghosting).
-    "rife-v4.25": {
-        "name": "RIFE v4.25 (Frame Interpolation - Latest)",
-        "url": "https://github.com/NevermindNilas/TAS-Models-Host/releases/download/main/rife425_fp32_op21_slim.onnx",
-        "scale": 1,
-        "description": "RIFE v4.25 - current SOTA frame interpolation, better scene-bleeding handling than v4.7-4.9. Recommended new default for 24-60fps. ~22MB (fp32 op21 slim export; needs onnxruntime >= 1.20).",
-        "type": "onnx",
-        "category": "interpolation",
-        "model_type": "rife",
-        "license": "MIT",
-        "attribution": "hzwer/Practical-RIFE; TAS-Models-Host ONNX export",
-        "sha256": "7fa9a1aee51299fa6b3b92da4fe0c6c3dc74a9cdb3cf956e2702d401fe5ca87d",
-        # 2026-07: yuvraj108c repo only hosts rife 4.7-4.9 — repointed to the TAS op21-slim export (ORT load verified; 1-input 7-channel signature).
-        "available": True
-    },
-
-    # ============================================================
-    # === v1.7.1 Wishlist Models (first catalog additions in 9 releases) ===
+    # === v1.7.1 Wishlist Models ===
     # ============================================================
 
     # OmniSR (CVPR 2023) - omni-axis self-attention for compact-but-strong SR.
@@ -1287,32 +993,6 @@ AVAILABLE_MODELS = {
         "available": True
     },
 
-    # DAT-light (2023) - smaller and faster than DAT2 at slightly lower PSNR.
-    "dat-light-x2": {
-        "name": "DAT-light x2 (Production Transformer) [self-host required]",
-        "url": "https://huggingface.co/zhengchen1999/DAT/resolve/main/dat-light-x2.onnx",
-        "scale": 2,
-        "description": "DAT-light x2 - smaller/faster sibling of DAT2. Upstream HF repo removed; no ONNX mirror found. See docs/MODEL-HOSTING.md.",
-        "type": "onnx",
-        "category": "nextgen",
-        "model_type": "dat",
-        "license": "Apache-2.0",
-        # 2026-07 URL sweep: HF repo gone (401), no ONNX mirror found.
-        "available": False
-    },
-    "dat-light-x4": {
-        "name": "DAT-light x4 (Production Transformer) [self-host required]",
-        "url": "https://huggingface.co/zhengchen1999/DAT/resolve/main/dat-light-x4.onnx",
-        "scale": 4,
-        "description": "DAT-light x4 - smaller/faster sibling of DAT2. Upstream HF repo removed; no ONNX mirror found. See docs/MODEL-HOSTING.md. Alternative: nomos8kdat-x4 (DAT) or nomos2-dat2-x4.",
-        "type": "onnx",
-        "category": "nextgen",
-        "model_type": "dat",
-        "license": "Apache-2.0",
-        # 2026-07 URL sweep: HF repo gone (401), no ONNX mirror found.
-        "available": False
-    },
-
     # RestoreFormer++ (MM 2023) - face restore for severely degraded faces.
     "restoreformer-plus-plus": {
         "name": "RestoreFormer++ (Face Restoration)",
@@ -1330,57 +1010,9 @@ AVAILABLE_MODELS = {
     },
 
     # ============================================================
-    # === v1.7.2 Wishlist Models (Round 2: MAN, CRAFT, GPEN, NAFNet) ===
+    # === v1.7.2 Wishlist Models (GPEN, NAFNet) ===
     # ============================================================
 
-    "man-x2": {
-        "name": "MAN x2 (Multi-scale Attention) [self-host required]",
-        "url": "https://huggingface.co/icandle/MAN/resolve/main/man-x2.onnx",
-        "scale": 2,
-        "description": "MAN x2 - Multi-scale Attention Network, ICME 2023. Upstream HF repo removed; no ONNX mirror found. See docs/MODEL-HOSTING.md.",
-        "type": "onnx",
-        "category": "nextgen",
-        "model_type": "man",
-        "license": "Apache-2.0",
-        # 2026-07 URL sweep: HF repo gone (401), no ONNX mirror found.
-        "available": False
-    },
-    "man-x4": {
-        "name": "MAN x4 (Multi-scale Attention) [self-host required]",
-        "url": "https://huggingface.co/icandle/MAN/resolve/main/man-x4.onnx",
-        "scale": 4,
-        "description": "MAN x4 - Multi-scale Attention Network, ICME 2023. Upstream HF repo removed; no ONNX mirror found. See docs/MODEL-HOSTING.md.",
-        "type": "onnx",
-        "category": "nextgen",
-        "model_type": "man",
-        "license": "Apache-2.0",
-        # 2026-07 URL sweep: HF repo gone (401), no ONNX mirror found.
-        "available": False
-    },
-    "craft-x2": {
-        "name": "CRAFT x2 (Compositional Refinement) [self-host required]",
-        "url": "https://huggingface.co/AVC2-UESTC/CRAFT-SR/resolve/main/craft-x2.onnx",
-        "scale": 2,
-        "description": "CRAFT x2 - Compositional Refinement texture-aware SR, 2023. Upstream ships only .pth via Google Drive; no public ONNX export exists. See docs/MODEL-HOSTING.md.",
-        "type": "onnx",
-        "category": "nextgen",
-        "model_type": "craft",
-        "license": "Apache-2.0",
-        # 2026-07 URL sweep: HF repo gone (401), no ONNX mirror found anywhere.
-        "available": False
-    },
-    "craft-x4": {
-        "name": "CRAFT x4 (Compositional Refinement) [self-host required]",
-        "url": "https://huggingface.co/AVC2-UESTC/CRAFT-SR/resolve/main/craft-x4.onnx",
-        "scale": 4,
-        "description": "CRAFT x4 - Compositional Refinement, 2023. Upstream ships only .pth via Google Drive; no public ONNX export exists. See docs/MODEL-HOSTING.md.",
-        "type": "onnx",
-        "category": "nextgen",
-        "model_type": "craft",
-        "license": "Apache-2.0",
-        # 2026-07 URL sweep: HF repo gone (401), no ONNX mirror found anywhere.
-        "available": False
-    },
     "gpen-512": {
         "name": "GPEN-512 (Face Restoration Alternative)",
         "url": "https://huggingface.co/facefusion/models-3.0.0/resolve/main/gpen_bfr_512.onnx",
@@ -1566,24 +1198,6 @@ AVAILABLE_MODELS = {
     },
 
 }
-
-
-# Backward-compatibility aliases — map legacy model keys (from saved user configs
-# in v1.6.1.11 and earlier) to their v1.6.1.12 replacements. Resolved in
-# _resolve_model_key() below so both old key + new key work transparently.
-MODEL_ALIASES: dict[str, str] = {
-    "rife-v4.6": "rife-v4.9",          # v1.6.1.11 rife-v4.6 pointed at a 404 placeholder; v4.9 is the quality successor
-    "rife-v4.6-lite": "rife-v4.7",     # v4.6-lite was the fast variant; v4.7 (smaller) is its replacement
-}
-
-
-def _resolve_model_key(model_name: str) -> str:
-    """Translate a legacy model key to its current canonical name.
-
-    Returns the aliased key when `model_name` is a known alias; otherwise
-    returns the input unchanged.
-    """
-    return MODEL_ALIASES.get(model_name, model_name)
 
 
 def _resolve_fp16_setting() -> bool:
@@ -1903,7 +1517,7 @@ def detect_hardware():
                             "Intel GPU: /dev/dxg present but clinfo shows no Intel platform. "
                             "WSL2 setup likely missing -v /usr/lib/wsl:/usr/lib/wsl:ro mount or "
                             "LD_LIBRARY_PATH=/usr/lib/wsl/lib env var. "
-                            "See docker-compose.yml WSL2 section."
+                            "See the profile intel-wsl in docker-compose.yml."
                         )
                 except FileNotFoundError:
                     logger.warning(
@@ -1922,9 +1536,7 @@ def detect_hardware():
                     "Intel OpenVINO available but no /dev/dri render nodes found. "
                     "Models will run on CPU. To enable GPU acceleration:\n"
                     "  1. Pass --device=/dev/dri to Docker (Linux native)\n"
-                    "  2. OR mount /dev/dxg + /usr/lib/wsl for WSL2/Docker Desktop (see docker-compose.yml)\n"
-                    "  3. Ensure intel-compute-runtime is installed in the container\n"
-                    "  4. Add user to 'render' and 'video' groups (Linux native)"
+                    "  2. OR mount /dev/dxg + /usr/lib/wsl for WSL2/Docker Desktop (profile intel-wsl in docker-compose.yml)"
                 )
 
         except Exception as e:
@@ -2041,7 +1653,9 @@ async def lifespan(app: FastAPI):
     
     # Create directories
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    for folder in (MODELS_DIR, CONFIG_DIR):
+        if problem := write_problem(folder):
+            logger.warning(" ".join(problem))
 
     # Restore custom/imported models from their sidecar files (v1.8.3.7 —
     # previously they vanished from the catalog on every restart).
@@ -2106,9 +1720,11 @@ async def lifespan(app: FastAPI):
         await download_model(default_model)
         await load_model(default_model)
     
+    idle_watch = asyncio.create_task(_watch_idle_memory())
     yield
 
     logger.info("Shutting down AI Upscaler Service...")
+    idle_watch.cancel()
     _cpu_executor.shutdown(wait=False)
     _model_io_executor.shutdown(wait=False)
 
@@ -2242,7 +1858,6 @@ async def load_opencv_model(model_name: str, model_info: dict, model_path: Path)
             state.cv_model_scale = scale
             state.current_model = model_name
             state.current_model_type = "opencv"
-            state.current_model_input_frames = 1
             # Clear competing backends to prevent stale references
             state.onnx_session = None
             state.ncnn_upscaler = None
@@ -2303,32 +1918,37 @@ async def load_model(model_name: str) -> bool:
         return False
 
 
+async def _release_idle_memory():
+    """Give the working memory back after five minutes without a picture.
+
+    ONNX Runtime keeps what its largest run needed: 1.5 to 5 GB after four frames of 640x360
+    at once. Only a new session starts small again. GPUs keep theirs, loading there is slow."""
+    name = state.current_model
+    if (name is None or state.current_model_type != "onnx" or gpu_is_active() or state.processing_count
+            or state.total_jobs == state.jobs_at_memory_release
+            or time.time() - state.model_last_used.get(name, 0) < 300):
+        return
+    state.jobs_at_memory_release = state.total_jobs
+    await load_model(name)
+
+
+async def _watch_idle_memory():
+    while True:
+        await asyncio.sleep(60)
+        try:
+            await _release_idle_memory()
+        except Exception as e:
+            logger.warning(f"Could not release idle memory: {e}")
+
+
 def ncnn_model_files(model_name: str) -> "tuple[Path, Path]":
     """The .param/.bin pair an ncnn catalog model loads from: <MODELS_DIR>/<id>.param and .bin."""
     model_path = get_model_path(model_name)
     return model_path.with_suffix(".param"), model_path.with_suffix(".bin")
 
 
-def ncnn_missing_files_message(model_name: str) -> Optional[str]:
-    """None when both ncnn files are in place, otherwise what to put where.
-
-    Entries with "ncnn_files" are downloaded by download_model(); the others have no
-    source this service can verify, so the user has to supply the pair.
-    """
-    param_path, bin_path = ncnn_model_files(model_name)
-    missing = [p.name for p in (param_path, bin_path) if not p.exists()]
-    if not missing:
-        return None
-    info = AVAILABLE_MODELS.get(model_name, {})
-    if info.get("ncnn_files"):
-        return f"{model_name} is not downloaded yet (missing: {', '.join(missing)}). Download it first."
-    original = info.get("ncnn_model", model_name)
-    return (
-        f"{model_name} needs the ncnn files {param_path.name} and {bin_path.name} in "
-        f"{param_path.parent} (missing: {', '.join(missing)}). They are not downloaded "
-        f"automatically: copy the .param and .bin of the {original} model from its ncnn "
-        f"release there under those names."
-    )
+def ncnn_model_present(model_name: str) -> bool:
+    return all(path.exists() for path in ncnn_model_files(model_name))
 
 
 def _vulkan_device_usable(gpu_id: int) -> bool:
@@ -2349,10 +1969,9 @@ async def load_ncnn_model(model_name: str, model_info: dict, model_path: Path) -
     scale = model_info.get("scale", 4)
     gpu_id = state.gpu_device_id
 
-    problem = ncnn_missing_files_message(model_name)
-    if problem:
-        logger.error(problem)
-        state.last_load_error = problem
+    if not ncnn_model_present(model_name):
+        state.last_load_error = f"The files of {model_name} are missing"
+        logger.error(state.last_load_error)
         return False
     param_path, bin_path = ncnn_model_files(model_name)
 
@@ -2383,7 +2002,6 @@ async def load_ncnn_model(model_name: str, model_info: dict, model_path: Path) -
             state.ncnn_tile_size = 0
             state.current_model = model_name
             state.current_model_type = "ncnn"
-            state.current_model_input_frames = model_info.get("input_frames", 1)
             state.onnx_model_scale = scale  # For compatibility with benchmark
             state.providers = ["VulkanComputeProvider" if use_vulkan else "CPUExecutionProvider"]
             if state.use_gpu:
@@ -2614,23 +2232,27 @@ def _render_node_access(dri_dir: Path = Path("/dev/dri"), uid: Optional[int] = N
     return result
 
 
+def _device_group_fix(device: str, gid) -> str:
+    """How to open a GPU device this process may not open. The container looks up the group itself
+    when it starts as root, so what is left is a fixed user or a group it cannot name."""
+    if gid == 65534:
+        return (f"GID 65534 means that the GPU came without a group, as in an unprivileged LXC. Proxmox: "
+                f"replace its lxc.mount.entry line by `dev0: {device},gid=<number>`, with the number from "
+                "`getent group render` in the LXC.")
+    return (f"Fix: remove `user:` from compose so that the container finds the group itself, or give it the "
+            f"HOST's numeric GID - compose `group_add: [\"{gid}\"]`, docker run `--group-add {gid}`. "
+            "`group_add: render` does not help: the NAME is a different GID in the container.")
+
+
 def gpu_access_hint(nodes: list, uid: Optional[int] = None, groups=None) -> Optional[str]:
     """Actionable text when render nodes exist but none of them can be opened; else None."""
     if not nodes or any(n.get("accessible") for n in nodes):
         return None
     if uid is None or groups is None:
         uid, groups = _process_identity()
-    gids = sorted({n["gid"] for n in nodes if n.get("gid") is not None})
-    paths = ", ".join(n["path"] for n in nodes)
-    gid_list = ", ".join(f'"{g}"' for g in gids) or '"<host render GID>"'
-    first_gid = gids[0] if gids else "<host render GID>"
-    return (
-        f"{paths} exists, but this container process (uid={uid}, groups={list(groups)}) may not "
-        f"open it; the device is owned by GID {gids or 'unknown'}. Fix: give the container the "
-        f"HOST's numeric GID - compose `group_add: [{gid_list}]` or `docker run --group-add {first_gid}` "
-        f"(find it on the host with `stat -c '%g' /dev/dri/renderD128`). `group_add: render` does "
-        f"not help: the NAME is resolved inside the container, where `render` is a different GID."
-    )
+    path, gid = nodes[0]["path"], nodes[0].get("gid")
+    return (f"{path} exists, but this container process (uid={uid}, groups={list(groups)}) may not open it; "
+            f"the device is owned by GID {gid}. {_device_group_fix(path, gid)}")
 
 
 def _gpu_unavailable_reason() -> str:
@@ -2638,7 +2260,7 @@ def _gpu_unavailable_reason() -> str:
     if not any(Path("/dev/dri").glob("renderD*")):
         if Path("/dev/dxg").exists():
             return ("WSL2 GPU bridge (/dev/dxg) is present but the GPU runtime did not initialise; "
-                    "check the /usr/lib/wsl mount and LD_LIBRARY_PATH (docker-compose.yml, WSL2 section).")
+                    "check the /usr/lib/wsl mount and LD_LIBRARY_PATH (profile intel-wsl in docker-compose.yml).")
         return "no /dev/dri render node in the container - pass `devices: [\"/dev/dri:/dev/dri\"]`."
     hint = gpu_access_hint(_render_node_access())
     if hint:
@@ -2719,7 +2341,7 @@ print('OK')
 def _rocm_usable_for(model_path) -> bool:
     """True when this model may get a ROCm session in this process (probed in a child first).
 
-    For the loaders that build one session directly (detector, face restore, RIFE). Blocking:
+    For the loaders that build one session directly (detector, face restore). Blocking:
     call it from a worker thread in async code."""
     try:
         if not (state.use_gpu and ONNX_AVAILABLE and "ROCMExecutionProvider" in ort.get_available_providers()):
@@ -2746,9 +2368,8 @@ def _rocm_unavailable_reason() -> str:
                 "`devices: [\"/dev/kfd:/dev/kfd\", \"/dev/dri:/dev/dri\"]`.")
     if not os.access(kfd, os.R_OK | os.W_OK):
         gid = kfd.stat().st_gid
-        return (f"/dev/kfd exists, but this container process may not open it; it is owned by GID "
-                f"{gid}. Fix: give the container the HOST's numeric GID - compose "
-                f"`group_add: [\"{gid}\"]`, docker run `--group-add {gid}`.")
+        return (f"/dev/kfd exists, but this container process may not open it; it is owned by GID {gid}. "
+                f"{_device_group_fix('/dev/kfd', gid)}")
     if not any(Path("/dev/dri").glob("renderD*")):
         return "no /dev/dri render node in the container - pass `devices: [\"/dev/dri:/dev/dri\"]`."
     hint = gpu_access_hint(_render_node_access())
@@ -3111,7 +2732,6 @@ async def load_onnx_model(model_name: str, model_info: dict, model_path: Path) -
             state.onnx_model_name = model_name
             state.onnx_even_input = even_input
             state.onnx_model_scale = scale
-            state.current_model_input_frames = model_info.get("input_frames", 1)
             state.current_model = model_name
             state.current_model_type = "onnx"
             # Clear competing backends to prevent stale references
@@ -3162,6 +2782,15 @@ def _is_allowed_download_url(url: str) -> bool:
     return parsed.scheme == "https" and parsed.hostname in _ALLOWED_DOWNLOAD_HOSTS
 
 
+def _download_failed(model_name: str, reason) -> bool:
+    """Log why a model could not be downloaded and keep it for the reply to the caller."""
+    problem = write_problem(MODELS_DIR)
+    reason = " ".join(problem) if problem else str(reason) or type(reason).__name__
+    _download_errors[model_name] = reason
+    logger.error(f"Failed to download model {model_name}: {reason}")
+    return False
+
+
 async def _stream_to_file(url: str, temp_path: Path, progress_cb=None) -> None:
     """Stream url into temp_path. The caller has already checked the URL."""
     async with httpx.AsyncClient(timeout=600.0, follow_redirects=True) as dl_client:
@@ -3195,7 +2824,7 @@ async def _download_ncnn_model(model_name: str, model_info: dict, progress_cb=No
     with _download_locks_guard:
         dl_lock = _download_locks.setdefault(model_name, asyncio.Lock())
     async with dl_lock:
-        if ncnn_missing_files_message(model_name) is None:
+        if ncnn_model_present(model_name):
             return True
         param_path, bin_path = ncnn_model_files(model_name)
         temp_zip = param_path.with_suffix(f".tmp.{uuid.uuid4().hex[:8]}")
@@ -3223,8 +2852,7 @@ async def _download_ncnn_model(model_name: str, model_info: dict, progress_cb=No
             logger.info(f"Model {model_name} downloaded and sha256 verified")
             return True
         except Exception as e:
-            logger.error(f"Failed to download model {model_name}: {e}")
-            return False
+            return _download_failed(model_name, e)
         finally:
             temp_zip.unlink(missing_ok=True)
 
@@ -3238,23 +2866,17 @@ async def download_model(model_name: str, progress_cb=None) -> bool:
     for every catalog model, and a 300 MB fetch with no feedback reads as a hang.
     """
     if model_name not in AVAILABLE_MODELS:
-        logger.error(f"Unknown model: {model_name}")
-        return False
+        return _download_failed(model_name, "unknown model")
 
     model_info = AVAILABLE_MODELS[model_name]
 
     if not model_info.get("available", True):
-        logger.error(f"Model {model_name} is not yet available for download")
-        return False
+        return _download_failed(model_name, "this model has no download")
 
     # Report an ncnn model "ready" only when its .param/.bin pair is really there.
     if model_info.get("type") == "ncnn":
-        problem = ncnn_missing_files_message(model_name)
-        if problem and model_info.get("ncnn_files"):
+        if not ncnn_model_present(model_name):
             return await _download_ncnn_model(model_name, model_info, progress_cb)
-        if problem:
-            logger.error(problem)
-            return False
         logger.info(f"Model {model_name}: ncnn files already in place")
         return True
 
@@ -3319,11 +2941,9 @@ async def download_model(model_name: str, progress_cb=None) -> bool:
             return True
 
         except Exception as e:
-            logger.error(f"Failed to download model {model_name}: {e}")
             # Only clean up temp file — never delete a pre-existing valid model
-            if temp_path.exists():
-                temp_path.unlink()
-            return False
+            temp_path.unlink(missing_ok=True)
+            return _download_failed(model_name, e)
 
 
 # DnnSuperResImpl mutates its input and intermediate buffers during forward().
@@ -3355,18 +2975,11 @@ def _alpha_channel(image_bytes: bytes, height: int, width: int) -> Optional[np.n
     return None if alpha.min() == 255 else alpha
 
 
-def upscale_image(image_bytes: bytes) -> bytes:
-    """Upscale an image using the loaded model (OpenCV or ONNX)."""
-    # Snapshot model state under lock for thread-safe dispatch
-    with _model_lock:
-        model_type = state.current_model_type
-        cv_model = state.cv_model
-        has_onnx = state.onnx_session is not None
-        has_ncnn = state.ncnn_upscaler is not None
-        if state.current_model is None:
-            raise ModelNotReadyError("No model loaded")
+def upscale_image(image_bytes: bytes, extension: str = ".png", faces: bool = False) -> bytes:
+    """Upscale an image with the loaded model; `extension` is the format of the answer."""
+    if state.current_model is None:
+        raise ModelNotReadyError("No model loaded")
 
-    # Decode image
     nparr = np.frombuffer(image_bytes, np.uint8)
     img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
@@ -3379,24 +2992,15 @@ def upscale_image(image_bytes: bytes) -> bytes:
     # The models take three channels; without this a transparent logo came back on black.
     alpha = _alpha_channel(image_bytes, h, w)
 
-    if model_type == "opencv" and cv_model is not None:
-        # Upscale using OpenCV DNN Super Resolution
-        result = _opencv_upsample(cv_model, img)
-    elif model_type == "onnx" and has_onnx:
-        # Upscale using ONNX Runtime (Real-ESRGAN)
-        result = upscale_with_onnx(img)
-    elif model_type == "ncnn" and has_ncnn:
-        # Upscale using ncnn-Vulkan
-        result = upscale_with_ncnn(img)
-    else:
-        raise ModelNotReadyError("No model loaded")
+    result = upscale_image_array(img)
+    if faces:
+        result, _ = restore_faces_in_frame(result, source=img)
 
     if alpha is not None:
         alpha = cv2.resize(alpha, (result.shape[1], result.shape[0]), interpolation=cv2.INTER_CUBIC)
         result = np.dstack((result, alpha))
 
-    # Encode as PNG
-    _, buffer = cv2.imencode('.png', result)
+    _, buffer = cv2.imencode(extension, result)
     return buffer.tobytes()
 
 
@@ -3524,8 +3128,6 @@ def upscale_image_hdr(image_bytes: bytes) -> bytes:
         require_rgb16_png(image_bytes)
     except ValueError as error:
         raise InvalidInputError(str(error)) from error
-    if state.current_model_input_frames > 1:
-        raise ValueError('HDR multi-frame processing is not supported; load a single-frame upscaler.')
     # Decode 16-bit image
     nparr = np.frombuffer(image_bytes, np.uint8)
     img_16bit = cv2.imdecode(nparr, cv2.IMREAD_UNCHANGED)
@@ -3593,29 +3195,6 @@ def _onnx_infer_tile(img_rgb_float: np.ndarray, session, input_name: str, output
         result = result.astype(np.float32)
     result = np.squeeze(result, axis=0)
     result = np.transpose(result, (1, 2, 0))  # CHW to HWC
-    return result
-
-
-def _onnx_infer_multiframe_tile(tiles: list, session, input_name: str, output_name: str, num_frames: int) -> np.ndarray:
-    """Infer a multi-frame tile stack. tiles = list of num_frames arrays, each (H,W,3) float32 [0,1]."""
-    stacked = np.stack(tiles, axis=0)                    # (T, H, W, 3)
-    stacked = np.transpose(stacked, (0, 3, 1, 2))       # (T, 3, H, W)
-    batch = np.expand_dims(stacked, axis=0).astype(np.float32)  # (1, T, 3, H, W)
-    # A model exported with float16 inputs requires that dtype on every provider.
-    use_fp16 = _session_input_is_fp16(session)
-    if use_fp16:
-        batch = batch.astype(np.float16)
-
-    result = session.run([output_name], {input_name: batch})[0]
-    if use_fp16:
-        result = result.astype(np.float32)
-
-    # Handle models that output all T frames: (1, T, 3, H*s, W*s)
-    if result.ndim == 5:
-        result = result[:, num_frames // 2, :, :, :]     # center frame only
-
-    result = np.squeeze(result, axis=0)                  # (3, H*s, W*s)
-    result = np.transpose(result, (1, 2, 0))             # (H*s, W*s, 3)
     return result
 
 
@@ -3793,258 +3372,6 @@ def upscale_with_onnx(img: np.ndarray) -> np.ndarray:
             tile_size = new_tile_size
 
 
-def detect_scene_change(frame_a: np.ndarray, frame_b: np.ndarray, threshold: float = 0.35) -> bool:
-    """Detect scene change between two frames using histogram comparison.
-
-    Converts both frames to grayscale, computes normalised 256-bin
-    histograms, and compares them with cv2.HISTCMP_CORREL.  Correlation
-    of 1.0 means identical; values below *threshold* indicate a scene
-    change.
-
-    Args:
-        frame_a: BGR uint8 image.
-        frame_b: BGR uint8 image.
-        threshold: Correlation below this value triggers a scene-change
-                   detection.  Range 0.0-1.0, default 0.35.
-
-    Returns:
-        True when a scene change is detected.
-    """
-    gray_a = cv2.cvtColor(frame_a, cv2.COLOR_BGR2GRAY) if frame_a.ndim == 3 else frame_a
-    gray_b = cv2.cvtColor(frame_b, cv2.COLOR_BGR2GRAY) if frame_b.ndim == 3 else frame_b
-
-    hist_a = cv2.calcHist([gray_a], [0], None, [256], [0, 256])
-    hist_b = cv2.calcHist([gray_b], [0], None, [256], [0, 256])
-
-    cv2.normalize(hist_a, hist_a)
-    cv2.normalize(hist_b, hist_b)
-
-    correlation = cv2.compareHist(hist_a, hist_b, cv2.HISTCMP_CORREL)
-    return correlation < threshold
-
-
-def upscale_multiframe(frames: list) -> np.ndarray:
-    """Upscale using multi-frame model. frames = list of np.ndarray BGR images. Returns upscaled center frame BGR."""
-    num_frames = len(frames)
-
-    # Acquire model references once under lock
-    with _model_lock:
-        session = state.onnx_session
-        if session is None:
-            raise ValueError("No ONNX model loaded")
-        input_name = session.get_inputs()[0].name
-        output_name = session.get_outputs()[0].name
-        scale = state.onnx_model_scale or 4
-
-    # Convert all frames BGR -> RGB float32
-    frames_rgb = []
-    for f in frames:
-        rgb = cv2.cvtColor(f, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
-        frames_rgb.append(rgb)
-
-    h, w, _ = frames_rgb[0].shape
-    tile_size = ONNX_TILE_SIZE_MULTIFRAME
-    overlap = 32
-
-    # Small image fast path: no tiling needed
-    if w <= tile_size and h <= tile_size:
-        result_rgb = _onnx_infer_multiframe_tile(frames_rgb, session, input_name, output_name, num_frames)
-        result_rgb = np.clip(result_rgb * 255.0, 0, 255).astype(np.uint8)
-        return cv2.cvtColor(result_rgb, cv2.COLOR_RGB2BGR)
-
-    # Tiled processing — same grid for all frames
-    out_h, out_w = h * scale, w * scale
-    output = np.zeros((out_h, out_w, 3), dtype=np.float32)
-    weight = np.zeros((out_h, out_w, 3), dtype=np.float32)
-
-    step = tile_size - overlap
-    y_tiles = list(range(0, max(h - tile_size, 0) + 1, step))
-    if not y_tiles or y_tiles[-1] + tile_size < h:
-        y_tiles.append(max(h - tile_size, 0))
-    x_tiles = list(range(0, max(w - tile_size, 0) + 1, step))
-    if not x_tiles or x_tiles[-1] + tile_size < w:
-        x_tiles.append(max(w - tile_size, 0))
-
-    for y in y_tiles:
-        for x in x_tiles:
-            # Extract same tile position from all frames, pad if edge tile is smaller than tile_size
-            tile_list = []
-            for frame_rgb in frames_rgb:
-                tile = frame_rgb[y:y+tile_size, x:x+tile_size, :]
-                # Pad undersized edge tiles to tile_size (e.g. when only one dimension > tile_size)
-                th_actual, tw_actual = tile.shape[:2]
-                if th_actual < tile_size or tw_actual < tile_size:
-                    padded = np.zeros((tile_size, tile_size, 3), dtype=tile.dtype)
-                    padded[:th_actual, :tw_actual, :] = tile
-                    tile = padded
-                tile_list.append(tile)
-
-            out_tile = _onnx_infer_multiframe_tile(tile_list, session, input_name, output_name, num_frames)
-
-            # Compute actual content dimensions (clip to canvas, crop padded regions)
-            oy, ox = y * scale, x * scale
-            oy_end = min(oy + out_tile.shape[0], out_h)
-            ox_end = min(ox + out_tile.shape[1], out_w)
-            actual_th = oy_end - oy
-            actual_tw = ox_end - ox
-
-            # Build blend weights using ACTUAL content size, not padded tile size
-            # This prevents brightness artifacts at edges where tiles were zero-padded
-            blend_y = np.ones(actual_th, dtype=np.float32)
-            blend_x = np.ones(actual_tw, dtype=np.float32)
-            ramp = overlap * scale
-            if ramp > 0:
-                # Clamp ramp to half tile size to prevent overlapping writes at center
-                ramp_y = min(ramp, actual_th // 2) if actual_th > 1 else 0
-                ramp_x = min(ramp, actual_tw // 2) if actual_tw > 1 else 0
-                for i in range(ramp_y):
-                    blend_y[i] = (i + 1) / (ramp + 1)
-                    blend_y[actual_th - 1 - i] = (i + 1) / (ramp + 1)
-                for i in range(ramp_x):
-                    blend_x[i] = (i + 1) / (ramp + 1)
-                    blend_x[actual_tw - 1 - i] = (i + 1) / (ramp + 1)
-            blend_w = blend_y[:, None] * blend_x[None, :]
-            blend_w3 = blend_w[:, :, None]
-
-            output[oy:oy_end, ox:ox_end] += out_tile[:actual_th, :actual_tw].astype(np.float32) * blend_w3
-            weight[oy:oy_end, ox:ox_end] += blend_w3
-
-    weight = np.maximum(weight, 1e-8)
-    output = output / weight
-    output = np.clip(output * 255.0, 0, 255).astype(np.uint8)
-    return cv2.cvtColor(output, cv2.COLOR_RGB2BGR)
-
-
-def load_rife_model(model_name: str = "rife-v4.9") -> bool:
-    """Load a RIFE interpolation model into memory using ONNX Runtime.
-
-    Follows the same provider fallback chain as load_onnx_model but stores
-    the session in state.rife_session so it does not conflict with the
-    upscaling model stored in state.onnx_session.
-    """
-    if not ONNX_AVAILABLE:
-        logger.error("ONNX Runtime not available — cannot load RIFE model")
-        return False
-
-    if model_name not in AVAILABLE_MODELS:
-        logger.error(f"Unknown RIFE model: {model_name}")
-        return False
-
-    model_info = AVAILABLE_MODELS[model_name]
-    if model_info.get("category") != "interpolation":
-        logger.error(f"Model {model_name} is not an interpolation model")
-        return False
-
-    model_path = get_model_path(model_name)
-    if not model_path.exists():
-        logger.error(f"RIFE model file not found: {model_path}")
-        return False
-
-    try:
-        session = _auxiliary_session(model_path)
-        active_providers = session.get_providers()
-
-        with _model_lock:
-            state.rife_session = session
-            state.rife_model_name = model_name
-            state.rife_loaded = True
-
-        logger.info(f"RIFE model {model_name} loaded successfully (providers: {active_providers})")
-        state.model_last_used[model_name] = time.time()
-        return True
-
-    except Exception as e:
-        logger.error(f"Failed to load RIFE model {model_name}: {e}")
-        state.last_load_error = str(e)
-        return False
-
-
-def interpolate_frame_rife(frame1: np.ndarray, frame2: np.ndarray,
-                           session, timestep: float = 0.5) -> np.ndarray:
-    """Run frame interpolation between two frames (architecture-adaptive).
-
-    Despite the name, this drives any interpolation ONNX whose I/O matches a
-    known shape: RIFE (1 concatenated input, or [combined, timestep]), IFRNet
-    ([img0, img1, timestep], 3 inputs) and CAIN ([img0, img1], 2x3ch inputs).
-    The feed dict is chosen from session.get_inputs() count + channel shape.
-
-    Args:
-        frame1: First frame as BGR numpy array (H, W, 3) uint8.
-        frame2: Second frame as BGR numpy array (H, W, 3) uint8.
-        session: ONNX Runtime InferenceSession for the RIFE model.
-        timestep: Interpolation position between frame1 (0.0) and frame2 (1.0).
-                  Default 0.5 produces the midpoint frame.
-
-    Returns:
-        Interpolated frame as BGR numpy array (H, W, 3) uint8.
-    """
-    # Convert BGR to RGB and normalize to [0, 1] float32
-    f1 = cv2.cvtColor(frame1, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
-    f2 = cv2.cvtColor(frame2, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
-
-    h, w, _ = f1.shape
-
-    # Pad to multiple of 32 (RIFE architecture requirement)
-    pad_h = (32 - h % 32) % 32
-    pad_w = (32 - w % 32) % 32
-    if pad_h > 0 or pad_w > 0:
-        f1 = np.pad(f1, ((0, pad_h), (0, pad_w), (0, 0)), mode='reflect')
-        f2 = np.pad(f2, ((0, pad_h), (0, pad_w), (0, 0)), mode='reflect')
-
-    # Transpose to NCHW: (1, 3, H, W)
-    f1_t = np.transpose(f1, (2, 0, 1))[np.newaxis, ...]
-    f2_t = np.transpose(f2, (2, 0, 1))[np.newaxis, ...]
-
-    # Concatenate on channel dimension -> (1, 6, H, W) — two RGB frames
-    combined = np.concatenate([f1_t, f2_t], axis=1)
-
-    # Timestep tensor (1, 1, H, W) filled with the timestep value
-    ts = np.full((1, 1, f1.shape[0], f1.shape[1]), timestep, dtype=np.float32)
-
-    # Determine input names and build feed dict dynamically
-    input_names = [inp.name for inp in session.get_inputs()]
-    output_names = [out.name for out in session.get_outputs()]
-
-    if len(input_names) == 1:
-        # Single input: concatenated frames (1, 6, H, W)
-        feed = {input_names[0]: combined}
-    elif len(input_names) == 2:
-        # v1.8.2 — two-input models come in two architecture flavours; disambiguate by
-        # the first input's channel count instead of assuming RIFE:
-        #   * 6ch  -> RIFE-style [concatenated frames, timestep]
-        #   * 3ch  -> CAIN-style [img0, img1] (fixed midpoint, no timestep input)
-        first_shape = session.get_inputs()[0].shape
-        first_ch = first_shape[1] if len(first_shape) >= 2 and isinstance(first_shape[1], int) else None
-        if first_ch == 3:
-            feed = {input_names[0]: f1_t, input_names[1]: f2_t}
-        else:
-            feed = {input_names[0]: combined, input_names[1]: ts}
-    elif len(input_names) == 3:
-        # Three inputs: frame1, frame2, timestep — RIFE 3-input AND IFRNet (img0, img1, embt)
-        feed = {input_names[0]: f1_t, input_names[1]: f2_t, input_names[2]: ts}
-    else:
-        # Fallback: try frames + timestep as first two inputs
-        feed = {input_names[0]: combined, input_names[1]: ts}
-
-    # Run inference
-    results = session.run(output_names, feed)
-    output = results[0]  # (1, 3, H, W)
-
-    # Convert back to HWC BGR uint8
-    output = np.squeeze(output, axis=0)  # (3, H, W)
-    output = np.transpose(output, (1, 2, 0))  # (H, W, 3)
-
-    # Remove padding
-    if pad_h > 0 or pad_w > 0:
-        output = output[:h, :w, :]
-
-    # Denormalize and convert RGB -> BGR
-    output = np.clip(output * 255.0, 0, 255).astype(np.uint8)
-    output = cv2.cvtColor(output, cv2.COLOR_RGB2BGR)
-
-    return output
-
-
 # ============================================================
 # === Face Restoration Pipeline (v1.6.1.7) ===
 # ============================================================
@@ -4055,6 +3382,7 @@ def interpolate_frame_rife(frame1: np.ndarray, frame2: np.ndarray,
 
 _face_cascade_path_cache: Optional[str] = None
 _face_restore_lock = threading.Lock()
+_face_model_loading = asyncio.Lock()
 
 
 def _get_face_detector():
@@ -4186,8 +3514,9 @@ def _feathered_mask(h: int, w: int, feather_ratio: float = 0.12) -> np.ndarray:
     return mask[..., np.newaxis]
 
 
-def restore_faces_in_frame(img: np.ndarray, max_faces: int = 6) -> tuple:
-    """Detect and restore faces in a BGR image.
+def restore_faces_in_frame(img: np.ndarray, max_faces: int = 6, source: Optional[np.ndarray] = None) -> tuple:
+    """Detect and restore faces in a BGR image. In an upscaled frame they are looked for in its
+    small `source`, which takes a fraction of the time.
 
     Returns (output_image, face_count). If no face-restore model is loaded or
     no faces are detected, returns (img, 0) unchanged.
@@ -4195,15 +3524,17 @@ def restore_faces_in_frame(img: np.ndarray, max_faces: int = 6) -> tuple:
     if not state.face_restore_loaded or state.face_restore_session is None:
         return img, 0
 
-    detector = _get_face_detector()
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    # Conservative detection params — avoid too many false positives
-    faces = detector.detectMultiScale(
-        gray,
-        scaleFactor=1.15,
-        minNeighbors=5,
-        minSize=(48, 48)
-    )
+    where = img if source is None else source
+    factor = img.shape[0] / where.shape[0]
+    gray = cv2.cvtColor(where, cv2.COLOR_BGR2GRAY)
+    with _face_restore_lock:  # frames arrive in parallel and share one detector
+        # Conservative detection params — avoid too many false positives
+        faces = _get_face_detector().detectMultiScale(
+            gray,
+            scaleFactor=1.15,
+            minNeighbors=5,
+            minSize=(48, 48)
+        )
     if len(faces) == 0:
         return img, 0
 
@@ -4214,6 +3545,7 @@ def restore_faces_in_frame(img: np.ndarray, max_faces: int = 6) -> tuple:
 
     with _face_restore_lock:
         for (x, y, w, h) in faces:
+            x, y, w, h = (int(v * factor) for v in (x, y, w, h))
             # Expand crop by 20% to include jawline/hair for better context
             pad = int(0.20 * max(w, h))
             x0 = max(0, x - pad); y0 = max(0, y - pad)
@@ -4255,85 +3587,6 @@ def upscale_image_array(img: np.ndarray) -> np.ndarray:
         return upscale_with_ncnn(img)
     else:
         raise ModelNotReadyError("No model loaded")
-
-
-async def upscale_frame_realtime(frame: np.ndarray, session, local_state) -> np.ndarray:
-    """Optimized single-pass upscaling for real-time playback.
-    Uses full-frame inference when possible (small enough for VRAM),
-    falls back to minimal-overlap tiling only if needed.
-    Skips blend weighting for speed."""
-    model_type = local_state["model_type"]
-
-    # OpenCV DNN: already fast, just call directly
-    if model_type == "opencv":
-        cv_model = local_state["cv_model"]
-        if cv_model is None:
-            raise ModelNotReadyError("No OpenCV model loaded")
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(_cpu_executor, _opencv_upsample, cv_model, frame)
-
-    # ncnn: delegate to existing function
-    if model_type == "ncnn":
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(_cpu_executor, upscale_with_ncnn, frame)
-
-    # ONNX: optimized single-pass (no blend weighting)
-    if session is None:
-        raise ModelNotReadyError("No ONNX session loaded")
-
-    input_name = session.get_inputs()[0].name
-    output_name = session.get_outputs()[0].name
-    scale = local_state.get("scale", 4)
-    h, w = frame.shape[:2]
-
-    # Convert BGR -> RGB float32
-    img_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
-
-    max_pixels = 512 * 512  # Threshold for full-frame inference
-    fixed = _fixed_input_size(session)
-    fits_in_one_run = h * w <= max_pixels if fixed is None else h <= fixed[0] and w <= fixed[1]
-
-    def infer(tile):
-        return _onnx_infer_even(tile, session, input_name, output_name, scale,
-                                local_state.get("even_input", False))
-
-    def _infer_full():
-        """Full-frame inference without tiling."""
-        result = np.clip(infer(img_rgb) * 255.0, 0, 255).astype(np.uint8)
-        return cv2.cvtColor(result, cv2.COLOR_RGB2BGR)
-
-    def _infer_tiled():
-        """Minimal-overlap tiling without blend weighting for speed."""
-        tile_size = min(ONNX_TILE_SIZE, 512, *(fixed or ()))
-        overlap = 8  # Minimal overlap for speed
-        step = max(tile_size - overlap, 1)
-        out_h, out_w = h * scale, w * scale
-        output = np.zeros((out_h, out_w, 3), dtype=np.float32)
-
-        y_tiles = list(range(0, max(h - tile_size, 0) + 1, step))
-        if not y_tiles or y_tiles[-1] + tile_size < h:
-            y_tiles.append(max(h - tile_size, 0))
-        x_tiles = list(range(0, max(w - tile_size, 0) + 1, step))
-        if not x_tiles or x_tiles[-1] + tile_size < w:
-            x_tiles.append(max(w - tile_size, 0))
-
-        for y in y_tiles:
-            for x in x_tiles:
-                tile = img_rgb[y:y + tile_size, x:x + tile_size]
-                res = infer(tile)
-
-                oy, ox = y * scale, x * scale
-                oh, ow = res.shape[:2]
-                output[oy:oy + oh, ox:ox + ow] = res
-
-        output = np.clip(output * 255.0, 0, 255).astype(np.uint8)
-        return cv2.cvtColor(output, cv2.COLOR_RGB2BGR)
-
-    loop = asyncio.get_running_loop()
-    if fits_in_one_run:
-        return await loop.run_in_executor(_cpu_executor, _infer_full)
-    else:
-        return await loop.run_in_executor(_cpu_executor, _infer_tiled)
 
 
 def run_benchmark(test_size: int = 256) -> dict:
@@ -4419,9 +3672,9 @@ async def root():
 
 
 @app.get("/logs/recent")
-async def logs_recent(limit: int = 200):
-    """Return the most recent log entries (from ring buffer). Used when the
-    Console tab is first opened to populate history before live-streaming."""
+async def logs_recent(request: Request, limit: int = 200):
+    """The most recent log entries, for the download button of the Console tab."""
+    _require_api_token(request)
     limit = max(1, min(limit, 5000))
     with _LOG_LOCK:
         items = list(LOG_BUFFER)[-limit:]
@@ -4432,6 +3685,7 @@ async def logs_recent(limit: int = 200):
 async def logs_stream(request: Request):
     """Server-Sent Events stream of live log records. The client gets every
     log line in near real-time. Auto-cleans subscriber queue on disconnect."""
+    _require_api_token(request)
     q: "asyncio.Queue[dict]" = asyncio.Queue(maxsize=500)
 
     # Register subscriber + prime with recent history so UI shows context
@@ -4553,16 +3807,11 @@ async def status():
         "model_scale": scale,
         "cuda_available": has_cuda,
         "tensorrt_available": has_tensorrt,
-        "input_frames": state.current_model_input_frames,
         "use_fp16": state.use_fp16,
         "api_token_configured": api_token_configured,
         "converter_available": _converter_available(),
         "auth_enabled": auth_enabled,
         "managed_tokens": managed_token_count,
-        "scene_change_detection": {
-            "enabled": SCENE_CHANGE_THRESHOLD < 1.0,
-            "threshold": SCENE_CHANGE_THRESHOLD
-        },
         "hdr_supported": True
     }
 
@@ -4657,7 +3906,12 @@ def recommend_model():
     # (Services/HardwareBudget.cs), so the tier has to describe the hardware ONNX runs on.
     cpu_tier = "strong-cpu" if cores >= 8 else "weak-cpu"
 
-    if gpu_usable and "VulkanComputeProvider" in providers:
+    if gpu_usable and "VulkanComputeProvider" in providers and _intel_is_pre_xe():
+        # One 640x360 frame of the smallest ncnn model takes an HD 530 four seconds.
+        model_id, scale, tier = "fsrcnn-x2", 2, cpu_tier
+        reason = "For AI models this older Intel GPU is slower than the CPU next to it. FSRCNN runs on the CPU."
+        alts = ["fsrcnn-x3", "ncnn-animevideo-x2"]
+    elif gpu_usable and "VulkanComputeProvider" in providers:
         # Only ncnn models use Vulkan. ONNX models stay on this server's CPU.
         model_id, scale, tier = "ncnn-animevideo-x2", 2, cpu_tier
         reason = "This server uses Vulkan. Use an ncnn model to keep this backend."
@@ -4901,7 +4155,7 @@ async def gpu_verify():
             "WSL2 GPU passthrough requires: devices: [/dev/dxg:/dev/dxg], "
             "volumes: [/usr/lib/wsl:/usr/lib/wsl:ro], "
             "environment: [LD_LIBRARY_PATH=/usr/lib/wsl/lib]. "
-            "See docker-compose.yml WSL2 section."
+            "See the profile intel-wsl in docker-compose.yml."
             if Path("/dev/dxg").exists() and not Path("/usr/lib/wsl/lib").exists()
             else None
         )
@@ -5048,17 +4302,17 @@ async def doctor():
         passthrough_ok = gpu_active
         pt_detail = f"Native {platform.system()} runtime. Container device mapping does not apply."
 
+    # The published image for this backend: NVIDIA is the plain tag, WSL2 uses the Intel one.
+    image = {"nvidia": "docker7", "intel-wsl2": "docker7-intel"}.get(backend, f"docker7-{backend}")
+
     # Per-backend device-passthrough fix line (reused by checks 2 & 3).
     device_fix = {
         "nvidia": "Grant the GPU: compose `deploy.resources.reservations.devices: "
                   "[{driver: nvidia, count: all, capabilities: [gpu]}]` "
                   "(older Docker: `runtime: nvidia`; CLI: `docker run --gpus all`).",
-        "vulkan": "Expose /dev/dri and its render group. Check vulkaninfo and use an ncnn model.",
-        "amd": "Pass ROCm devices: `--device=/dev/kfd --device=/dev/dri` + the HOST's "
-               "numeric video/render GIDs (`group_add: [\"<gid>\"]`, `stat -c '%g' /dev/dri/renderD128`).",
-        "intel": "Pass the render node: `--device=/dev/dri` + the HOST's numeric render GID "
-                 "(`group_add: [\"<gid>\"]`, from `stat -c '%g' /dev/dri/renderD128` on the host). "
-                 "`group_add: render` resolves the name INSIDE the container, which is a different GID.",
+        "vulkan": "Pass the GPU: `--device=/dev/dri`. Then load an ncnn model.",
+        "amd": "Pass both devices: `--device=/dev/kfd --device=/dev/dri`.",
+        "intel": "Pass the GPU: `--device=/dev/dri`.",
         "intel-wsl2": "WSL2/Docker-Desktop: `devices: [/dev/dxg:/dev/dxg]` + "
                       "`volumes: [/usr/lib/wsl:/usr/lib/wsl:ro]` + "
                       "`environment: [LD_LIBRARY_PATH=/usr/lib/wsl/lib]`.",
@@ -5106,15 +4360,15 @@ async def doctor():
     elif backend == "cpu":
         checks.append({"check": "gpu_provider_active", "status": "warn",
                        "detail": "running on CPU (CPU image / no GPU image selected)",
-                       "fix": "This is CPU-only upscaling. For GPU, pull "
-                              "`docker7-<nvidia|amd|intel|...>` and pass the device "
+                       "fix": "This is CPU-only upscaling. For a GPU, pull `docker7` (NVIDIA), "
+                              "`docker7-intel`, `docker7-amd` or `docker7-vulkan` and pass the device "
                               "(see device_passthrough)."})
     else:
         checks.append({"check": "gpu_provider_active", "status": "fail",
                        "detail": f"on CPU though backend '{backend}' was detected; "
                                  f"providers={providers}",
                        "fix": state.gpu_unavailable_reason or
-                              f"Pull `docker7-{backend}` and pass the device "
+                              f"Pull `{image}` and pass the device "
                               f"(see device_passthrough)."})
 
     # 3) device_passthrough — the GPU device reaches the container.
@@ -5163,7 +4417,7 @@ async def doctor():
         checks.append({"check": "onnx_provider_pkg", "status": "warn",
                        "detail": "onnxruntime not importable in this image",
                        "fix": "Use an image that ships onnxruntime (docker7 variants do)."})
-    elif state.use_gpu and not gpu_eps and (has_dri or has_dxg or nvidia_ok):
+    elif state.use_gpu and backend != "cpu" and not gpu_eps and (has_dri or has_dxg or nvidia_ok):
         # Only a *shadowed/wrong* build: GPU intent + a GPU device is actually
         # present, yet no GPU EP. On a plain CPU image (no device) USE_GPU
         # defaults to "true", so without this guard a CPU box would false-fail.
@@ -5171,7 +4425,7 @@ async def doctor():
                        "detail": f"GPU requested but only {sorted(avail)} available",
                        "fix": "Wrong/shadowed onnxruntime: a plain `onnxruntime` installed "
                               "next to the vendor build shadows it (Azure/CPU only) → silent "
-                              "CPU fallback. Pull the clean `docker7-<backend>` image."})
+                              f"CPU fallback. Pull the clean `{image}` image."})
     else:
         checks.append({"check": "onnx_provider_pkg", "status": "ok",
                        "detail": f"available EPs: {sorted(avail)}", "fix": None})
@@ -5184,6 +4438,16 @@ async def doctor():
                        "status": "fail" if rocm_err else "ok",
                        "detail": rocm_err or "libonnxruntime_providers_rocm.so resolves its ROCm libraries",
                        "fix": _rocm_unavailable_reason() if rocm_err else None})
+
+    # 4c) storage - without a writable models folder no model can be downloaded; a locked config
+    #     folder only loses the API keys that were created in the plugin.
+    models, config = write_problem(MODELS_DIR), write_problem(CONFIG_DIR)
+    if problem := models or config:
+        checks.append({"check": "storage", "status": "fail" if models else "warn",
+                       "detail": problem[0], "fix": problem[1]})
+    else:
+        checks.append({"check": "storage", "status": "ok",
+                       "detail": f"{MODELS_DIR} and {CONFIG_DIR} are writable", "fix": None})
 
     # 5) api_token — auth is configured (a token, or explicit disable).
     api_token_env = os.getenv("API_TOKEN", "")
@@ -5205,7 +4469,7 @@ async def doctor():
     if not state.current_model:
         checks.append({"check": "model_smoke", "status": "warn",
                        "detail": "no model loaded yet — load a model to run a smoke test",
-                       "fix": "Load a model (POST /models/load or pick one in the UI), then re-run /doctor."})
+                       "fix": "Load a model on the Models page, then check again."})
     else:
         try:
             loop = asyncio.get_running_loop()
@@ -5232,76 +4496,6 @@ async def doctor():
     statuses = [c["status"] for c in checks]
     overall = "fail" if "fail" in statuses else ("warn" if "warn" in statuses else "ok")
     return {"version": VERSION, "backend": backend, "overall": overall, "checks": checks}
-
-
-@app.get("/connections")
-async def plugin_connections():
-    """Get plugin connection status."""
-    return {
-        "connections": state.plugin_connections,
-        "total": len(state.plugin_connections)
-    }
-
-
-@app.post("/connections/register")
-async def register_connection(
-    request: Request,
-    plugin_id: str = Form(...),
-    jellyfin_url: str = Form(...)
-):
-    """Register a plugin connection."""
-    _require_api_token(request)
-    # Validate jellyfin_url scheme
-    parsed = urllib.parse.urlparse(jellyfin_url)
-    if parsed.scheme not in ("http", "https"):
-        raise HTTPException(status_code=400, detail="Invalid URL scheme. Only http:// and https:// are allowed.")
-
-    # Block SSRF: reject private/loopback IP addresses
-    import ipaddress
-    hostname = parsed.hostname
-    if hostname:
-        # Reject well-known loopback/private hostnames
-        _blocked_hosts = {"localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback"}
-        if hostname.lower() in _blocked_hosts:
-            raise HTTPException(status_code=400, detail="Private/loopback URLs are not allowed.")
-        try:
-            addr = ipaddress.ip_address(hostname)
-            if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved:
-                raise HTTPException(status_code=400, detail="Private/loopback URLs are not allowed.")
-        except ValueError:
-            # hostname is a DNS name — resolve it and check each IP against private ranges
-            try:
-                addrinfos = socket.getaddrinfo(hostname, None)
-                for family, _type, _proto, _canonname, sockaddr in addrinfos:
-                    resolved_ip = ipaddress.ip_address(sockaddr[0])
-                    if resolved_ip.is_private or resolved_ip.is_loopback or resolved_ip.is_link_local or resolved_ip.is_reserved:
-                        raise HTTPException(
-                            status_code=400,
-                            detail="Private/loopback URLs are not allowed (DNS resolves to private IP)."
-                        )
-            except socket.gaierror:
-                raise HTTPException(status_code=400, detail="Could not resolve hostname.")
-            except HTTPException:
-                raise
-
-    connection = {
-        "plugin_id": plugin_id,
-        "jellyfin_url": jellyfin_url,
-        "connected_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "last_ping": time.strftime("%Y-%m-%d %H:%M:%S")
-    }
-    
-    # Update or add connection (guarded by lock to prevent race conditions)
-    with _connections_lock:
-        for i, conn in enumerate(state.plugin_connections):
-            if conn["plugin_id"] == plugin_id:
-                state.plugin_connections[i] = connection
-                return {"status": "updated", "connection": connection}
-
-        if len(state.plugin_connections) >= 100:
-            state.plugin_connections.pop(0)
-        state.plugin_connections.append(connection)
-    return {"status": "registered", "connection": connection}
 
 
 @app.get("/models")
@@ -5333,7 +4527,7 @@ async def list_models():
             "category": info.get("category", "general"),
             "type": info.get("type", "pb"),
             "downloaded": (
-                (ncnn_missing_files_message(model_id) is None
+                (ncnn_model_present(model_id)
                  if info.get("type") == "ncnn" else model_path.exists())
                 if is_available else False
             ),
@@ -5357,7 +4551,6 @@ def _model_size_mb(model_name: str) -> float:
 async def download_model_endpoint(model_name: str = Form(...), request: Request = None):
     """Download a model."""
     _require_api_token(request)
-    model_name = _resolve_model_key(model_name)
     if model_name not in AVAILABLE_MODELS:
         raise HTTPException(status_code=404, detail=f"Model {model_name} not found")
     
@@ -5365,13 +4558,9 @@ async def download_model_endpoint(model_name: str = Form(...), request: Request 
     if not model_info.get("available", True):
         raise HTTPException(status_code=400, detail=f"Model {model_name} is not yet available. Real-ESRGAN ONNX support coming soon!")
     
-    if model_info.get("type") == "ncnn" and not model_info.get("ncnn_files"):
-        problem = ncnn_missing_files_message(model_name)
-        if problem:
-            raise HTTPException(status_code=409, detail=problem)
     success = await download_model(model_name)
     if not success:
-        raise HTTPException(status_code=500, detail="Failed to download model")
+        raise HTTPException(status_code=500, detail=f"Failed to download model {model_name}: {_download_errors.get(model_name)}")
     
     size_mb = _model_size_mb(model_name)
 
@@ -5404,11 +4593,7 @@ async def _run_download_job(job_id: str, model_name: str):
                 job["status"] = "completed" if ok else "failed"
                 job["size_mb"] = round(size_mb, 2)
                 if not ok:
-                    job["error"] = (
-                        ncnn_missing_files_message(model_name)
-                        if AVAILABLE_MODELS.get(model_name, {}).get("type") == "ncnn"
-                        else None
-                    ) or "download returned failure"
+                    job["error"] = _download_errors.get(model_name) or "download returned failure"
         if ok:
             _invalidate_models_cache()
     except Exception as e:
@@ -5426,14 +4611,13 @@ async def download_model_async_endpoint(model_name: str = Form(...), request: Re
     Decouples big downloads from the HTTP request lifetime (no more client timeouts).
     Poll /models/download-status/{job_id} for progress."""
     _require_api_token(request)
-    model_name = _resolve_model_key(model_name)
     if model_name not in AVAILABLE_MODELS:
         raise HTTPException(status_code=404, detail=f"Model {model_name} not found")
     if not AVAILABLE_MODELS[model_name].get("available", True):
         raise HTTPException(status_code=400, detail=f"Model {model_name} is not yet available")
 
     # already on disk -> short-circuit, no job needed (an ncnn model is its .param/.bin pair)
-    if (ncnn_missing_files_message(model_name) is None
+    if (ncnn_model_present(model_name)
             if AVAILABLE_MODELS[model_name].get("type") == "ncnn"
             else get_model_path(model_name).exists()):
         return {"status": "completed", "model": model_name, "job_id": None, "already_present": True}
@@ -5471,7 +4655,6 @@ async def load_model_endpoint(
 ):
     """Load a model into memory. Optionally specify GPU device index."""
     _require_api_token(request)
-    model_name = _resolve_model_key(model_name)
     if gpu_device_id is not None and (gpu_device_id < 0 or gpu_device_id > 99):
         raise HTTPException(status_code=400, detail="gpu_device_id must be 0-99")
 
@@ -5486,20 +4669,12 @@ async def load_model_endpoint(
 
     model_path = get_model_path(model_name)
 
-    # Auto-download the model if it is not present. An ncnn model without a verified source
-    # has to be supplied by hand, so name the missing files.
-    if model_info.get("type") == "ncnn":
-        problem = ncnn_missing_files_message(model_name)
-        if problem and not model_info.get("ncnn_files"):
-            raise HTTPException(status_code=409, detail=problem)
-        missing = bool(problem)
-    else:
-        missing = not model_path.exists()
-    if missing:
+    present = ncnn_model_present(model_name) if model_info.get("type") == "ncnn" else model_path.exists()
+    if not present:
         logger.info(f"Model {model_name} not downloaded — auto-downloading...")
         dl_success = await download_model(model_name)
         if not dl_success:
-            raise HTTPException(status_code=500, detail=f"Failed to auto-download model {model_name}")
+            raise HTTPException(status_code=500, detail=f"Failed to download model {model_name}: {_download_errors.get(model_name)}")
 
     # Save previous GPU state for rollback on failure
     prev_use_gpu = state.use_gpu
@@ -5517,7 +4692,7 @@ async def load_model_endpoint(
         state.use_gpu = prev_use_gpu
         state.gpu_device_id = prev_device_id
         logger.error(f"Model load failed: {state.last_load_error}")
-        raise HTTPException(status_code=500, detail="Failed to load model. Check server logs for details.")
+        raise HTTPException(status_code=500, detail=f"Failed to load model {model_name}: {state.last_load_error}")
 
     _invalidate_models_cache()
     return {
@@ -5534,9 +4709,11 @@ async def load_model_endpoint(
 async def upscale_endpoint(
     request: Request,
     file: UploadFile = File(...),
-    scale: int = Form(2)
+    scale: int = Form(2),
+    faces: str = Form("")
 ):
-    """Upscale an image. Scale is determined by the loaded model; the scale parameter is validated for consistency."""
+    """Upscale an image. Scale is determined by the loaded model; the scale parameter is validated for consistency.
+    `faces` names the model that restores the faces in the result."""
     _require_api_token(request)
     _check_circuit_breaker(request)
 
@@ -5552,6 +4729,11 @@ async def upscale_endpoint(
         model_scale = state.cv_model_scale
     if scale != model_scale:
         logger.warning(f"Requested scale={scale} differs from loaded model scale={model_scale}. Using model's native scale={model_scale}.")
+
+    if faces and state.face_restore_model_name != faces:
+        async with _face_model_loading:  # the first frames of a film arrive together
+            if state.face_restore_model_name != faces:
+                await _load_face_model(faces)
 
     # Capture semaphore reference so release always targets the same instance
     # (protects against /config recreating the semaphore mid-request)
@@ -5579,11 +4761,13 @@ async def upscale_endpoint(
 
         # Upscale in thread pool to not block async
         loop = asyncio.get_running_loop()
-        result = await loop.run_in_executor(_cpu_executor, upscale_image, image_bytes)
+        # Packing a frame as PNG takes longer than many models, so video jobs ask for BMP.
+        kind = "bmp" if "image/bmp" in request.headers.get("accept", "") else "png"
+        result = await loop.run_in_executor(_cpu_executor, upscale_image, image_bytes, f".{kind}", bool(faces))
 
         duration_ms = (time.time() - start_time) * 1000
         _record_success(model_name, duration_ms)
-        return Response(content=result, media_type="image/png")
+        return Response(content=result, media_type=f"image/{kind}")
 
     except HTTPException:
         raise
@@ -5757,8 +4941,6 @@ async def upscale_frame_endpoint(request: Request):
 
         duration_ms = (time.time() - start_time) * 1000
         _record_success(model_name, duration_ms)
-        with _processing_count_lock:
-            state.total_frames_processed += 1
         return Response(content=buffer.tobytes(), media_type="image/jpeg")
 
     except HTTPException:
@@ -5768,118 +4950,6 @@ async def upscale_frame_endpoint(request: Request):
         logger.error(f"Frame upscale failed: {e}")
         raise HTTPException(status_code=500, detail="Frame upscaling failed")
     finally:
-        if acquired:
-            with _processing_count_lock:
-                state.processing_count -= 1
-            sem.release()
-
-
-@app.post("/upscale-video-chunk")
-async def upscale_video_chunk(request: Request):
-    """Multi-frame upscaling: receives N PNG frames, returns upscaled center frame."""
-    _require_api_token(request)
-    _check_circuit_breaker(request)
-
-    if state.current_model is None:
-        raise HTTPException(status_code=400, detail="No model loaded")
-
-    # Read expected_frames under model lock for consistency with the loaded model
-    with _model_lock:
-        expected_frames = min(state.current_model_input_frames, MAX_INPUT_FRAMES)
-
-    # Capture semaphore reference for safe release
-    sem = _upscale_semaphore
-    acquired = False
-    # See /upscale for explanation of why we avoid asyncio.wait_for(timeout=0)
-    if sem is None or sem._value <= 0:
-        raise HTTPException(status_code=503, detail="Busy", headers={"Retry-After": "1"})
-    await sem.acquire()
-    acquired = True
-    with _processing_count_lock:
-        state.processing_count += 1
-
-    start_time = time.time()
-    model_name = state.current_model or "unknown"
-    form = None
-    try:
-        # Parse multipart form
-        form = await request.form()
-        try:
-            reject_realtime_hdr(transfer=str(form.get("transfer", request.headers.get("X-Color-Transfer", ""))))
-        except ValueError as error:
-            raise HTTPException(status_code=422, detail=str(error))
-        frame_files = []
-        for i in range(expected_frames):
-            key = f"frame_{i}"
-            if key not in form:
-                raise HTTPException(status_code=400, detail=f"Missing {key}. Expected {expected_frames} frames.")
-            frame_files.append(form[key])
-
-        # Read all frames
-        frames = []
-        for ff in frame_files:
-            data = await ff.read()
-            try:
-                reject_realtime_hdr(data)
-            except ValueError as error:
-                raise HTTPException(status_code=422, detail=str(error))
-            img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
-            if img is None:
-                raise HTTPException(status_code=400, detail="Invalid image data")
-            h, w = img.shape[:2]
-            if h * w > MAX_IMAGE_PIXELS:
-                raise HTTPException(status_code=413, detail=f"Image too large: {w}x{h}")
-            frames.append(img)
-
-        # If single-frame model loaded, transparent fallback: upscale center frame only
-        if expected_frames == 1:
-            center = frames[len(frames) // 2]
-            loop = asyncio.get_running_loop()
-            result = await loop.run_in_executor(_cpu_executor, upscale_image_array, center)
-        else:
-            # Scene-change detection: check consecutive frame pairs for abrupt
-            # changes.  If any pair crosses the threshold the multi-frame model
-            # would blend frames from different scenes, producing ghosting
-            # artifacts.  Fall back to single-frame upscaling for the center
-            # frame in that case.
-            scene_change_detected = False
-            if SCENE_CHANGE_THRESHOLD < 1.0:
-                for i in range(len(frames) - 1):
-                    if detect_scene_change(frames[i], frames[i + 1], SCENE_CHANGE_THRESHOLD):
-                        scene_change_detected = True
-                        logger.info(
-                            "Scene change detected between frame_%d and frame_%d "
-                            "(threshold=%.2f). Falling back to single-frame upscaling.",
-                            i, i + 1, SCENE_CHANGE_THRESHOLD,
-                        )
-                        break
-
-            if scene_change_detected:
-                center = frames[len(frames) // 2]
-                loop = asyncio.get_running_loop()
-                result = await loop.run_in_executor(_cpu_executor, upscale_image_array, center)
-            else:
-                loop = asyncio.get_running_loop()
-                result = await loop.run_in_executor(_cpu_executor, upscale_multiframe, frames)
-
-        # Encode as PNG
-        _, buffer = cv2.imencode('.png', result)
-
-        duration_ms = (time.time() - start_time) * 1000
-        _record_success(model_name, duration_ms)
-        with _processing_count_lock:
-            state.total_frames_processed += expected_frames
-        return Response(content=buffer.tobytes(), media_type="image/png")
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        _record_failure(model_name)
-        logger.error(f"Multi-frame upscale error: {e}")
-        raise HTTPException(status_code=500, detail="Multi-frame upscaling failed")
-    finally:
-        if form is not None:
-            await form.close()
         if acquired:
             with _processing_count_lock:
                 state.processing_count -= 1
@@ -5930,175 +5000,6 @@ def _run_frame_benchmark(width: int, height: int) -> dict:
         "output_width": width * (state.onnx_model_scale if state.current_model_type == "onnx" else (state.ncnn_model_scale if state.current_model_type == "ncnn" else state.cv_model_scale)),
         "output_height": height * (state.onnx_model_scale if state.current_model_type == "onnx" else (state.ncnn_model_scale if state.current_model_type == "ncnn" else state.cv_model_scale))
     }
-
-
-class _SlotStreamingResponse(StreamingResponse):
-    """Gives the concurrency slot back however the response ends. The generator did it after its
-    last frame, so every viewer who closed the tab mid-stream kept a slot for good, and after
-    max_concurrent of them the service answered 429 until it was restarted."""
-
-    def __init__(self, content, release, **kwargs):
-        super().__init__(content, **kwargs)
-        self._release = release
-
-    async def __call__(self, scope, receive, send):
-        try:
-            await super().__call__(scope, receive, send)
-        finally:
-            self._release()
-
-
-@app.post("/upscale-stream")
-async def upscale_stream(request: Request):
-    """Stream-based upscaling for real-time playback.
-    Accepts raw video frames as a continuous stream, upscales each frame,
-    and returns upscaled frames as a streaming response.
-
-    Headers:
-    - X-Frame-Width: input frame width
-    - X-Frame-Height: input frame height
-    - X-Frame-Format: 'rgb24' or 'bgr24' (default bgr24)
-    - X-Target-FPS: target FPS for rate limiting (default 30)
-
-    Input: raw frame bytes (width * height * 3 per frame)
-    Output: streaming response with upscaled raw frames
-    """
-    _require_api_token(request)
-    _check_circuit_breaker(request)
-
-    if state.cv_model is None and state.onnx_session is None and state.ncnn_upscaler is None:
-        raise HTTPException(status_code=400, detail="No model loaded")
-
-    # Validate headers BEFORE acquiring semaphore to prevent leaks on bad input
-    try:
-        frame_width = int(request.headers.get("X-Frame-Width", "0"))
-        frame_height = int(request.headers.get("X-Frame-Height", "0"))
-    except (ValueError, TypeError):
-        raise HTTPException(status_code=400, detail="Invalid X-Frame-Width or X-Frame-Height header")
-
-    if frame_width <= 0 or frame_height <= 0:
-        raise HTTPException(status_code=400, detail="X-Frame-Width and X-Frame-Height must be positive integers")
-
-    if frame_width > 3840 or frame_height > 2160:
-        raise HTTPException(status_code=400, detail="Input resolution too high for real-time streaming (max 3840x2160)")
-
-    frame_format = request.headers.get("X-Frame-Format", "bgr24").lower()
-    if frame_format not in ("rgb24", "bgr24"):
-        raise HTTPException(status_code=400, detail="X-Frame-Format must be 'rgb24' or 'bgr24'")
-
-    try:
-        target_fps = float(request.headers.get("X-Target-FPS", "30"))
-    except (ValueError, TypeError):
-        target_fps = 30.0
-    target_fps = max(1.0, min(target_fps, 120.0))
-
-    # Acquire concurrency semaphore AFTER validation (prevents leak on bad headers)
-    sem = _upscale_semaphore
-    if sem is None or sem._value <= 0:
-        raise HTTPException(status_code=429, detail="Too many concurrent requests", headers={"Retry-After": "1"})
-    await sem.acquire()
-    with _processing_count_lock:
-        state.processing_count += 1
-
-    frame_size = frame_width * frame_height * 3
-    min_frame_interval = 1.0 / target_fps
-
-    # Capture model state once under lock for the duration of the stream
-    with _model_lock:
-        local_state = {
-            "model_type": state.current_model_type,
-            "cv_model": state.cv_model,
-            "scale": (state.onnx_model_scale if state.current_model_type == "onnx"
-                      else state.ncnn_model_scale if state.current_model_type == "ncnn"
-                      else state.cv_model_scale),
-            "even_input": state.onnx_even_input,
-        }
-        onnx_session = state.onnx_session
-
-    _realtime_stats.reset()
-    model_name = state.current_model or "unknown"
-
-    max_buffer_bytes = frame_size * 10  # Cap: at most 10 buffered frames to prevent OOM
-
-    async def frame_generator():
-        """Read raw frames from request body stream and yield upscaled frames."""
-        buffer = bytearray()
-        frames_ok = 0
-
-        async for chunk in request.stream():
-            buffer.extend(chunk)
-
-            # OOM protection: drop oldest frames if buffer grows too large
-            while len(buffer) > max_buffer_bytes + frame_size:
-                del buffer[:frame_size]
-                _realtime_stats.record_drop()
-
-            # Process all complete frames in the buffer
-            while len(buffer) >= frame_size:
-                raw_frame = bytes(buffer[:frame_size])
-                del buffer[:frame_size]
-
-                frame_start = time.time()
-
-                try:
-                    # Decode raw bytes to numpy array
-                    frame = np.frombuffer(raw_frame, dtype=np.uint8).reshape((frame_height, frame_width, 3))
-
-                    # Convert RGB to BGR if needed (OpenCV uses BGR internally)
-                    if frame_format == "rgb24":
-                        frame = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
-
-                    # Upscale with real-time optimized path
-                    upscaled = await upscale_frame_realtime(frame, onnx_session, local_state)
-
-                    # Convert back to requested format for output
-                    if frame_format == "rgb24":
-                        upscaled = cv2.cvtColor(upscaled, cv2.COLOR_BGR2RGB)
-
-                    duration = time.time() - frame_start
-                    _realtime_stats.record_frame(duration)
-                    frames_ok += 1
-
-                    # Rate limiting: if we processed faster than target FPS, yield immediately
-                    # (the consumer controls the actual playback rate)
-                    yield upscaled.tobytes()
-
-                    # Adaptive frame dropping: if processing is too slow, skip buffered frames
-                    if duration > min_frame_interval * 2 and len(buffer) >= frame_size:
-                        # Drop one frame to catch up — yield last good frame to keep consumer aligned
-                        del buffer[:frame_size]
-                        _realtime_stats.record_drop()
-                        yield upscaled.tobytes()  # Duplicate last frame to maintain alignment
-                        logger.debug("Dropped frame to maintain real-time pace (%.1fms per frame)", duration * 1000)
-
-                except Exception as exc:
-                    logger.error("Real-time frame upscale failed: %s", exc)
-                    _realtime_stats.record_drop()
-                    # Yield empty frame marker (all zeros) so consumer knows a frame was skipped
-                    continue
-
-        # Log final stats
-        stats = _realtime_stats.snapshot()
-        logger.info(
-            "Stream ended: %d frames processed, %d dropped, avg %.1fms/frame, %.1f FPS",
-            stats["frames_processed"], stats["dropped_frames"],
-            stats["avg_frame_ms"], stats["current_fps"]
-        )
-        if frames_ok > 0:
-            _record_success(model_name, stats["total_time_s"] * 1000)
-
-    def release_slot():
-        with _processing_count_lock:
-            state.processing_count -= 1
-        sem.release()
-
-    return _SlotStreamingResponse(frame_generator(), release_slot, media_type="application/octet-stream")
-
-
-@app.get("/realtime-stats")
-async def realtime_stats_endpoint():
-    """Return current real-time upscaling performance stats."""
-    return _realtime_stats.snapshot()
 
 
 @app.get("/benchmark-frame")
@@ -6271,11 +5172,10 @@ async def prometheus_metrics():
 # ============================================================
 
 def _record_success(model_name: str, duration_ms: float):
-    """Record a successful job for metrics and health tracking.
-    Note: total_frames_processed is NOT incremented here — each endpoint
-    controls its own frame count (1 for single-frame, N for multi-frame)."""
+    """Record a finished picture for metrics and health tracking."""
     with _circuit_lock:
         state.total_jobs += 1
+        state.total_frames_processed += 1
         state.total_processing_time_ms += duration_ms
         state.last_job_time_ms = duration_ms
         state.consecutive_failures = 0
@@ -6396,7 +5296,6 @@ async def health_detailed():
             "loaded": state.current_model is not None,
             "name": state.current_model,
             "type": state.current_model_type,
-            "input_frames": state.current_model_input_frames,
             "last_error": bool(state.last_load_error)
         },
         "metrics": {
@@ -6444,7 +5343,7 @@ async def models_disk_usage():
 
 def _models_in_use() -> set:
     """Every model with a live session, not only the upscaler."""
-    names = {state.current_model, state.rife_model_name, state.face_restore_model_name, state.detector_model_name}
+    names = {state.current_model, state.face_restore_model_name, state.detector_model_name}
     return {name for name in names if name}
 
 
@@ -6516,201 +5415,35 @@ async def models_cleanup(max_age_days: int = 30, dry_run: bool = True, request: 
     }
 
 
-# ============================================================
-# === Frame Interpolation (RIFE) ===
-# ============================================================
-
-@app.post("/interpolate-frames")
-async def interpolate_frames(request: Request):
-    """Interpolate a new frame between two input frames using RIFE.
-
-    Accepts multipart form with 'frame1' and 'frame2' as PNG images.
-    Optional 'model' string to select RIFE variant (default 'rife-v4.9').
-    Optional 'timestep' float (0.0-1.0, default 0.5 for midpoint).
-    Returns the interpolated frame as PNG.
-    """
-    _require_api_token(request)
-    _check_circuit_breaker(request)
-
-    if not ONNX_AVAILABLE:
-        raise HTTPException(status_code=500, detail="ONNX Runtime not available — frame interpolation requires ONNX")
-
-    # Parse multipart form
-    form = await request.form()
-
-    frame1_file = form.get("frame1")
-    frame2_file = form.get("frame2")
-    if frame1_file is None or frame2_file is None:
-        raise HTTPException(status_code=400, detail="Both 'frame1' and 'frame2' files are required")
-
-    timestep_raw = form.get("timestep", "0.5")
-    try:
-        timestep = float(timestep_raw)
-    except (ValueError, TypeError):
-        raise HTTPException(status_code=400, detail="timestep must be a float between 0.0 and 1.0")
-    if not 0.0 <= timestep <= 1.0:
-        raise HTTPException(status_code=400, detail="timestep must be between 0.0 and 1.0")
-
-    model_name = _resolve_model_key(str(form.get("model", "rife-v4.9")))
-    if model_name not in AVAILABLE_MODELS:
-        raise HTTPException(status_code=400, detail=f"Unknown model: {model_name}")
-    if AVAILABLE_MODELS[model_name].get("category") != "interpolation":
-        raise HTTPException(status_code=400, detail=f"Model {model_name} is not an interpolation model")
-
-    # v1.8.2 — experimental/self-host interpolation archs (IFRNet/CAIN) have no verified
-    # public ONNX to auto-download. If the user hasn't placed one in the models dir, return a
-    # clear 501 instead of a confusing 404 download failure. They run fine once self-hosted —
-    # the interpolation engine is architecture-adaptive (RIFE / IFRNet / CAIN).
-    if AVAILABLE_MODELS[model_name].get("self_host") and not get_model_path(model_name).exists():
-        raise HTTPException(
-            status_code=501,
-            detail=f"Model {model_name} is experimental/self-host: place its ONNX export in the models directory "
-                   f"(no verified public download yet)."
-        )
-
-    # Read frame data
-    frame1_bytes = await frame1_file.read()
-    frame2_bytes = await frame2_file.read()
-    if not frame1_bytes or not frame2_bytes:
-        raise HTTPException(status_code=400, detail="Empty frame data")
-    if len(frame1_bytes) > MAX_UPLOAD_BYTES or len(frame2_bytes) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail=f"Frame too large (max {MAX_UPLOAD_BYTES} bytes)")
-
-    # Decode frames
-    nparr1 = np.frombuffer(frame1_bytes, np.uint8)
-    nparr2 = np.frombuffer(frame2_bytes, np.uint8)
-    img1 = cv2.imdecode(nparr1, cv2.IMREAD_COLOR)
-    img2 = cv2.imdecode(nparr2, cv2.IMREAD_COLOR)
-    if img1 is None or img2 is None:
-        raise HTTPException(status_code=400, detail="Failed to decode one or both frames")
-
-    h1, w1 = img1.shape[:2]
-    if h1 * w1 > MAX_IMAGE_PIXELS:
-        raise HTTPException(status_code=413, detail=f"Image too large: {w1}x{h1}")
-    h2, w2 = img2.shape[:2]
-    if h2 * w2 > MAX_IMAGE_PIXELS:
-        raise HTTPException(status_code=413, detail=f"Image too large: {w2}x{h2}")
-
-    if img1.shape != img2.shape:
-        raise HTTPException(status_code=400, detail=f"Frame dimensions must match: frame1={img1.shape}, frame2={img2.shape}")
-
-    # Load RIFE model if not already loaded or if a different model is requested
-    with _model_lock:
-        needs_load = state.rife_session is None or state.rife_model_name != model_name
-
-    if needs_load:
-        # Auto-download if not present
-        model_path = get_model_path(model_name)
-        if not model_path.exists():
-            logger.info(f"RIFE model {model_name} not downloaded — auto-downloading...")
-            dl_success = await download_model(model_name)
-            if not dl_success:
-                raise HTTPException(status_code=500, detail=f"Failed to auto-download RIFE model {model_name}")
-
-        loop = asyncio.get_running_loop()
-        loaded = await loop.run_in_executor(None, load_rife_model, model_name)
-        if not loaded:
-            raise HTTPException(status_code=500, detail=f"Failed to load RIFE model {model_name}")
-
-    # Capture session under lock
-    with _model_lock:
-        session = state.rife_session
-    if session is None:
-        raise HTTPException(status_code=500, detail="RIFE model session not available")
-
-    # Run interpolation in executor to avoid blocking the event loop
-    start_time = time.time()
-    model_key = state.rife_model_name or model_name
-    try:
-        loop = asyncio.get_running_loop()
-        result = await loop.run_in_executor(
-            _cpu_executor, interpolate_frame_rife, img1, img2, session, timestep
-        )
-
-        # Encode result as PNG
-        success, buffer = cv2.imencode('.png', result)
-        if not success:
-            raise HTTPException(status_code=500, detail="Failed to encode interpolated frame")
-
-        duration_ms = (time.time() - start_time) * 1000
-        _record_success(model_key, duration_ms)
-        logger.info(f"Frame interpolation completed in {duration_ms:.1f}ms (model={model_key}, timestep={timestep})")
-
-        return Response(content=buffer.tobytes(), media_type="image/png")
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        _record_failure(model_key)
-        logger.error(f"Frame interpolation failed: {e}")
-        raise HTTPException(status_code=500, detail="Frame interpolation failed")
-
-
-@app.get("/interpolation/status")
-async def interpolation_status():
-    """Show the status of the RIFE frame interpolation model."""
-    with _model_lock:
-        rife_loaded = state.rife_loaded
-        rife_model = state.rife_model_name
-        rife_session = state.rife_session
-
-    # Gather available interpolation models
-    interpolation_models = []
-    for model_id, info in AVAILABLE_MODELS.items():
-        if info.get("category") == "interpolation":
-            model_path = get_model_path(model_id)
-            interpolation_models.append({
-                "id": model_id,
-                "name": info["name"],
-                "description": info["description"],
-                "downloaded": model_path.exists(),
-                "loaded": rife_model == model_id,
-                "available": info.get("available", True)
-            })
-
-    providers = []
-    if rife_session is not None:
-        try:
-            providers = rife_session.get_providers()
-        except Exception as e:
-            logger.warning(f"Failed to get RIFE session providers: {e}")
-            providers = ["unknown"]
-
-    return {
-        "interpolation_available": ONNX_AVAILABLE,
-        "model_loaded": rife_loaded and rife_session is not None,
-        "current_model": rife_model,
-        "providers": providers,
-        "models": interpolation_models
-    }
-
-
 # ══════════════════════════════════════════════════════════════════════════════
 # Feature: Face Restoration (v1.6.1.7 — GFPGAN / CodeFormer)
 # ══════════════════════════════════════════════════════════════════════════════
 
-@app.post("/face-restore/load")
-async def face_restore_load_endpoint(model_name: str = Form("gfpgan-v1.4"), request: Request = None):
-    """Load a face-restore model (GFPGAN or CodeFormer) into memory."""
-    _require_api_token(request)
+async def _load_face_model(model_name: str) -> dict:
+    """Load a face model, download it first if necessary."""
+    loop = asyncio.get_running_loop()
     try:
-        loop = asyncio.get_running_loop()
-        result = await loop.run_in_executor(None, load_face_restore_model, model_name)
-        return result
-    except FileNotFoundError as e:
-        # Auto-download on first load, same pattern as RIFE
-        logger.info(f"Face-restore model {model_name} not downloaded — auto-downloading...")
-        dl_success = await download_model(model_name)
-        if not dl_success:
-            raise HTTPException(status_code=404, detail=str(e))
-        loop = asyncio.get_running_loop()
-        result = await loop.run_in_executor(None, load_face_restore_model, model_name)
-        return result
+        try:
+            return await loop.run_in_executor(None, load_face_restore_model, model_name)
+        except FileNotFoundError as e:
+            logger.info(f"Face-restore model {model_name} not downloaded — auto-downloading...")
+            if not await download_model(model_name):
+                raise HTTPException(status_code=404, detail=str(e))
+            return await loop.run_in_executor(None, load_face_restore_model, model_name)
+    except HTTPException:
+        raise
     except (ValueError, RuntimeError) as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error(f"Face-restore model load failed: {e}")
         raise HTTPException(status_code=500, detail="Face-restore model load failed")
+
+
+@app.post("/face-restore/load")
+async def face_restore_load_endpoint(model_name: str = Form("gfpgan-v1.4"), request: Request = None):
+    """Load a face-restore model (GFPGAN or CodeFormer) into memory."""
+    _require_api_token(request)
+    return await _load_face_model(model_name)
 
 
 @app.post("/face-restore/unload")
@@ -6770,7 +5503,6 @@ async def load_detector_endpoint(request: Request, model_name: str = Form(...), 
     _require_api_token(request)
     if not ONNX_AVAILABLE or ort is None:
         raise HTTPException(status_code=503, detail="ONNX Runtime not available - object masking disabled")
-    model_name = _resolve_model_key(model_name)
     path = get_model_path(model_name)
     if not path.exists():
         raise HTTPException(
@@ -6955,403 +5687,6 @@ async def face_restore_frame_endpoint(request: Request):
         "X-Face-Model": state.face_restore_model_name or "unknown"
     }
     return Response(content=buffer.tobytes(), media_type="image/jpeg", headers=headers)
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-# Feature: Quality Metrics (PSNR / SSIM)
-# ══════════════════════════════════════════════════════════════════════════════
-
-def compute_quality_metrics(original: np.ndarray, upscaled: np.ndarray) -> dict:
-    """Compute PSNR and SSIM between original (resized to match) and upscaled image.
-
-    The original is upscaled with bicubic interpolation to the same size as the
-    AI-upscaled image so both can be compared pixel-by-pixel.
-
-    Returns dict with psnr_db, ssim, improvement_estimate.
-    """
-    if original is None or upscaled is None:
-        return {"error": "missing input"}
-
-    # Resize original to match upscaled dimensions using bicubic
-    h, w = upscaled.shape[:2]
-    original_resized = cv2.resize(original, (w, h), interpolation=cv2.INTER_CUBIC)
-
-    # Convert to grayscale for SSIM (standard practice)
-    gray_orig = cv2.cvtColor(original_resized, cv2.COLOR_BGR2GRAY).astype(np.float64)
-    gray_upsc = cv2.cvtColor(upscaled, cv2.COLOR_BGR2GRAY).astype(np.float64)
-
-    # PSNR
-    mse = np.mean((gray_orig - gray_upsc) ** 2)
-    if mse == 0:
-        psnr = float("inf")
-    else:
-        psnr = 10.0 * np.log10((255.0 ** 2) / mse)
-
-    # SSIM (simplified implementation — matches scikit-image for 8-bit grayscale)
-    C1 = (0.01 * 255) ** 2
-    C2 = (0.03 * 255) ** 2
-
-    mu_x = cv2.GaussianBlur(gray_orig, (11, 11), 1.5)
-    mu_y = cv2.GaussianBlur(gray_upsc, (11, 11), 1.5)
-
-    sigma_x2 = cv2.GaussianBlur(gray_orig ** 2, (11, 11), 1.5) - mu_x ** 2
-    sigma_y2 = cv2.GaussianBlur(gray_upsc ** 2, (11, 11), 1.5) - mu_y ** 2
-    sigma_xy = cv2.GaussianBlur(gray_orig * gray_upsc, (11, 11), 1.5) - mu_x * mu_y
-
-    ssim_map = ((2 * mu_x * mu_y + C1) * (2 * sigma_xy + C2)) / \
-               ((mu_x ** 2 + mu_y ** 2 + C1) * (sigma_x2 + sigma_y2 + C2))
-    ssim = float(np.mean(ssim_map))
-
-    return {
-        "psnr_db": round(psnr, 2) if psnr != float("inf") else 999.0,
-        "ssim": round(ssim, 4),
-        "mse": round(mse, 2),
-    }
-
-
-@app.post("/quality-metrics", tags=["Quality"])
-async def quality_metrics_endpoint(
-    request: Request,
-    file: UploadFile = File(...),
-):
-    """Upload an image, upscale it, and return quality metrics (PSNR, SSIM)
-    comparing bicubic-upscaled original vs AI-upscaled result.
-
-    Configurable via ENABLE_QUALITY_METRICS env var."""
-    _require_api_token(request)
-    if not ENABLE_QUALITY_METRICS:
-        raise HTTPException(status_code=403, detail="Quality metrics disabled (ENABLE_QUALITY_METRICS=false)")
-
-    data = await file.read()
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="Image too large")
-
-    arr = np.frombuffer(data, np.uint8)
-    original = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-    if original is None:
-        raise HTTPException(status_code=400, detail="Invalid image")
-    if original.shape[0] * original.shape[1] > MAX_IMAGE_PIXELS:
-        raise HTTPException(status_code=400, detail="Image dimensions too large")
-
-    # Upscale
-    try:
-        upscaled = upscale_image_array(original)
-    except ModelNotReadyError:
-        raise HTTPException(status_code=503, detail="No model loaded")
-
-    metrics = compute_quality_metrics(original, upscaled)
-    return JSONResponse(metrics)
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-# Feature: Film Grain Management
-# ══════════════════════════════════════════════════════════════════════════════
-
-def remove_grain(img: np.ndarray, strength: int = 5) -> np.ndarray:
-    """Remove film grain / noise using non-local means denoising.
-
-    Args:
-        img: BGR uint8 image.
-        strength: Filter strength (1-30). Higher = more denoising.
-    """
-    # fastNlMeansDenoisingColored is effective for grain removal
-    return cv2.fastNlMeansDenoisingColored(img, None, strength, strength, 7, 21)
-
-
-def add_grain(img: np.ndarray, intensity: float = 5.0) -> np.ndarray:
-    """Add synthetic film grain (Gaussian noise) back to upscaled image.
-
-    Args:
-        img: BGR uint8 image.
-        intensity: Standard deviation of Gaussian noise (0-50).
-    """
-    if intensity <= 0:
-        return img
-    noise = np.random.normal(0, intensity, img.shape).astype(np.float32)
-    result = np.clip(img.astype(np.float32) + noise, 0, 255).astype(np.uint8)
-    return result
-
-
-@app.post("/process-grain", tags=["Grain"])
-async def process_grain_endpoint(
-    request: Request,
-    file: UploadFile = File(...),
-    action: str = Form("remove"),
-    strength: int = Form(5),
-    intensity: float = Form(0.0),
-):
-    """Film grain management: remove grain before upscaling or add grain after.
-
-    Args:
-        action: "remove" (denoise) or "add" (re-grain) or "both" (remove, upscale, re-add).
-        strength: Denoise strength 1-30 (for remove/both).
-        intensity: Grain noise intensity 0-50 (for add/both).
-
-    Configurable via ENABLE_GRAIN_MANAGEMENT env var."""
-    _require_api_token(request)
-    if not ENABLE_GRAIN_MANAGEMENT:
-        raise HTTPException(status_code=403, detail="Grain management disabled (ENABLE_GRAIN_MANAGEMENT=false)")
-
-    data = await file.read()
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="Image too large")
-
-    arr = np.frombuffer(data, np.uint8)
-    img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-    if img is None:
-        raise HTTPException(status_code=400, detail="Invalid image")
-    if img.shape[0] * img.shape[1] > MAX_IMAGE_PIXELS:
-        raise HTTPException(status_code=400, detail="Image dimensions too large")
-
-    strength = max(1, min(30, strength))
-    intensity = max(0.0, min(50.0, intensity))
-
-    if action == "remove":
-        result = remove_grain(img, strength)
-    elif action == "add":
-        result = add_grain(img, intensity)
-    elif action == "both":
-        # Remove grain → upscale → re-add grain
-        denoised = remove_grain(img, strength)
-        try:
-            upscaled = upscale_image_array(denoised)
-        except ModelNotReadyError:
-            raise HTTPException(status_code=503, detail="No model loaded")
-        result = add_grain(upscaled, intensity) if intensity > 0 else upscaled
-    else:
-        raise HTTPException(status_code=400, detail="action must be 'remove', 'add', or 'both'")
-
-    _, encoded = cv2.imencode(".png", result)
-    return Response(content=encoded.tobytes(), media_type="image/png")
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-# Feature: Face Enhancement (GFPGAN-style via ONNX)
-# ══════════════════════════════════════════════════════════════════════════════
-
-# Face detection + enhancement state
-_face_cascade = None
-_face_cascade_lock = threading.Lock()
-_face_enhance_session = None
-_face_enhance_lock = threading.Lock()
-
-
-def _get_face_cascade():
-    """Lazy-load OpenCV's Haar cascade for face detection (thread-safe)."""
-    global _face_cascade
-    if _face_cascade is None:
-        with _face_cascade_lock:
-            if _face_cascade is None:  # Double-check after lock
-                cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-                _face_cascade = cv2.CascadeClassifier(cascade_path)
-    return _face_cascade
-
-
-def detect_faces(img: np.ndarray, min_size: int = 48) -> list:
-    """Detect faces in an image using Haar cascades.
-
-    Returns list of (x, y, w, h) rectangles.
-    """
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    cascade = _get_face_cascade()
-    faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(min_size, min_size))
-    return faces if len(faces) > 0 else []
-
-
-def enhance_face_region(face_img: np.ndarray, strength: float = 0.7) -> np.ndarray:
-    """Enhance a cropped face region.
-
-    Uses bilateral filtering + detail enhancement for sharpening.
-    If a GFPGAN ONNX model is loaded, uses neural enhancement instead.
-
-    Args:
-        face_img: BGR uint8 face crop.
-        strength: Blend ratio between original (0.0) and enhanced (1.0).
-    """
-    # Copy session reference under lock; run inference outside to allow concurrency
-    with _face_enhance_lock:
-        session = _face_enhance_session
-
-    if session is not None and ONNX_AVAILABLE:
-        try:
-            # GFPGAN ONNX inference: resize to 512x512, normalize, run, denormalize
-            h, w = face_img.shape[:2]
-            input_face = cv2.resize(face_img, (512, 512))
-            input_face = input_face.astype(np.float32) / 255.0
-            input_face = np.transpose(input_face, (2, 0, 1))[np.newaxis, ...]
-
-            input_name = session.get_inputs()[0].name
-            output_name = session.get_outputs()[0].name
-            output = session.run([output_name], {input_name: input_face})[0]
-
-            output = np.squeeze(output, axis=0)
-            output = np.transpose(output, (1, 2, 0))
-            output = np.clip(output * 255.0, 0, 255).astype(np.uint8)
-            enhanced = cv2.resize(output, (w, h))
-        except Exception as e:
-            logger.warning(f"Face enhance ONNX inference failed, using fallback: {e}")
-            enhanced = _enhance_face_fallback(face_img)
-    else:
-        enhanced = _enhance_face_fallback(face_img)
-
-    # Blend original and enhanced based on strength
-    blended = cv2.addWeighted(face_img, 1.0 - strength, enhanced, strength, 0)
-    return blended
-
-
-def _enhance_face_fallback(face_img: np.ndarray) -> np.ndarray:
-    """Classical face enhancement: bilateral filter + unsharp mask."""
-    # Bilateral filter preserves edges while smoothing skin
-    smooth = cv2.bilateralFilter(face_img, 9, 75, 75)
-    # Detail enhancement via unsharp mask
-    gaussian = cv2.GaussianBlur(smooth, (0, 0), 3)
-    enhanced = cv2.addWeighted(smooth, 1.5, gaussian, -0.5, 0)
-    return enhanced
-
-
-def enhance_faces_in_image(img: np.ndarray, strength: float = 0.7) -> tuple:
-    """Detect and enhance all faces in an image.
-
-    Returns (enhanced_image, face_count).
-    """
-    faces = detect_faces(img)
-    if len(faces) == 0:
-        return img, 0
-
-    result = img.copy()
-    for (x, y, w, h) in faces:
-        # Expand bounding box by 20% for better context
-        pad_x = int(w * 0.2)
-        pad_y = int(h * 0.2)
-        x1 = max(0, x - pad_x)
-        y1 = max(0, y - pad_y)
-        x2 = min(img.shape[1], x + w + pad_x)
-        y2 = min(img.shape[0], y + h + pad_y)
-
-        face_crop = result[y1:y2, x1:x2].copy()
-        enhanced = enhance_face_region(face_crop, strength)
-
-        # Create a soft mask for blending (avoid hard edges)
-        mask = np.zeros((y2 - y1, x2 - x1), dtype=np.float32)
-        cv2.ellipse(mask, ((x2 - x1) // 2, (y2 - y1) // 2),
-                    ((x2 - x1) // 2, (y2 - y1) // 2), 0, 0, 360, 1.0, -1)
-        mask = cv2.GaussianBlur(mask, (15, 15), 5)
-        mask_3c = np.stack([mask] * 3, axis=-1)
-
-        blended = (enhanced * mask_3c + result[y1:y2, x1:x2] * (1 - mask_3c)).astype(np.uint8)
-        result[y1:y2, x1:x2] = blended
-
-    return result, len(faces)
-
-
-@app.post("/enhance-faces", tags=["Face Enhancement"])
-async def enhance_faces_endpoint(
-    request: Request,
-    file: UploadFile = File(...),
-    strength: float = Form(0.7),
-):
-    """Detect and enhance faces in an uploaded image.
-
-    Uses GFPGAN ONNX model if available, otherwise falls back to classical
-    bilateral filter + unsharp mask enhancement.
-
-    Args:
-        strength: Enhancement blend ratio (0.0 = no change, 1.0 = full enhancement).
-
-    Configurable via ENABLE_FACE_ENHANCE and FACE_ENHANCE_STRENGTH env vars."""
-    _require_api_token(request)
-    if not ENABLE_FACE_ENHANCE:
-        raise HTTPException(status_code=403, detail="Face enhancement disabled (ENABLE_FACE_ENHANCE=false)")
-
-    data = await file.read()
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="Image too large")
-
-    arr = np.frombuffer(data, np.uint8)
-    img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-    if img is None:
-        raise HTTPException(status_code=400, detail="Invalid image")
-    if img.shape[0] * img.shape[1] > MAX_IMAGE_PIXELS:
-        raise HTTPException(status_code=400, detail="Image dimensions too large")
-
-    strength = max(0.0, min(1.0, strength))
-    result, face_count = enhance_faces_in_image(img, strength)
-
-    _, encoded = cv2.imencode(".png", result)
-    return Response(
-        content=encoded.tobytes(),
-        media_type="image/png",
-        headers={"X-Faces-Detected": str(face_count)}
-    )
-
-
-@app.post("/models/upload-face-enhance", tags=["Face Enhancement"])
-async def upload_face_enhance_model(request: Request, file: UploadFile = File(...)):
-    """Upload a GFPGAN/CodeFormer ONNX model for face enhancement.
-
-    The model must accept (1, 3, 512, 512) float32 input and produce
-    (1, 3, 512, 512) float32 output.
-
-    Configurable via ENABLE_FACE_ENHANCE env var."""
-    _require_api_token(request)
-    if not ENABLE_FACE_ENHANCE:
-        raise HTTPException(status_code=403, detail="Face enhancement disabled")
-    if not ONNX_AVAILABLE:
-        raise HTTPException(status_code=503, detail="ONNX Runtime not available")
-
-    global _face_enhance_session
-    data = await file.read()
-    if len(data) > MAX_MODEL_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="Model file too large")
-
-    model_dir = MODELS_DIR
-    model_dir.mkdir(parents=True, exist_ok=True)
-    model_path = model_dir / "face_enhance.onnx"
-
-    # Validate ONNX model before saving
-    with tempfile.NamedTemporaryFile(suffix=".onnx", delete=False) as tmp:
-        tmp.write(data)
-        tmp_path = tmp.name
-
-    try:
-        test_session = ort.InferenceSession(tmp_path, providers=["CPUExecutionProvider"])
-        inp = test_session.get_inputs()[0]
-        out = test_session.get_outputs()[0]
-        # Validate shape: must be image-to-image
-        if len(inp.shape) != 4 or inp.shape[1] != 3:
-            raise ValueError(f"Expected input shape (N, 3, H, W), got {inp.shape}")
-        if len(out.shape) != 4 or out.shape[1] != 3:
-            raise ValueError(f"Expected output shape (N, 3, H, W), got {out.shape}")
-        del test_session
-    except ValueError as e:
-        os.unlink(tmp_path)
-        raise HTTPException(status_code=400, detail=f"Invalid ONNX model shape: {e}")
-    except Exception:
-        os.unlink(tmp_path)
-        logger.warning("Face enhance ONNX validation failed", exc_info=True)
-        raise HTTPException(status_code=400, detail="Invalid or corrupt ONNX model file")
-
-    # Save validated model
-    try:
-        shutil.move(tmp_path, str(model_path))
-    except Exception as e:
-        if os.path.exists(tmp_path):
-            os.unlink(tmp_path)
-        raise HTTPException(status_code=500, detail="Failed to save model file")
-
-    # Load into session
-    with _face_enhance_lock:
-        try:
-            _face_enhance_session = _auxiliary_session(model_path)
-            logger.info(f"Face enhance model loaded: {model_path}")
-        except Exception as e:
-            _face_enhance_session = None
-            if model_path.exists():
-                os.unlink(str(model_path))
-            logger.error(f"Failed to load face enhance model: {e}")
-            raise HTTPException(status_code=500, detail="Failed to load model")
-
-    return {"status": "ok", "message": "Face enhancement model loaded"}
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -7903,52 +6238,6 @@ def _delete_custom_model(model_name: str):
     _invalidate_models_cache()
     logger.info(f"Custom model deleted: {model_name}")
     return {"status": "ok", "deleted": model_name}
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-# Feature: Config endpoint for feature toggles
-# ══════════════════════════════════════════════════════════════════════════════
-
-@app.get("/features", tags=["Configuration"])
-async def get_feature_status():
-    """Return the current status of all configurable features."""
-    # Read shared mutable state under locks to avoid races
-    with _face_enhance_lock:
-        face_model_loaded = _face_enhance_session is not None
-    with _model_lock:
-        custom_models = [k for k, v in AVAILABLE_MODELS.items() if v.get("custom")]
-    return {
-        "quality_metrics": {
-            "enabled": ENABLE_QUALITY_METRICS,
-        },
-        "face_enhancement": {
-            "enabled": ENABLE_FACE_ENHANCE,
-            "strength": FACE_ENHANCE_STRENGTH,
-            "onnx_model_loaded": face_model_loaded,
-        },
-        "grain_management": {
-            "enabled": ENABLE_GRAIN_MANAGEMENT,
-            "denoise_strength": GRAIN_DENOISE_STRENGTH,
-            "readd_intensity": GRAIN_READD_INTENSITY,
-        },
-        "model_upload": {
-            "enabled": ENABLE_MODEL_UPLOAD,
-            "max_size_mb": MAX_MODEL_UPLOAD_BYTES // (1024 * 1024),
-            "custom_models": custom_models,
-        },
-        "api_docs": {
-            "enabled": ENABLE_API_DOCS,
-            "docs_url": "/docs" if ENABLE_API_DOCS else None,
-            "redoc_url": "/redoc" if ENABLE_API_DOCS else None,
-        },
-        "fp16_mixed_precision": {
-            "enabled": state.use_fp16 if hasattr(state, 'use_fp16') else False,
-            "setting": USE_FP16,
-        },
-        "scene_change_detection": {
-            "threshold": SCENE_CHANGE_THRESHOLD,
-        },
-    }
 
 
 # service_start_time is set in lifespan() — no deprecated on_event("startup") needed

@@ -34,8 +34,6 @@ def main() -> int:
         ("Configuration/configurationpage.html", r'(?<=upscaler-header-meta">v)([\d.]+)', new_tag),
         ("Configuration/configurationpage.html", r"(?<=config\.PluginVersion = ')([\d.]+)(?=')", new_tag),
         ("Configuration/player-integration.js", r"(?<=PLUGIN_VERSION = ')([\d.]+)(?=')", new_tag),
-        ("Configuration/quick-menu.js", r"(?<=PLUGIN_VERSION = ')([\d.]+)(?=')", new_tag),
-        ("Configuration/sidebar-upscaler.js", r"(?<=PLUGIN_VERSION = ')([\d.]+)(?=')", new_tag),
         ("meta.json", r'(?<="version": ")([\d.]+)(?=")', new_tag),
         ("README.md", r"(?<=\*\*Stable source on main\*\* · v)([\d.]+)", new_tag),
         ("README.md", r'(?<=<a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/latest">v)([\d.]+)(?=</a>)', new_tag),

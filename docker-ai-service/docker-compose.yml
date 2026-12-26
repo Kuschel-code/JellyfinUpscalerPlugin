@@ -1,169 +1,94 @@
+# AI service for the Jellyfin AI Upscaler plugin.
+#
+# 1. Create a file named .env next to this one with two lines:
+#
+#      COMPOSE_PROFILES=intel      # nvidia, intel, amd, vulkan, intel-wsl, cpu or converter
+#      API_TOKEN=                  # a long random secret: openssl rand -hex 32
+#
+# 2. docker compose up -d
+# 3. In Jellyfin: Dashboard > Plugins > AI Upscaler > Settings. Enter http://<this server>:5000
+#    and the same secret as API token, then press "Test Connection".
+#
+# Update: docker compose pull && docker compose up -d
+
+x-service: &service
+  container_name: jellyfin-ai-upscaler
+  restart: unless-stopped
+  ports:
+    - "5000:5000"
+  environment: &environment
+    API_TOKEN: ${API_TOKEN:?Add API_TOKEN=<a long random secret> to the file .env next to docker-compose.yml}
+  volumes:
+    - ai-models:/app/models
+    - ai-config:/app/config
+
 services:
-  # GPU Version (NVIDIA CUDA) - Default
-  # Uses Docker Hub image for easy auto-updates with Watchtower
-  ai-upscaler:
+  # Needs the NVIDIA Container Toolkit on the host.
+  nvidia:
+    <<: *service
+    profiles: [nvidia]
     image: kuscheltier/jellyfin-ai-upscaler:docker7
-    # Alternative: Build locally (uncomment below, comment image above)
-    # build:
-    #   context: .
-    #   dockerfile: Dockerfile
-    container_name: jellyfin-ai-upscaler
-    # Watchtower opt-in label — enables auto-update when the watchtower service
-    # (commented at bottom of this file) is uncommented with WATCHTOWER_LABEL_ENABLE=true.
-    labels:
-      - "com.centurylinklabs.watchtower.enable=true"
-    ports:
-      - "127.0.0.1:5000:5000"
-      # SSH access disabled by default for security.
-      # Uncomment below if you need SSH into the container for debugging:
-      # - "2222:22"
-    volumes:
-      - ai-models:/app/models
-      - ai-cache:/app/cache
-      - ai-config:/app/config   # PERSISTENT auth state (managed API tokens) — must survive recreates
-    environment:
-      - USE_GPU=true
-      - MAX_CONCURRENT_REQUESTS=4
-      - DEFAULT_MODEL=realesrgan-x4
-      - LOG_LEVEL=INFO
-      # CUDA is the default. Set false only with TensorRT libraries installed in the image.
-      - SKIP_TENSORRT=true
-      - GPU_DEVICE_ID=0
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:5000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 30s
-    # Resource limits to prevent OOM on host
-    mem_limit: 8g
-    memswap_limit: 12g
-    cpus: 4.0
-    # GPU support (requires nvidia-docker)
-    # Compatible with: RTX 5000 series (Blackwell), RTX 4000, RTX 3000, RTX 2000
-    # CUDA 12.8 + ONNX Runtime 1.20+ enables RTX 5000 (sm_120) support
-    # CUDA_VISIBLE_DEVICES=0  # Select specific GPU for multi-GPU setups
     deploy:
       resources:
         reservations:
           devices:
             - driver: nvidia
-              count: 1
-              capabilities: [ gpu ]
-  # CPU Version - Uncomment below and comment above for CPU-only
-  # ai-upscaler:
-  #   build:
-  #     context: .
-  #     dockerfile: Dockerfile.cpu
-  #   container_name: jellyfin-ai-upscaler
-  #   ports:
-  #     - "5000:5000"
-  #   volumes:
-  #     - ai-models:/app/models
-  #     - ai-cache:/app/cache
-  #   environment:
-  #     - USE_GPU=false
-  #     - MAX_CONCURRENT_REQUESTS=2
-  #     - DEFAULT_MODEL=fsrcnn-x2
-  #     - LOG_LEVEL=INFO
-  #   restart: unless-stopped
+              count: all
+              capabilities: [gpu]
+
+  # Intel Arc, Iris Xe, UHD and HD Graphics (OpenVINO).
+  intel:
+    <<: *service
+    profiles: [intel]
+    image: kuscheltier/jellyfin-ai-upscaler:docker7-intel
+    devices:
+      - /dev/dri:/dev/dri
+
+  # AMD Radeon RX 6000 and newer (ROCm).
+  amd:
+    <<: *service
+    profiles: [amd]
+    image: kuscheltier/jellyfin-ai-upscaler:docker7-amd
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+
+  # Older AMD cards and other GPUs with a Vulkan driver. Only the ncnn models use the GPU here.
+  vulkan:
+    <<: *service
+    profiles: [vulkan]
+    image: kuscheltier/jellyfin-ai-upscaler:docker7-vulkan
+    devices:
+      - /dev/dri:/dev/dri
+
+  # Intel GPU on Windows 11 with Docker Desktop (WSL 2).
+  intel-wsl:
+    <<: *service
+    profiles: [intel-wsl]
+    image: kuscheltier/jellyfin-ai-upscaler:docker7-intel
+    devices:
+      - /dev/dxg:/dev/dxg
+    environment:
+      <<: *environment
+      LD_LIBRARY_PATH: /usr/lib/wsl/lib
+    volumes:
+      - ai-models:/app/models
+      - ai-config:/app/config
+      - /usr/lib/wsl:/usr/lib/wsl:ro
+
+  cpu:
+    <<: *service
+    profiles: [cpu]
+    image: kuscheltier/jellyfin-ai-upscaler:docker7-cpu
+
+  # CPU image that also converts .pth models to ONNX.
+  converter:
+    <<: *service
+    profiles: [converter]
+    image: kuscheltier/jellyfin-ai-upscaler:docker7-converter
 
 volumes:
   ai-models:
     name: jellyfin-ai-models
-  ai-cache:
-    name: jellyfin-ai-cache
   ai-config:
     name: jellyfin-ai-config
-
-# ============================================================
-# WATCHTOWER - AUTOMATIC DOCKER UPDATES
-# ============================================================
-# Watchtower monitors your containers and automatically updates them
-# when a new image is available on Docker Hub.
-#
-# Uncomment below to enable automatic updates:
-#
-#   watchtower:
-#     image: containrrr/watchtower:latest
-#     container_name: watchtower
-#     volumes:
-#       - /var/run/docker.sock:/var/run/docker.sock
-#     environment:
-#       # Check for updates every 6 hours (21600 seconds)
-#       - WATCHTOWER_POLL_INTERVAL=21600
-#       # Only update containers with the "com.centurylinklabs.watchtower.enable=true" label
-#       - WATCHTOWER_LABEL_ENABLE=false
-#       # Clean up old images after update
-#       - WATCHTOWER_CLEANUP=true
-#       # Notify on updates (optional - configure notifications)
-#       # - WATCHTOWER_NOTIFICATIONS=email
-#     restart: unless-stopped
-
-# ============================================================
-# INTEL GPU VERSION (OpenVINO) - For Intel iGPU / Arc GPUs
-# ============================================================
-# Uncomment below to use Intel GPU acceleration:
-#
-#   ai-upscaler-intel:
-#     build:
-#       context: .
-#       dockerfile: Dockerfile.intel
-#     container_name: jellyfin-ai-upscaler-intel
-#     ports:
-#       - "5000:5000"
-#     volumes:
-#       - ai-models:/app/models
-#       - ai-cache:/app/cache
-#     devices:
-#       - /dev/dri:/dev/dri  # Required for Intel GPU access
-#     # The container user must be allowed to OPEN /dev/dri/renderD128. Use the HOST's numeric
-#     # render GID (host: stat -c '%g' /dev/dri/renderD128). `group_add: [render]` does NOT work:
-#     # the name is resolved inside the container, where `render` is a different GID, and
-#     # OpenVINO then reports "Device GPU is not available" and runs on the CPU (issue #90).
-#     group_add:
-#       - "105"   # <- replace with YOUR host's render GID
-#     environment:
-#       - USE_GPU=true
-#       - OPENVINO_DEVICE=GPU
-#       - MAX_CONCURRENT_REQUESTS=4
-#       - DEFAULT_MODEL=realesrgan-x4
-#       - LOG_LEVEL=INFO
-#     restart: unless-stopped
-
-# ============================================================
-# WSL2 / DOCKER DESKTOP VARIANT - For Windows 11 with Intel/AMD GPU
-# ============================================================
-# Uncomment below for WSL2 on Windows 11 with Intel Arc, Iris Xe, or AMD GPU.
-# Verified setup for issue #66 (Docker Desktop + Intel Arc A380).
-#
-#   ai-upscaler-wsl2:
-#     build:
-#       context: .
-#       dockerfile: Dockerfile.intel   # use Dockerfile.amd for AMD GPUs
-#       # AMD (ROCm) and Vulkan images need the same numeric host GIDs as the Intel one above
-#       # (host: stat -c '%g' /dev/kfd /dev/dri/renderD128) - never the names video/render.
-#     container_name: jellyfin-ai-upscaler-wsl2
-#     ports:
-#       - "5000:5000"
-#     volumes:
-#       - ai-models:/app/models
-#       - ai-cache:/app/cache
-#       - /usr/lib/wsl:/usr/lib/wsl:ro   # WSL2 driver libraries (READ-ONLY)
-#     devices:
-#       - /dev/dxg:/dev/dxg              # WSL2 DirectX bridge (Intel/AMD GPU)
-#     environment:
-#       - USE_GPU=true
-#       - OPENVINO_DEVICE=GPU
-#       - LD_LIBRARY_PATH=/usr/lib/wsl/lib  # Required for WSL2 driver loading
-#       - LOG_LEVEL=INFO
-#     restart: unless-stopped
-#
-# Prerequisites:
-#   1. Windows 11 with WSL2 enabled
-#   2. Docker Desktop with WSL2 backend
-#   3. Latest Intel Arc / AMD GPU driver installed on Windows HOST
-#   4. Verify on host first: `wsl` then `clinfo --list` must show your Intel/AMD platform
-#   5. After container start, check http://localhost:5000/gpu-verify — the "wsl2"
-#      section reports detection status and any missing mounts/env-vars.

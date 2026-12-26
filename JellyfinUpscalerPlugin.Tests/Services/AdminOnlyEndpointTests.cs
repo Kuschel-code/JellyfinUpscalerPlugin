@@ -28,9 +28,10 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         // return a full frame of any item, whether or not the caller may see its library.
         [InlineData(nameof(UpscalerController.ProcessVideo))]
         [InlineData(nameof(UpscalerController.ProcessItem))]
-        [InlineData(nameof(UpscalerController.PreProcessVideo))]
         [InlineData(nameof(UpscalerController.UpscaleItemImages))]
         [InlineData(nameof(UpscalerController.GetComparisonData))]
+        [InlineData(nameof(UpscalerController.PreviewClip))]
+        [InlineData(nameof(UpscalerController.Doctor))] // names device files and folders of the server
         [InlineData(nameof(UpscalerController.GetActiveJobs))]
         [InlineData(nameof(UpscalerController.PauseJob))]
         [InlineData(nameof(UpscalerController.ResumeJob))]

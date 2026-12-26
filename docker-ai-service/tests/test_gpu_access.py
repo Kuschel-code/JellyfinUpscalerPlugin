@@ -69,6 +69,16 @@ def test_hint_gives_the_numeric_gid_and_explains_why_the_name_fails(client):
     assert 'group_add: ["105"]' in hint
     assert "--group-add 105" in hint
     assert "group_add: render" in hint and "different GID" in hint  # why the name is not enough
+    assert "`user:`" in hint  # a container that starts as root adds the group on its own
+
+
+def test_a_gpu_without_a_real_group_is_fixed_on_the_host(client):
+    """An unprivileged LXC shows a bind-mounted GPU as nobody:nogroup. No group number helps."""
+    from app import main
+    nodes = [{"path": "/dev/dri/renderD128", "gid": 65534, "mode": "0o660", "accessible": False}]
+    hint = main.gpu_access_hint(nodes, uid=999, groups=[999, 65534])
+    assert "group_add" not in hint
+    assert "dev0: /dev/dri/renderD128,gid=" in hint and "Proxmox" in hint
 
 
 def test_hint_is_silent_when_any_node_is_usable(client):
@@ -208,6 +218,17 @@ def test_doctor_has_no_device_access_check_without_a_render_node(client, monkeyp
     monkeypatch.setattr(main, "_render_node_access", lambda *a, **k: [])
     names = {c["check"] for c in client.get("/doctor").json()["checks"]}
     assert "gpu_device_access" not in names
+
+
+@pytest.mark.parametrize("backend", ["intel", "amd", "vulkan"])
+def test_doctor_asks_for_the_device_only(client, monkeypatch, backend):
+    """The container adds the GPU's group itself, so nobody has to look up its number first."""
+    from app import main
+    exists = Path.exists
+    monkeypatch.setattr(Path, "exists", lambda self: not str(self).startswith("/dev") and exists(self))
+    monkeypatch.setattr(main, "_detect_backend", lambda: backend)
+    fix = next(c["fix"] for c in client.get("/doctor").json()["checks"] if c["check"] == "device_passthrough")
+    assert "/dev/dri" in fix and "group" not in fix.lower()
 
 
 def test_status_exposes_why_the_gpu_is_not_used(client, monkeypatch):

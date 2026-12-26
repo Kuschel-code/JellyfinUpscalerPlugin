@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -33,7 +32,7 @@ public class HdrFrameContractTests
     [Fact]
     public void PqRgb16AndNativeScaleAreAccepted()
     {
-        HdrFrameContract.Validate(Pq(), ProcessingMethod.FrameByFrame, "libx265");
+        HdrFrameContract.Validate(Pq(), "libx265");
         var input = Ramp(); var output = Ramp(4);
         Assert.Equal(4, HdrFrameContract.ValidateOutput(input, output));
         using var decoded = Image.Load<Rgb48>(input);
@@ -49,7 +48,7 @@ public class HdrFrameContractTests
     public void NonPqHdrIsRejected(string transfer)
     {
         var info = Pq(); info.ColorTransfer = transfer;
-        Assert.Throws<NotSupportedException>(() => HdrFrameContract.Validate(info, ProcessingMethod.FrameByFrame, "libx265"));
+        Assert.Throws<NotSupportedException>(() => HdrFrameContract.Validate(info, "libx265"));
     }
 
     [Fact]
@@ -64,25 +63,14 @@ public class HdrFrameContractTests
     }
 
     [Theory]
-    [InlineData(ProcessingMethod.MultiFrame)]
-    [InlineData(ProcessingMethod.RealTime)]
-    [InlineData(ProcessingMethod.RealTimeAI)]
-    public async Task UnsupportedMethodsFailBeforeLaunchingAProcess(ProcessingMethod method)
-    {
-        var executor = new ProcessingMethodExecutor(NullLogger.Instance, "must-not-run", null!, null!, null!, new());
-        var job = new ProcessingJob { InputInfo = Pq(), ProcessingMethod = method };
-        await Assert.ThrowsAsync<NotSupportedException>(() => executor.ExecuteProcessingAsync("none", "none", job, 1, CancellationToken.None));
-    }
-
-    [Theory]
     [InlineData("libx264")]
     [InlineData("copy")]
     [InlineData("hevc_nvenc")]
     public void UnvalidatedEncodersAreRejected(string codec) => Assert.Throws<NotSupportedException>(() =>
-        HdrFrameContract.Validate(Pq(), ProcessingMethod.FrameByFrame, codec));
+        HdrFrameContract.Validate(Pq(), codec));
 
     [Fact]
-    public void SdrIsUnaffected() => HdrFrameContract.Validate(new VideoInfo(), ProcessingMethod.RealTime, "libx264");
+    public void SdrIsUnaffected() => HdrFrameContract.Validate(new VideoInfo(), "libx264");
 
     [Fact]
     public void EightBitOutputIsRejected() => Assert.Throws<InvalidDataException>(() =>
@@ -98,6 +86,7 @@ public class HdrFrameContractTests
         var args = HdrFrameContract.X265Parameters(info);
         Assert.Contains("master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50)", args);
         Assert.Contains("max-cll=1000,400", args);
+        Assert.Contains(":colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:", args);
         using var dynamicDoc = JsonDocument.Parse("{\"side_data_type\":\"HDR Dynamic Metadata SMPTE2094-40\"}");
         HdrFrameContract.ReadMetadata(dynamicDoc.RootElement, info);
         Assert.Throws<NotSupportedException>(() => HdrFrameContract.ValidateInput(info));
@@ -116,61 +105,17 @@ public class HdrFrameContractTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task ServiceContractUsesPqAndNeverCopiesAnOriginalAfterHdrFailure(bool succeeds)
+    public async Task TheServiceIsToldThatAFrameIsPqAndItsRefusalIsNoFrame(bool succeeds)
     {
-        var root = Path.Combine(Path.GetTempPath(), "hdr-contract-" + Guid.NewGuid());
-        Directory.CreateDirectory(root);
-        try
-        {
-            var frames = Path.Combine(root, "out"); Directory.CreateDirectory(frames);
-            var input = Path.Combine(root, "frame.png"); await File.WriteAllBytesAsync(input, Ramp());
-            var handler = new ResponseHandler(Ramp(4), succeeds ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable);
-            using var client = new HttpClient(handler);
-            var factory = new Mock<IHttpClientFactory>(); factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(client);
-            var processor = new VideoFrameProcessor(NullLogger.Instance, "not-used", null!, null!, factory.Object, new ConcurrentDictionary<string, bool>());
-            var action = () => processor.UpscaleSingleFrameAsync(input, frames, new VideoProcessingOptions { ScaleFactor = 2 }, true, CancellationToken.None);
-            if (succeeds)
-            {
-                Assert.True(await action());
-                Assert.Equal(4, HdrFrameContract.ValidateOutput(await File.ReadAllBytesAsync(input), await File.ReadAllBytesAsync(Path.Combine(frames, "frame.png"))));
-            }
-            else
-            {
-                await Assert.ThrowsAsync<InvalidDataException>(action);
-                Assert.False(File.Exists(Path.Combine(frames, "frame.png")));
-            }
-            Assert.Contains("smpte2084", handler.Body);
-            Assert.Contains("transfer", handler.Body);
-            Assert.Contains("bt2020", handler.Body);
-            Assert.Contains("primaries", handler.Body);
-        }
-        finally { Directory.Delete(root, true); }
-    }
+        var handler = new ResponseHandler(Ramp(4), succeeds ? HttpStatusCode.OK : HttpStatusCode.InternalServerError);
+        using var client = new HttpClient(handler);
+        var factory = new Mock<IHttpClientFactory>(); factory.Setup(f => f.CreateClient("UpscalerHDR")).Returns(client);
+        var film = new FilmUpscaler(NullLogger.Instance, null!, factory.Object);
 
-    [Fact]
-    public async Task BatchFrameFailsClosedWhenCoreReturnsLocalFallback()
-    {
-        var root = Path.Combine(Path.GetTempPath(), "ai-fallback-" + Guid.NewGuid());
-        Directory.CreateDirectory(root);
-        try
-        {
-            var frames = Path.Combine(root, "out"); Directory.CreateDirectory(frames);
-            var input = Path.Combine(root, "frame.png"); await File.WriteAllBytesAsync(input, Ramp());
-            var core = new Mock<IUpscalerCore>();
-            core.Setup(c => c.UpscaleImageDetailedAsync(
-                    It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), false))
-                .ReturnsAsync(new ImageUpscaleResult(Ramp(), false, "service unavailable"));
-            var processor = new VideoFrameProcessor(
-                NullLogger.Instance, "not-used", core.Object, null!, new Mock<IHttpClientFactory>().Object,
-                new ConcurrentDictionary<string, bool>());
+        if (succeeds) Assert.Equal(Ramp(4), await film.UpscaleHdrAsync(Ramp(), 4, CancellationToken.None));
+        else await Assert.ThrowsAsync<AiUpscalingUnavailableException>(() => film.UpscaleHdrAsync(Ramp(), 4, CancellationToken.None));
 
-            var error = await Assert.ThrowsAsync<AiUpscalingUnavailableException>(() =>
-                processor.UpscaleSingleFrameAsync(input, frames, new VideoProcessingOptions { ScaleFactor = 2 }, false, CancellationToken.None));
-
-            Assert.Contains("service unavailable", error.Message);
-            Assert.False(File.Exists(Path.Combine(frames, "frame.png")));
-        }
-        finally { Directory.Delete(root, true); }
+        foreach (var field in new[] { "smpte2084", "transfer", "bt2020", "primaries", "scale" }) Assert.Contains(field, handler.Body);
     }
 
     // v1.8.3.33 - HDR needs positive evidence. Bit depth is not evidence: untagged
@@ -189,7 +134,7 @@ public class HdrFrameContractTests
         var info = new VideoInfo { ColorTransfer = transfer, ColorPrimaries = primaries, BitDepth = bitDepth };
         Assert.False(HdrFrameContract.IsHdr(info));
         HdrFrameContract.ValidateInput(info);
-        HdrFrameContract.Validate(info, ProcessingMethod.MultiFrame, "libx264");
+        HdrFrameContract.Validate(info, "libx264");
     }
 
     [Theory]
@@ -206,5 +151,7 @@ public class HdrFrameContractTests
     public void DynamicMetadataIsHdrEvenWithoutTags()
     {
         Assert.True(HdrFrameContract.IsHdr(new VideoInfo { HasDynamicHDR = true }));
+        Assert.True(HdrFrameContract.IsHdr(new VideoInfo { ContentLightMetadata = "1000,400" }));
+        Assert.False(HdrFrameContract.IsHdr(new VideoInfo { ContentLightMetadata = "1000,400", ColorTransfer = "bt709" }));
     }
 }

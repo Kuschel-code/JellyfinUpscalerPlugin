@@ -38,7 +38,7 @@ try {
     $null = Assert-ReleaseFeedEntry @(@{guid=$guid; versions=@($short)}) 'v1.9.0' $repo $abi
     $script:passed++
     $stage = Join-Path $tmp 'stage'; $null = New-Item -ItemType Directory $stage
-    $names = @('CliWrap.dll', 'FFMpegCore.dll', 'Instances.dll', 'JellyfinUpscalerPlugin.dll', 'meta.json', 'SixLabors.ImageSharp.dll', 'System.IO.Hashing.dll')
+    $names = @('JellyfinUpscalerPlugin.dll', 'meta.json', 'SixLabors.ImageSharp.dll', 'System.IO.Hashing.dll')
     foreach ($name in $names) { Copy-Item (Join-Path $PublishDir $name) $stage }
     $zip = Join-Path $tmp 'plugin.zip'
     function New-TestZip {
@@ -50,18 +50,18 @@ try {
     Set-Content (Join-Path $stage 'Extra.Tests.dll') 'unexpected'; New-TestZip
     Expect-Rejection { Check-TestZip } "exactly $($names.Count) runtime files"
     Remove-Item (Join-Path $stage 'Extra.Tests.dll')
-    Remove-Item (Join-Path $stage 'Instances.dll'); New-TestZip
+    Remove-Item (Join-Path $stage 'System.IO.Hashing.dll'); New-TestZip
     Expect-Rejection { Check-TestZip } "exactly $($names.Count) runtime files"
-    Copy-Item (Join-Path $PublishDir 'Instances.dll') $stage
+    Copy-Item (Join-Path $PublishDir 'System.IO.Hashing.dll') $stage
     New-TestZip
     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Update)
-    try { $null = $archive.CreateEntry('Instances.dll') } finally { $archive.Dispose() }
+    try { $null = $archive.CreateEntry('System.IO.Hashing.dll') } finally { $archive.Dispose() }
     Expect-Rejection { Check-TestZip } "exactly $($names.Count) runtime files"
-    [IO.File]::WriteAllBytes((Join-Path $stage 'Instances.dll'), [byte[]]@()); New-TestZip
-    Expect-Rejection { Check-TestZip } 'nonempty Instances.dll'
-    Copy-Item (Join-Path $PublishDir 'CliWrap.dll') (Join-Path $stage 'Instances.dll') -Force; New-TestZip
+    [IO.File]::WriteAllBytes((Join-Path $stage 'System.IO.Hashing.dll'), [byte[]]@()); New-TestZip
+    Expect-Rejection { Check-TestZip } 'nonempty System.IO.Hashing.dll'
+    Copy-Item (Join-Path $PublishDir 'SixLabors.ImageSharp.dll') (Join-Path $stage 'System.IO.Hashing.dll') -Force; New-TestZip
     Expect-Rejection { Check-TestZip } 'assembly identity'
-    Copy-Item (Join-Path $PublishDir 'Instances.dll') $stage -Force
+    Copy-Item (Join-Path $PublishDir 'System.IO.Hashing.dll') $stage -Force
     $badMeta = $meta | ConvertTo-Json | ConvertFrom-Json
     $badMeta.guid = 'wrong'
     $badMeta | ConvertTo-Json | Set-Content (Join-Path $stage 'meta.json'); New-TestZip

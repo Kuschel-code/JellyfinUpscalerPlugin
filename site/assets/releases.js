@@ -18,6 +18,7 @@
           href: base + '/releases/tag/' + tag };
       }
     }
+    if (result.stable && result.alpha && result.alpha.time < result.stable.time) result.alpha = null;
     return result;
   }
 
@@ -33,7 +34,7 @@
         '<a href="' + value.href + '">v' + value.version + '</a> · ' + value.date :
         'could not be verified on GitHub.') + '</p>';
     }
-    return channel('Stable', stable) + channel('Alpha · testing only', alpha) +
+    return channel('Stable', stable) + (alpha ? channel('Alpha · testing only', alpha) : '') +
       '<a href="' + base + '/releases">All releases and installation notes</a>';
   }
   if (typeof module !== 'undefined') { module.exports = { channels, versionQuestion, answer }; return; }
@@ -55,6 +56,8 @@
       const link = document.getElementById(key + '-release');
       if (!link) continue;
       const value = data[key];
+      const box = document.getElementById(key + '-box');
+      if (box) box.hidden = !value;
       link.textContent = value ? 'v' + value.version : 'Check GitHub ↗';
       link.href = value ? value.href : base + '/releases' + (key === 'stable' ? '/latest' : '');
       const date = document.getElementById(key + '-date');

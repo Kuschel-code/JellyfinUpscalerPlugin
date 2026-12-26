@@ -30,14 +30,11 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             // Same minimal-mock construction as UpscalerCoreAutoModelTests: the
             // resolver is a pure heuristic and touches none of these dependencies.
             var logger = new Mock<ILogger<UpscalerCore>>().Object;
-            var mediaEncoder = new Mock<IMediaEncoder>().Object;
-            var fileSystem = new Mock<IFileSystem>().Object;
-            var appPaths = new Mock<IApplicationPaths>().Object;
             var httpUpscaler = new HttpUpscalerService(
                 new Mock<ILogger<HttpUpscalerService>>().Object,
                 new Mock<System.Net.Http.IHttpClientFactory>().Object);
 
-            _core = new UpscalerCore(logger, mediaEncoder, fileSystem, appPaths, httpUpscaler);
+            _core = new UpscalerCore(logger, httpUpscaler);
         }
 
         [Fact]
@@ -65,22 +62,6 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         }
 
         [Fact]
-        public void Multi_frame_substitution_is_reported_not_silent()
-        {
-            // edvr-m-x4 / animesr-v2-x4 / realbasicvsr-x4 have no public ONNX build, so
-            // the resolver falls back. That fallback is exactly what used to confuse users.
-            var pick = _core.ResolveModelForVideoDetailed(
-                genres: new[] { "Drama" }, width: 1280, height: 720,
-                isBatch: true, inputFrames: 5, forceAuto: true);
-
-            Assert.NotNull(pick.SubstitutedFrom);
-            Assert.Equal("edvr-m-x4", pick.SubstitutedFrom);
-            Assert.NotEqual(pick.SubstitutedFrom, pick.Model);
-            Assert.False(string.IsNullOrWhiteSpace(pick.SubstitutionReason));
-            Assert.False(ModelAvailability.IsKnownUnavailable(pick.Model));
-        }
-
-        [Fact]
         public void No_substitution_reported_when_the_preferred_model_is_available()
         {
             var pick = _core.ResolveModelForVideoDetailed(
@@ -88,24 +69,6 @@ namespace JellyfinUpscalerPlugin.Tests.Services
 
             Assert.Null(pick.SubstitutedFrom);
             Assert.Null(pick.SubstitutionReason);
-        }
-
-        [Theory]
-        [InlineData("Animation", 480, 360, true, 5)]
-        [InlineData("Drama", 1920, 1080, true, 1)]
-        [InlineData("Animation", 1920, 1080, false, 1)]
-        [InlineData("Drama", 640, 480, false, 1)]
-        public void Wrapper_returns_exactly_what_the_detailed_resolver_picks(
-            string genre, int width, int height, bool isBatch, int frames)
-        {
-            var bare = _core.ResolveModelForVideo(
-                genres: new[] { genre }, width: width, height: height,
-                isBatch: isBatch, inputFrames: frames, forceAuto: true);
-            var detailed = _core.ResolveModelForVideoDetailed(
-                genres: new[] { genre }, width: width, height: height,
-                isBatch: isBatch, inputFrames: frames, forceAuto: true);
-
-            Assert.Equal(bare, detailed.Model);
         }
 
         [Fact]

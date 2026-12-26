@@ -6,7 +6,7 @@ namespace JellyfinUpscalerPlugin.Services
     /// <summary>
     /// Single source of truth for the RealtimeMode value set.
     /// Mirrors &lt;option value="..."&gt; values inside &lt;select id="RealtimeMode"&gt;
-    /// in configurationpage.html. Used by Settings-Import (TryApply) validation.
+    /// in configurationpage.html. Used by SettingsTransfer.
     /// </summary>
     /// <remarks>
     /// Two distinct sets exist:

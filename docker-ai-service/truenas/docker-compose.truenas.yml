@@ -1,55 +1,37 @@
-# TrueNAS SCALE (24.10 "Electric Eel"+) — Custom App compose file.
+# AI service as an app on TrueNAS 24.10 and newer.
 #
-# How to use:
-#   1. Apps → Discover Apps → Custom App (top right)
-#   2. Application Name: jellyfin-ai-upscaler
-#   3. Switch to "YAML" tab and paste this file
-#   4. For NVIDIA GPU: go to the "GPU" section and allocate 1x GPU
-#      (TrueNAS handles the nvidia runtime wiring — you do NOT need the
-#       `deploy.resources` block that bare docker-compose uses)
-#   5. For Intel/AMD: add Host Path mount /dev/dri → /dev/dri under "Storage"
+# Apps > Discover Apps > the three dots next to Custom App > Install via YAML.
+# Name the app ai-upscaler, paste this file and change three things:
 #
-# The path prefix /mnt/tank/apps/jellyfin-ai-upscaler is a placeholder; change
-# "tank" to whatever ZFS pool you use. TrueNAS apps run under UID 568.
+#   1. API_TOKEN: a long random secret. Enter the same one in the plugin settings.
+#   2. /mnt/tank/apps/ai-upscaler: the path of your dataset. The service works as the owner of the
+#      models folder, so it does not matter whether that is the apps user (568) or someone else.
+#   3. The image and the devices of your GPU:
+#        Intel   docker7-intel    /dev/dri
+#        AMD     docker7-amd      /dev/dri and /dev/kfd
+#        none    docker7-cpu      no devices
+#        NVIDIA  docker7          no devices, but the block at the end. Turn on "Install NVIDIA
+#                                 Drivers" in the settings of the Apps page first.
+#
+# Then enter http://<address of TrueNAS>:5000 in the plugin and press "Test Connection".
 
 services:
   ai-upscaler:
-    image: kuscheltier/jellyfin-ai-upscaler:docker7
-    container_name: jellyfin-ai-upscaler
+    image: kuscheltier/jellyfin-ai-upscaler:docker7-intel
     restart: unless-stopped
-
-    # TrueNAS Custom App wraps compose in its own network; no ports needed
-    # if you only call it from the Jellyfin container on the same host.
-    # Expose on the LAN by uncommenting:
+    devices:
+      - /dev/dri:/dev/dri
     ports:
       - "5000:5000"
-
     environment:
-      - USE_GPU=true
-      - MAX_CONCURRENT_REQUESTS=4
-      - DEFAULT_MODEL=realesrgan-x4
-      - LOG_LEVEL=INFO
-      - SKIP_TENSORRT=true
-      - PUID=568
-      - PGID=568
-
-    # Persistent volumes — host paths must exist on the TrueNAS pool.
-    # Create them under Datasets → apps → jellyfin-ai-upscaler → {models,cache}
+      API_TOKEN: change-me
     volumes:
-      - /mnt/tank/apps/jellyfin-ai-upscaler/models:/app/models
-      - /mnt/tank/apps/jellyfin-ai-upscaler/cache:/app/cache
-
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:5000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
-
-    # Resource limits — TrueNAS honors these via the docker runtime
-    mem_limit: 8g
-    cpus: 4.0
-
-    # Watchtower opt-in (if you run Watchtower elsewhere on the same host)
-    labels:
-      - "com.centurylinklabs.watchtower.enable=true"
+      - /mnt/tank/apps/ai-upscaler/models:/app/models
+      - /mnt/tank/apps/ai-upscaler/config:/app/config
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]

@@ -9,7 +9,7 @@ using JellyfinUpscalerPlugin.Models;
 namespace JellyfinUpscalerPlugin.Services
 {
     /// <summary>
-    /// Manages active processing jobs: listing, pausing, resuming, cancelling, and tracking performance history.
+    /// Manages active processing jobs: listing, pausing, resuming, cancelling, and remembering how they ended.
     /// </summary>
     public class VideoJobManager
     {
@@ -17,23 +17,21 @@ namespace JellyfinUpscalerPlugin.Services
         private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ProcessingJob> _activeJobs;
         private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource> _jobCancellationTokens;
         private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _pausedJobs;
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, VideoProcessingMetrics> _performanceHistory;
-        private readonly ProcessingStrategySelector _strategySelector;
+        private const int FinishedJobsKept = 20;
+        private readonly Queue<FinishedJob> _finished = new();
+        private int _completed;
+        private int _failed;
 
         public VideoJobManager(
             ILogger logger,
             System.Collections.Concurrent.ConcurrentDictionary<string, ProcessingJob> activeJobs,
             System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource> jobCancellationTokens,
-            System.Collections.Concurrent.ConcurrentDictionary<string, bool> pausedJobs,
-            System.Collections.Concurrent.ConcurrentDictionary<string, VideoProcessingMetrics> performanceHistory,
-            ProcessingStrategySelector strategySelector)
+            System.Collections.Concurrent.ConcurrentDictionary<string, bool> pausedJobs)
         {
             _logger = logger;
             _activeJobs = activeJobs;
             _jobCancellationTokens = jobCancellationTokens;
             _pausedJobs = pausedJobs;
-            _performanceHistory = performanceHistory;
-            _strategySelector = strategySelector;
         }
 
         /// <summary>
@@ -45,18 +43,17 @@ namespace JellyfinUpscalerPlugin.Services
             {
                 // One lookup per job: four separate reads would be four dictionary hits
                 // and could in principle straddle an update mid-projection.
-                var stats = UpscalerProgressHub.GetFrameStats(job.Id);
+                var stats = JobProgress.Get(job.Id);
                 return (object)new
                 {
                 jobId = job.Id,
                 inputPath = Path.GetFileName(job.InputPath),
                 outputPath = Path.GetFileName(job.OutputPath),
                 status = job.Status.ToString(),
-                progress = _strategySelector.CalculateJobProgress(job),
+                progress = stats?.Percent ?? 0,
                 phase = job.Phase,
                 startTime = job.StartTime,
                 duration = job.ProcessingDuration.TotalSeconds,
-                method = job.ProcessingMethod.ToString(),
                 // v1.8.3.13 - the dashboard activity strip shows which model is
                 // actually running; OptimizedOptions wins because that is what the
                 // pipeline uses after auto-selection.
@@ -64,9 +61,7 @@ namespace JellyfinUpscalerPlugin.Services
                     ? job.OptimizedOptions.Model
                     : job.Options?.Model ?? "",
                 isPaused = _pausedJobs.GetValueOrDefault(job.Id, false),
-                // v1.8.3.20 - counters the pipeline already produced. All four are null when
-                // no frame has been reported yet (extraction phase, or a method that does not
-                // go frame-by-frame); the UI omits them rather than printing zeroes.
+                // Null until the first frame is done; the page leaves them out then.
                 currentFrame = stats?.CurrentFrame,
                 totalFrames = stats?.TotalFrames,
                 fps = stats?.Fps,
@@ -121,80 +116,47 @@ namespace JellyfinUpscalerPlugin.Services
         }
 
         /// <summary>
-        /// Update performance history after a job completes
+        /// Remember how a job ended. A running job leaves the active list the moment it ends, so
+        /// without this a failed film simply vanished from the Jobs tab.
         /// </summary>
-        public void UpdatePerformanceHistory(ProcessingJob job)
+        public void Finish(string name, ProcessingStatus status, string? error, string? model, TimeSpan duration)
         {
-            var inputW = job.InputInfo?.Width ?? 0;
-            var inputH = job.InputInfo?.Height ?? 0;
-            var scale = job.OptimizedOptions?.ScaleFactor ?? 1;
-
-            var metrics = new VideoProcessingMetrics
+            lock (_finished)
             {
-                JobId = job.Id,
-                ProcessingTime = job.ProcessingDuration,
-                InputResolution = $"{inputW}x{inputH}",
-                OutputResolution = $"{inputW * scale}x{inputH * scale}",
-                Model = job.OptimizedOptions?.Model ?? "unknown",
-                Scale = job.OptimizedOptions?.ScaleFactor ?? 1,
-                Method = job.ProcessingMethod,
-                Success = job.Result?.Success ?? false,
-                Timestamp = DateTime.UtcNow
-            };
-
-            _performanceHistory[job.Id] = metrics;
-
-            // Keep only last 100 entries
-            if (_performanceHistory.Count > 100)
-            {
-                var oldestKey = _performanceHistory.Keys.OrderBy(k => _performanceHistory[k].Timestamp).First();
-                _performanceHistory.TryRemove(oldestKey, out _);
+                if (status == ProcessingStatus.Completed) _completed++;
+                if (status == ProcessingStatus.Failed) _failed++;
+                _finished.Enqueue(new FinishedJob(name, status, error, model, duration, DateTime.UtcNow));
+                if (_finished.Count > FinishedJobsKept) _finished.Dequeue();
             }
         }
 
-        /// <summary>
-        /// v1.8.3.20 - what finished, and when.
-        ///
-        /// GetActiveJobs only ever returns RUNNING jobs: VideoProcessor removes a job from
-        /// _activeJobs in its finally block, on every terminal path. The dashboard strip has
-        /// been counting `status === 'Completed'` in that list since v1.8.3.13, which is a
-        /// set that is always empty - the "N jobs completed" it promised could never appear.
-        ///
-        /// _performanceHistory already records Success and Timestamp per finished job (capped
-        /// at 100). This surfaces it rather than adding a second store.
-        /// </summary>
+        /// <summary>The last jobs that ended, newest first.</summary>
+        public IReadOnlyList<object> GetFinishedJobs()
+        {
+            lock (_finished)
+            {
+                return _finished.Reverse().Select(job => (object)new
+                {
+                    name = job.Name,
+                    status = job.Status.ToString(),
+                    error = job.Error,
+                    model = job.Model,
+                    seconds = Math.Round(job.Duration.TotalSeconds),
+                    // UTC on the wire; the browser renders it in local time.
+                    finishedUtc = job.FinishedUtc
+                }).ToList();
+            }
+        }
+
+        /// <summary>Counts since the server started, for the dashboard.</summary>
         public object GetCompletionSummary()
         {
-            var entries = _performanceHistory.Values.ToList();
-            var succeeded = entries.Count(m => m.Success);
-            DateTime? last = entries.Count > 0 ? entries.Max(m => m.Timestamp) : null;
-            return new
+            lock (_finished)
             {
-                completed = succeeded,
-                failed = entries.Count - succeeded,
-                // UTC on the wire; the browser renders it in local time.
-                lastFinishedUtc = last?.ToUniversalTime()
-            };
-        }
-
-        /// <summary>
-        /// Update statistics (for timer callback)
-        /// </summary>
-        public void UpdateStatistics(object? state)
-        {
-            try
-            {
-                var activeJobs = _activeJobs.Count;
-                var completedJobs = _performanceHistory.Count(m => m.Value.Success);
-                var failedJobs = _performanceHistory.Count(m => !m.Value.Success);
-
-                _logger.LogDebug("Stats: {ActiveJobs} active, {CompletedJobs} completed, {FailedJobs} failed",
-                    activeJobs, completedJobs, failedJobs);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Statistics update failed");
+                return new { completed = _completed, failed = _failed, lastFinishedUtc = _finished.LastOrDefault()?.FinishedUtc };
             }
         }
+
+        private sealed record FinishedJob(string Name, ProcessingStatus Status, string? Error, string? Model, TimeSpan Duration, DateTime FinishedUtc);
     }
 }

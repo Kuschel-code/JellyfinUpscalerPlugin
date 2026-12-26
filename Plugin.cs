@@ -12,8 +12,7 @@ using Microsoft.Extensions.Logging;
 namespace JellyfinUpscalerPlugin
 {
     /// <summary>
-    /// AI Upscaler Plugin for Jellyfin v1.5.5.8
-    /// v1.5.5.8 - Deep scan fixes: targeted library refresh, FFmpeg injection fix, concurrency hardening
+    /// The plugin as Jellyfin sees it: its settings, its pages and the script tag for the player.
     /// </summary>
     public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     {
@@ -169,16 +168,6 @@ namespace JellyfinUpscalerPlugin
                 {
                     Name = "UPSCALERPlayerIntegration",
                     EmbeddedResourcePath = GetType().Namespace + ".Configuration.player-integration.js"
-                },
-                new PluginPageInfo
-                {
-                    Name = "UPSCALERQuickMenu",
-                    EmbeddedResourcePath = GetType().Namespace + ".Configuration.quick-menu.js"
-                },
-                new PluginPageInfo
-                {
-                    Name = "UPSCALERSidebarIntegration",
-                    EmbeddedResourcePath = GetType().Namespace + ".Configuration.sidebar-upscaler.js"
                 },
                 new PluginPageInfo
                 {

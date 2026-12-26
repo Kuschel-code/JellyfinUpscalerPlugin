@@ -9,7 +9,6 @@
       "Bash(python -m pytest:*)",
       "Bash(python3 -m pytest:*)",
       "Bash(pwsh Scripts/verify-release.ps1:*)",
-      "Bash(pwsh Scripts/sync-fallback-models.ps1:*)",
       "Bash(python Scripts/bump-version.py:*)",
       "Bash(git status:*)",
       "Bash(git log:*)",

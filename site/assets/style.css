@@ -622,6 +622,7 @@ tbody tr:hover { background: var(--paper-tint); }
 .ed-headline .vermilion { color: var(--accent); }
 /* clip-reveal: each line wrapped in .reveal-line > span */
 .reveal-line { display: block; overflow: hidden; }
+[hidden] { display: none !important; }
 .reveal-line > span { display: block; }
 
 .ed-sub {

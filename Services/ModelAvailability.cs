@@ -10,9 +10,13 @@ namespace JellyfinUpscalerPlugin.Services
     internal static class ModelAvailability
     {
         private static readonly Dictionary<string, JsonElement> Models = ReadCatalog();
-        public static readonly HashSet<string> KnownUnavailable = Models
-            .Where(pair => pair.Value.TryGetProperty("available", out var flag) && flag.ValueKind == JsonValueKind.False)
-            .Select(pair => pair.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Entries that left the catalog because nobody could download or use them. Saved settings may still name one.</summary>
+        private static readonly HashSet<string> Retired = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "animesr-v2-x4", "apisr-x3", "bhi-realplksr-x4", "cain", "craft-x2", "craft-x4", "dat-light-x2", "dat-light-x4",
+            "drct-l-x4", "edvr-m-x4", "ifrnet", "man-x2", "man-x4", "ncnn-realsr-x4", "nomos8k-hat-x4", "real-cugan-x2",
+            "real-cugan-x4", "realbasicvsr-x4", "rife-v4.6", "rife-v4.6-lite", "rife-v4.7", "rife-v4.8", "rife-v4.9", "rife-v4.25",
+        };
 
         private static Dictionary<string, JsonElement> ReadCatalog()
         {
@@ -27,17 +31,23 @@ namespace JellyfinUpscalerPlugin.Services
         public static bool UsesOpenCv(string? id) =>
             id != null && Models.TryGetValue(id, out var model) && model.GetProperty("type").GetString() == "pb";
 
-        public static bool IsKnownUnavailable(string? modelId) =>
-            !string.IsNullOrWhiteSpace(modelId) && KnownUnavailable.Contains(modelId);
+        /// <summary>Category of a catalog model, null for imports and unknown ids.</summary>
+        public static string? CategoryOf(string? id) =>
+            id != null && Models.TryGetValue(id, out var model) ? model.GetProperty("category").GetString()?.ToLowerInvariant() : null;
 
-        public static bool IsUsableUpscaler(string? modelId)
-        {
-            if (string.IsNullOrWhiteSpace(modelId) || IsKnownUnavailable(modelId)) return false;
-            // Custom imports do not need to be present in the bundled catalog.
-            if (!Models.TryGetValue(modelId, out var model)) return true;
-            var category = model.GetProperty("category").GetString()?.ToLowerInvariant();
-            return category is not ("interpolation" or "face_restore" or "face-restore" or "object-detection");
-        }
+        /// <summary>Imports are not in the bundled catalog and count as upscalers.</summary>
+        public static bool IsUsableUpscaler(string? modelId) =>
+            !string.IsNullOrWhiteSpace(modelId) && !Retired.Contains(modelId)
+            && CategoryOf(modelId) is not ("face_restore" or "face-restore" or "object-detection");
+
+        /// <summary>True without a choice, and for a saved model that no longer exists: its replacement has to fit the hardware.</summary>
+        public static bool IsAuto(string? modelId) =>
+            string.Equals(modelId, "auto", StringComparison.OrdinalIgnoreCase) || !IsUsableUpscaler(modelId);
+
+        /// <summary>The model to use and the ones to fall back to, without entries that cannot upscale. Never empty.</summary>
+        public static List<string> Chain(string model, string? fallbacks) =>
+            (fallbacks ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Prepend(model).Distinct(StringComparer.OrdinalIgnoreCase).Where(IsUsableUpscaler).DefaultIfEmpty("realesrgan-x4").ToList();
 
         public static string PickAvailable(string preferred, params string[] fallbacks)
         {

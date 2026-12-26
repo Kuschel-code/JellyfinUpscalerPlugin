@@ -18,7 +18,7 @@ click==8.5.1
     # via uvicorn
 einops==0.8.2
     # via spandrel
-fastapi==0.168.3
+fastapi==0.168.4
     # via -r /w/requirements-cpu.txt
 filelock==4.7.0
     # via torch

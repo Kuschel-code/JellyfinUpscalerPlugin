@@ -1,6 +1,6 @@
 {
-  "version": "1.8.3.43",
-  "updated": "2026-12-22",
+  "version": "1.8.3.44",
+  "updated": "2026-12-26",
   "repo": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin",
   "newIssueUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/issues/new",
   "intro": "Search the project’s support notes, check known issues, or review a filtered excerpt before asking external AI. English and German questions are welcome.",
@@ -66,7 +66,7 @@
         "kein update",
         "keine neue version"
       ],
-      "answer": "Jellyfin caches the plugin catalog. Step by step:\n1. Dashboard → Plugins → **Repositories**.\n2. Remove the AI Upscaler repository.\n3. Re-add it (URL: `.../main/repository-jellyfin.json`).\n4. **Restart Jellyfin**.\n5. Hard-refresh the dashboard (Ctrl+F5).\n6. Catalog now shows the latest release.\n\nIf you added the repository long ago with the `.../main/manifest.json` URL: that feed briefly lagged behind in mid-2026 (issue #74) — it is synced again, so a refresh now shows the latest version on any of the repo URLs."
+      "answer": "Jellyfin keeps the plugin list for a while.\n1. Dashboard → Plugins → **Repositories**: remove the AI Upscaler repository.\n2. Add it again: `https://raw.githubusercontent.com/Kuschel-code/JellyfinUpscalerPlugin/main/repository-jellyfin.json`\n3. Restart Jellyfin and reload the page with Ctrl+F5.\n4. The catalog now shows the latest version for your Jellyfin. Versions from 1.8.3.32 on need Jellyfin 12."
     },
     {
       "id": "not-supported-abi",
@@ -116,7 +116,7 @@
         "keine verbindung",
         "nicht erreichbar"
       ],
-      "answer": "1. Verify that the AI service is running and open its /health endpoint from the same network as Jellyfin.\n2. If Jellyfin runs directly on the same host, use a loopback port and http://127.0.0.1:5000.\n3. For two containers, use a shared private Docker network and the service container name as the host. A native service bound to loopback needs a protected connection from a separate container.\n4. Check the URL and token, save, then use Test Connection. Keep the service off the public internet."
+      "answer": "1. Open `http://<server>:5000/health` in a browser. No answer: `docker ps` must list the container as Up, `docker logs jellyfin-ai-upscaler` tells why not.\n2. Jellyfin in a container: `localhost` and `127.0.0.1` do not work, they mean the Jellyfin container. Use the address of the server, or a shared Docker network and `http://jellyfin-ai-upscaler:5000`.\n3. Service on another machine: the port must not start with `127.0.0.1:` in compose, and the firewall has to allow 5000 inside your network.\n4. Enter address and token in the plugin, save, press **Test Connection**. Never open port 5000 to the internet."
     },
     {
       "id": "gpu-on-cpu",
@@ -149,11 +149,11 @@
         "lädt nur cpu",
         "fsrcnn cpu"
       ],
-      "answer": "Step by step:\n1. Load an **ONNX model** first, for example `nomosuni-compact-x2`. FSRCNN, ESPCN, LapSRN and EDSR always run on the CPU, in every image. In the **Vulkan** image only the `ncnn-*` models use the GPU.\n2. Choose the right image: `docker7` (NVIDIA), `docker7-intel`, `docker7-amd` or `docker7-vulkan`. The 1.8.3.43 images fix several cases where the service stayed on the CPU, so update first:\n```\ndocker compose pull\ndocker compose up -d --force-recreate\n```\n3. Pass the GPU to the container: `--gpus all` (NVIDIA), `/dev/dri` (Intel, Vulkan), `/dev/dri` and `/dev/kfd` (AMD ROCm).\n4. On Linux with Intel or AMD, run `stat -c '%g' /dev/dri/renderD128` on the host and use that number: `group_add: [\"<number>\"]`. The name `render` points to a different ID inside the container.\n5. Open `http://IP:5000/status`. `using_gpu` should be true. If not, `gpu_unavailable_reason` says why, and `/doctor` names the next step."
+      "answer": "1. Load a model that can use the graphics card, for example `nomosuni-compact-x2`. FSRCNN, ESPCN, LapSRN and EDSR always run on the processor. In the **Vulkan** image only the `ncnn-` models use the card.\n2. Update the image, 1.8.3.44 fixes most cases by itself: `docker compose pull`, then `docker compose up -d`.\n3. Right image? `docker7` (NVIDIA), `docker7-intel`, `docker7-amd` or `docker7-vulkan`.\n4. Is the card passed on? `--gpus all` (NVIDIA), `/dev/dri` (Intel, Vulkan), `/dev/dri` and `/dev/kfd` (AMD).\n5. Remove `user:` and `group_add:` from compose. The container finds the group of the card itself.\n6. Plugin → **System → Setup check** or `http://<server>:5000/doctor` names what is still missing. Paste the output here."
     },
     {
       "id": "gpu-device-not-available",
-      "title": "Intel/AMD: \"Device GPU is not available\" or the GPU is never used (render group)",
+      "title": "The container may not use the Intel or AMD card",
       "issues": [
         90
       ],
@@ -188,13 +188,16 @@
         "jasper lake",
         "intel gpu",
         "intel grafik",
-        "intel grafikkarte"
+        "intel grafikkarte",
+        "lxc",
+        "proxmox",
+        "65534"
       ],
-      "answer": "Typical log: `[OpenVINO] Device GPU is not available`, then `Falling back to ['CPUExecutionProvider']`. Usually the container cannot open the GPU, because `group_add: render` names a group whose ID inside the container differs from the host's render group. Step by step:\n1. On the host run `stat -c '%g' /dev/dri/renderD128` (for example `105`).\n2. Use that NUMBER in your compose and recreate the container:\n```\ngroup_add:\n  - \"105\"\n```\n3. Open `http://IP:5000/doctor`: the `gpu_device_access` check names the exact group ID if the device still cannot be opened; `/status` shows `gpu_unavailable_reason`.\n4. Check `/gpu-verify` -> `active_providers` should list `OpenVINOExecutionProvider` and `using_gpu` should be true.\n**HD and UHD Graphics 5xx/6xx, Gemini Lake, Jasper Lake:** these GPUs need the `docker7-intel` image 1.8.3.43 or newer. Older images had no driver for them. They are about as fast as the CPU next to them, so choose a light model.\nIf the GPU is still not used, post your `/doctor` output in a GitHub issue."
+      "answer": "The log says `Device GPU is not available` or `cannot open /dev/dri/renderD128`: the container sees the card but may not use it.\n1. Update the image to 1.8.3.44 or newer: `docker compose pull`, then `docker compose up -d`. It finds the group of the card by itself.\n2. Remove `user:` and `group_add:` of the AI service from compose, `devices: [\"/dev/dri:/dev/dri\"]` stays.\n3. **Proxmox LXC, GID 65534:** run `getent group render` in the LXC, then in `/etc/pve/lxc/<id>.conf` replace the `lxc.mount.entry` line by `dev0: /dev/dri/renderD128,gid=<number>`.\n4. Check: System → Setup check, or `http://<server>:5000/doctor`.\n\nHD and UHD Graphics, Gemini Lake and Jasper Lake work too. They are about as fast as the processor next to them, but keep it free."
     },
     {
       "id": "intel-arc-wsl2",
-      "title": "Intel Arc / iGPU on Windows or WSL2 not used",
+      "title": "Intel or AMD card on Windows",
       "issues": [
         66,
         69,
@@ -215,7 +218,7 @@
         "igpu",
         "docker desktop"
       ],
-      "answer": "On Windows x64, try the Alpha 5 native installer with DirectML if your Intel GPU and driver support DirectX 12. Start with a small ONNX model and check both the active provider and GPU activity.\nFor Docker Desktop, start with CPU. WSL2 device access varies by driver and runtime. A visible /dev/dxg device alone does not establish support. On a compatible Linux host use the Intel OpenVINO image with the correct render node and group permissions.\nUse the Setup advisor and check a short clip before a full library job."
+      "answer": "Docker on Windows cannot pass Intel or AMD cards on reliably. Run the AI service **without Docker**: it uses every DirectX 12 card. The guide is on the installation page under “Without Docker”.\nNVIDIA cards work in Docker Desktop with `--gpus all`. A Linux host needs neither trick: use `docker7-intel` with `/dev/dri`."
     },
     {
       "id": "onnx-reshape-fp16",
@@ -237,7 +240,7 @@
         "non-zero status",
         "libonnxruntime_providers"
       ],
-      "answer": "Both ONNX warmup errors are fixed. Step by step:\n1. Update to the **latest** Docker images: `docker compose pull && docker compose up -d --force-recreate`.\n2. The FP16-on-FP32 crash (`INVALID_ARGUMENT`) was fixed in v1.7.4 — FP16 is only used when the loaded model agrees.\n3. The `Reshape` warmup error on `realesrgan-x4-256` was fixed in v1.7.8 — the benchmark now reads the model's real input shape.\n4. Restart the container and retry the model."
+      "answer": "The model gets data in a format or size it does not accept.\n1. Update the image: `docker compose pull`, then `docker compose up -d`.\n2. Try `nomosuni-compact-x2`. If it works, the other model is the cause.\n3. Your own model: export it with float32 input and dynamic height and width."
     },
     {
       "id": "api-token",
@@ -268,45 +271,7 @@
         "expiry",
         "30 days"
       ],
-      "answer": "Use a long, unique secret. Keep it out of chat, issue reports and command history.\n1. For Docker, store API_TOKEN in a private environment file. For an Alpha 5 native installation, use the private config/api-token file created by the installer.\n2. Put the same value in Jellyfin’s AI Service API Token setting. Save and test the connection.\n3. If you see 401 or 403, confirm the service and plugin use the same token. Rotate exposed credentials.\n4. Jellyfin administrators can also issue named tokens with an expiry and revoke them individually."
-    },
-    {
-      "id": "non-admin-users",
-      "title": "Non-admin users can't use the plugin (models won't load)",
-      "issues": [
-        69
-      ],
-      "keywords": [
-        "non-admin",
-        "non admin",
-        "normal user",
-        "regular user",
-        "permission",
-        "elevation",
-        "models won't show",
-        "cant load model",
-        "only admin",
-        "authorize"
-      ],
-      "answer": "Fixed in **v1.7.5** (31 endpoints downgraded from admin-only to authenticated-user). Step by step:\n1. Update the plugin to the **latest version**.\n2. Restart Jellyfin.\n3. Have the non-admin user reload the player — they can now load/use models."
-    },
-    {
-      "id": "aspect-ratio-43",
-      "title": "4:3 video is stretched to fill the screen",
-      "issues": [
-        69
-      ],
-      "keywords": [
-        "aspect",
-        "4:3",
-        "stretched",
-        "ratio",
-        "distorted",
-        "16:9",
-        "letterbox",
-        "squished"
-      ],
-      "answer": "Fixed in **v1.7.5** (`object-fit: contain` on the real-time overlay). Step by step:\n1. Update the plugin to the **latest version**.\n2. Restart Jellyfin.\n3. Reload the video player — 4:3 sources now letterbox correctly instead of stretching."
+      "answer": "The plugin and the service share a secret. Without one the service refuses every request.\n1. Create it: `echo \"API_TOKEN=$(openssl rand -hex 32)\" > upscaler.env` and start the container with `--env-file upscaler.env`. Without Docker the installer creates it and shows where it is.\n2. Plugin → Settings → **AI Service API Token**: enter the value behind `API_TOKEN=`, save, test the connection.\n3. 401 or 403 means that the two values differ. Look for spaces at the end.\n4. Tokens for other programs: plugin → **API Tokens**. They can expire and be revoked.\nNever post a token."
     },
     {
       "id": "amd-vulkan",
@@ -331,7 +296,7 @@
         "rx 6800",
         "rocm-smi"
       ],
-      "answer": "Two AMD paths. **ROCm (`docker7-amd`)** — step by step:\n1. Use the `docker7-amd` image **1.8.3.43 or newer** (`docker compose pull`). Older ones never ran ONNX models on the GPU (issue #98). They fell back to the CPU without an error.\n2. Pass `/dev/kfd` **and** `/dev/dri`, plus the HOST's numeric `--group-add` IDs (`stat -c '%g' /dev/kfd /dev/dri/renderD128` on the host), not the names `video`/`render`.\n3. Load a model, then check `/gpu-verify`: `active_providers` must start with `ROCMExecutionProvider` and `using_gpu` must be `true`. `onnx_providers` lists ROCm even when it does not run, so it proves nothing. If it is still on the CPU, `/status` → `gpu_unavailable_reason` and `/doctor` say why.\n4. Verify your exact card and driver combination. The Docker tag alone cannot prove GPU inference.\n\n**Vulkan** (`docker7-vulkan`) suits older Radeon cards without ROCm. Pass `/dev/dri`, then load `ncnn-animevideo-x2` (small and fast) or `ncnn-realesrgan-x4`. The service downloads them on demand. All other models run on the CPU in this image. Native Windows can use DirectML on a supported DirectX 12 device."
+      "answer": "**RX 6000 and newer:** `docker7-amd` with `--device=/dev/kfd --device=/dev/dri`. RX 6600 and 6700 also need `-e HSA_OVERRIDE_GFX_VERSION=10.3.0`, RX 7600 needs `11.0.0`.\n**Older cards, or if ROCm does not start:** `docker7-vulkan` with `--device=/dev/dri`, then load `ncnn-animevideo-x2`. Only the `ncnn-` models use the card there.\n1. Update the image first: `docker compose pull`, then `docker compose up -d`. Images before 1.8.3.43 never used AMD cards for ONNX models.\n2. Remove `user:` and `group_add:` from compose. Since 1.8.3.44 the container finds the groups itself.\n3. Load a model, then open System → Setup check in the plugin.\nThe project has no AMD card of its own, so please report whether it works."
     },
     {
       "id": "nvidia-error",
@@ -353,7 +318,7 @@
         "libonnxruntime_providers",
         "failed to load library"
       ],
-      "answer": "Step by step for NVIDIA:\n1. Use the **`docker7`** (NVIDIA) image.\n2. Install the NVIDIA Container Toolkit on the host.\n3. Run with `--gpus all` (or `runtime: nvidia` in compose).\n4. Verify GPU passthrough: `docker exec <container> nvidia-smi` must succeed.\n5. If you saw `INVALID_ARGUMENT` or a `libonnxruntime_providers` load error, update to the **latest version** (v1.7.8 brought FP16 + provider fixes) and re-pull.\n6. Check `/gpu-verify` → `CUDAExecutionProvider` / `TensorrtExecutionProvider`."
+      "answer": "1. `nvidia-smi` on the host must list the card. If not, install or update the driver and restart.\n2. Install the NVIDIA Container Toolkit, then `sudo nvidia-ctk runtime configure --runtime=docker` and `sudo systemctl restart docker`.\n3. Use the image `docker7` with `--gpus all`.\n4. `docker exec jellyfin-ai-upscaler nvidia-smi` must list the card as well.\n5. Errors with `tensorrt` in them: remove `SKIP_TENSORRT=false`. CUDA works without TensorRT."
     },
     {
       "id": "realtime-standby",
@@ -383,7 +348,7 @@
     },
     {
       "id": "realtime-webgl",
-      "title": "Real-time keeps falling back to WebGL / poor playback",
+      "title": "Playback stutters or switches back to Lanczos",
       "issues": [
         70
       ],
@@ -397,31 +362,12 @@
         "stutter",
         "slow playback",
         "switches back",
-        "server mode"
+        "server mode",
+        "lanczos",
+        "ruckelt",
+        "stottert"
       ],
-      "answer": "Real-time server upscaling needs a GPU that keeps up with the video's frame rate. Step by step:\n1. Let **Auto** decide: it only picks Server AI when the benchmark reaches 80 % of the video's frame rate, otherwise it runs Lanczos in your browser.\n2. Don't expect live 4x on HD video; most GPUs can't sustain it (even an Arc A380).\n3. For the best quality, run a **scheduled task** (batch) once, then play the resulting `<name>_upscaled` file normally.\n4. For live playback keep it light: a fast model (`realesr-general-x4v3`, `span-x2`) and/or 2x.\n\n**v1.8.3.33** switches to Lanczos again when frames arrive at under half the video's frame rate for 5 s. v1.8.3.31–v1.8.3.32 did not; there, change the mode in the AI Upscaler menu (**Realtime** tab)."
-    },
-    {
-      "id": "job-stuck-95",
-      "title": "Batch upscale job stuck at 95% / where are the files?",
-      "issues": [
-        70
-      ],
-      "keywords": [
-        "stuck",
-        "95%",
-        "95 percent",
-        "job",
-        "hangs",
-        "never finishes",
-        "temp",
-        "temporary",
-        "partial",
-        "output file",
-        "where",
-        "scheduled task"
-      ],
-      "answer": "95% is the final **re-mux** stage. Step by step to diagnose:\n1. The finished file is `<name>_upscaled.<ext>` next to the source; a failed partial is auto-deleted (so nothing's left to find).\n2. Intermediate frames live in the container's `/tmp` (not host-visible).\n3. While it's stuck, run `docker logs --tail 80 <container>` and `docker exec <container> df -h /tmp`.\n4. If `/tmp` is ~100% full, add a volume in compose: `- ai-tmp:/tmp`.\n5. Recreate the container and re-run the job."
+      "answer": "Upscaling on the server while you watch needs a graphics card that calculates 24 frames per second or more. Most cannot do that for HD films.\n1. Leave the mode on **Auto**. It uses the server only if the measured speed is enough, otherwise the Lanczos mode in your browser.\n2. **Lanczos** works on every device, **Anime4K** is for cartoons, **AI WebGPU** needs a PC with a graphics card and an `https://` address.\n3. For the best picture let the server upscale the film in advance: Dashboard → Scheduled Tasks → Scan & Upscale Library."
     },
     {
       "id": "choose-model",
@@ -445,11 +391,11 @@
         "modell empfehlung",
         "welches modell soll ich"
       ],
-      "answer": "Pick by goal. Step by step:\n0. Not sure? Open `http://IP:5000/recommend`. The service names a model for your hardware.\n1. **No GPU:** `fsrcnn-x2`. **Small GPU:** `nomosuni-compact-x2`, `realesr-general-x4v3`, `spanx2-ch48`. **Vulkan image:** `ncnn-animevideo-x2`.\n2. **Best quality:** `nomos2-dat2-x4`, `drct-l-x4`, `nomos8k-hat-l-x4` (heavy — poster/backdrop).\n3. **Compressed / streaming sources:** `realwebphoto-v4-dat2-x4`.\n4. **Anime:** `real-cugan-x4`, `apisr-anime-x2`.\n5. Download it from the `http://IP:5000` dashboard, then select it in the player overlay or set `DEFAULT_MODEL`."
+      "answer": "Leave automatic mode on: it looks at the film and at your hardware. By hand:\n- **No graphics card:** `fsrcnn-x2`\n- **Intel graphics:** `nomosuni-compact-x2`\n- **Films, graphics card:** `realesrgan-x4` or `realesrgan-x2-plus`\n- **Most detail, strong card:** `ultrasharp-v2-x4`, `nomos2-dat2-x4`\n- **Anime:** `anime-compact-x4`, `apisr-anime-x2`\n- **Old or noisy recordings:** `nafnet-denoise`\n- **Vulkan image:** `ncnn-animevideo-x2`\nCompare ten seconds first: Models → **AI Comparison View**. Each library can have its own model under Settings → library profiles."
     },
     {
       "id": "nas-setup",
-      "title": "Setup on ZimaOS / CasaOS / Synology / TrueNAS / Unraid",
+      "title": "Setup on TrueNAS, Unraid, Synology, CasaOS and Proxmox",
       "issues": [
         71
       ],
@@ -465,9 +411,12 @@
         "docker compose",
         "how to install",
         "docker run",
-        "container"
+        "container",
+        "proxmox",
+        "lxc",
+        "portainer"
       ],
-      "answer": "1. Use the Docker configurator to choose an image and create a private API token file on your NAS.\n2. Put both containers on the same private Docker network. If Jellyfin runs directly on the NAS, bind the AI service to loopback.\n3. Keep the model volume across upgrades. For Intel and AMD, check which GPU device and numeric device groups the container needs.\n4. In Jellyfin, enter the URL and token, test the connection and load a small model first."
+      "answer": "1. Create the file with the secret and choose the image with the configurator on the hardware page.\n2. Keep the two volumes `ai-models` and `ai-config`, otherwise models and settings are gone after an update.\n3. Intel and AMD: pass `/dev/dri` on. No group numbers are needed since image 1.8.3.44.\n4. In the plugin enter `http://<address of the NAS>:5000` and the token.\nTrueNAS, Unraid, Synology and Proxmox have their own steps on the deployment page."
     },
     {
       "id": "select-library",
@@ -484,7 +433,7 @@
         "only one library",
         "enabledlibraryids"
       ],
-      "answer": "Implemented in v1.6.1.14+. Step by step:\n1. Update to the **latest version** (feature exists since v1.6.1.14).\n2. Dashboard → Plugins → AI Upscaler → **Settings** tab.\n3. In the **library picker**, tick the libraries you want scanned.\n4. Save. (Leave all unticked = scan everything, the default.)"
+      "answer": "Plugin → **Settings**: tick the libraries for the nightly scan and save. None ticked means all of them. Each library can also have its own model and quality there.\nThe scan runs at 3:00, or start it under Dashboard → Scheduled Tasks → **Scan & Upscale Library**."
     },
     {
       "id": "docker-images",
@@ -511,17 +460,7 @@
         "welcher tag",
         "welches image",
         "docker aktualisieren",
-        "docker updaten"
-      ],
-      "answer": "Pick the image for your GPU (`kuscheltier/jellyfin-ai-upscaler:<tag>`):\n- **NVIDIA:** `docker7`\n- **AMD with ROCm** (RX 6000 series and newer): `docker7-amd`, about 7 GB\n- **Older Radeon, or if ROCm fails:** `docker7-vulkan`\n- **Intel graphics and Arc:** `docker7-intel`\n- **No GPU, NAS:** `docker7-cpu`\n- **Apple Silicon:** `docker7-apple` (runs on the CPU)\n- **To convert .pth models:** `docker7-converter`\n\nUpdate with `docker compose pull`, then `docker compose up -d`. Your models and settings stay in their volumes. To stay on one version, pin it, for example `v1.8.3.43-intel`. The plugin itself updates in the Jellyfin catalog."
-    },
-    {
-      "id": "old-docker-tag",
-      "title": "Old docker5 / docker6 tag missing",
-      "issues": [
-        59
-      ],
-      "keywords": [
+        "docker updaten",
         "docker5",
         "docker6",
         "docker4",
@@ -531,7 +470,7 @@
         "manifest unknown",
         "not found tag"
       ],
-      "answer": "The old tag families (`docker4/5/6/6.1`) are retired. Step by step:\n1. In your compose/run, change the image tag to **`docker7-<backend>`** (e.g. `docker7-intel`), or pin a specific version tag **`:vX.Y.Z-<backend>`**.\n2. `docker compose pull`.\n3. `docker compose up -d`.\nTo go back after an update, pin the previous image: `v1.8.3.35-<backend>` (NVIDIA: `v1.8.3.35`)."
+      "answer": "`kuscheltier/jellyfin-ai-upscaler:<tag>`:\n- **NVIDIA:** `docker7`\n- **Intel graphics and Arc:** `docker7-intel`\n- **AMD RX 6000 and newer:** `docker7-amd` (about 8 GB)\n- **Older AMD, or if ROCm fails:** `docker7-vulkan`\n- **No graphics card:** `docker7-cpu`\n- **Mac:** `docker7-apple` (processor only)\n- **To convert .pth models:** `docker7-converter`\n\nUpdate: `docker compose pull`, then `docker compose up -d`. Models and settings stay in their volumes. A fixed version looks like `v1.8.3.44-intel`, for NVIDIA `v1.8.3.44`. The tags docker4, docker5 and docker6 no longer exist."
     },
     {
       "id": "getting-started",
@@ -552,7 +491,7 @@
         "setup guide",
         "how does it work"
       ],
-      "answer": "1. Choose a backend in the Setup advisor. Install the AI service with Docker or try the native launcher in the alpha.\n2. Install the Jellyfin plugin separately. Choose a published stable version for regular use.\n3. Set the private service URL and API token in Jellyfin, save and test the connection.\n4. Load a model, check the active provider and test one short clip before scheduling a batch."
+      "answer": "1. Dashboard → Plugins → Repositories: add `https://raw.githubusercontent.com/Kuschel-code/JellyfinUpscalerPlugin/main/repository-jellyfin.json`, install **AI Upscaler Plugin** and restart Jellyfin.\n2. In the web player a button now offers sharper pictures while you watch. This needs nothing else.\n3. To upscale films in advance start the AI service, as a container or without Docker. The installation page has the commands.\n4. Enter its address and the token in the plugin, press Test Connection, then open System → Setup check.\n5. Compare ten seconds of a film under Models before you start a whole library."
     },
     {
       "id": "plugin-wont-enable",
@@ -573,7 +512,6 @@
         "tombstone",
         "disappears",
         "vanishes",
-        "ffmpegcore",
         "cliwrap",
         "instances",
         "imagesharp",
@@ -581,31 +519,7 @@
         "could not load",
         "plugin error"
       ],
-      "answer": "A missing runtime DLL or incompatible server ABI can prevent startup.\n1. Install the official ZIP with all seven files: JellyfinUpscalerPlugin.dll, FFMpegCore.dll, CliWrap.dll, Instances.dll, SixLabors.ImageSharp.dll, System.IO.Hashing.dll and meta.json.\n2. From source, run dotnet publish and Scripts/package-plugin.py; do not ship test binaries, PDBs, Scripts or deps.json.\n3. Use ABI 12.0.0.0 for 1.8.3.32 and newer; 1.8.3.31 uses ABI 10.11.8.0.\n4. Re-enable through the admin dashboard or POST /Plugins/{id}/{version}/Enable using Authorization: MediaBrowser Token=\"<admin token>\". Never share that token.\n5. Restart Jellyfin and inspect the plugin load log."
-    },
-    {
-      "id": "settings-wont-save",
-      "title": "Plugin settings won't save / changes don't apply",
-      "issues": [
-        8,
-        39
-      ],
-      "keywords": [
-        "save",
-        "settings won't save",
-        "settings wont save",
-        "save configuration",
-        "doesn't save",
-        "can't change",
-        "defaults back",
-        "reverts",
-        "save button",
-        "config not saving",
-        "localhost reverts",
-        "einstellungen werden nicht gespeichert",
-        "speichert nicht"
-      ],
-      "answer": "An old bug where saving dropped fields (Docker URL/IP/port reset to defaults), **fixed in v1.6.1.14**. Step by step:\n1. Update the plugin to the **latest version**.\n2. Restart Jellyfin.\n3. Dashboard → Plugins → AI Upscaler → re-enter your settings.\n4. Click **Save**.\n5. If a field still resets on the latest version, open an issue naming that field."
+      "answer": "1. Does the version fit? 1.8.3.32 and newer need Jellyfin 12. For 10.11 there is 1.8.3.31.\n2. Uninstall the plugin, restart Jellyfin, install it again from the catalog, restart again.\n3. Installed by hand? All four files of the ZIP belong into the folder: `JellyfinUpscalerPlugin.dll`, `SixLabors.ImageSharp.dll`, `System.IO.Hashing.dll` and `meta.json`.\n4. Still off? Dashboard → Logs, newest file: paste the lines with `Upscaler` here."
     },
     {
       "id": "no-settings-tab",
@@ -623,13 +537,14 @@
         "missing settings",
         "where is settings",
         "configuration page",
-        "no settings tab"
+        "no settings tab",
+        "malfunctioned"
       ],
-      "answer": "Step by step:\n1. The config lives at **Dashboard → Plugins → AI Upscaler** (click the plugin name).\n2. No entry there? The plugin didn't load — see the \"Plugin won't enable\" topic (install the official ZIP, restart Jellyfin).\n3. Update to the **latest version** and restart Jellyfin.\n4. Hard-refresh the browser (Ctrl+F5)."
+      "answer": "Dashboard → Plugins → click **AI Upscaler Plugin**. If the page stays empty, press Ctrl+F5. If the plugin is missing or shows “Malfunctioned”, see “Plugin won't enable”."
     },
     {
       "id": "ffmpeg-crash",
-      "title": "FFmpeg/ffprobe crash — \"Cannot start process / file name not provided\"",
+      "title": "FFmpeg reports an error",
       "issues": [
         42
       ],
@@ -645,11 +560,11 @@
         "fails at 0%",
         "no models list"
       ],
-      "answer": "An old ffmpeg cold-start bug (paths captured before Jellyfin resolved them), **fixed in v1.6.1.21**. Step by step:\n1. Update to the **latest version**.\n2. Dashboard → Playback → confirm Jellyfin's bundled FFmpeg is detected.\n3. Restart Jellyfin.\n4. Re-run the scheduled task — paths are now late-resolved on every entry point."
+      "answer": "Since 1.8.3.44 the message contains the reason: `ffmpeg failed (exit code N): …`.\n1. **`Unknown encoder`, `No capable devices`, `Cannot load libcuda`:** the hardware encoder does not work for Jellyfin. Set the output codec to `libx264`.\n2. **`Invalid data found`, `moov atom not found`:** the film file is damaged.\n3. **`No space left on device`:** the disk is full.\n4. **FFmpeg not found:** Dashboard → Playback must show a valid path, usually `/usr/lib/jellyfin-ffmpeg/ffmpeg`."
     },
     {
       "id": "setup-doctor",
-      "title": "Run the Setup Doctor (one-shot self-diagnosis)",
+      "title": "Setup check: does everything work?",
       "issues": [
         66,
         69,
@@ -673,11 +588,11 @@
         "log auswerten",
         "doctor ausgabe"
       ],
-      "answer": "v1.7.9 adds a one-shot Setup Doctor that inspects YOUR running AI service and tells you exactly what to fix. Step by step:\n1. Open http://YOUR-SERVER-IP:5000/doctor in a browser (or run: curl http://IP:5000/doctor | jq). The Docker dashboard also has a 'Setup Check' button on the Hardware tab.\n2. Read the rows top to bottom - each is green (ok) / amber (warn) / red (fail) with a copy-paste fix.\n3. backend: which image/GPU was detected (info only).\n4. gpu_provider_active: red means you are on CPU - pull the matching docker7-<nvidia|amd|intel> image and pass the GPU device.\n5. device_passthrough: red prints the exact line for your backend (--gpus all, or /dev/dri, or WSL2 /dev/dxg + group_add).\n6. onnx_provider_pkg: red means the wrong onnxruntime build (a plain onnxruntime shadows the GPU one) - pull the clean docker7-<backend> image.\n7. api_token: warn if no token is set - use the same private token on the plugin and the service.\n8. model_smoke: runs a tiny inference on the loaded model; 'no model loaded yet' is fine on a fresh start, not an error.\n9. **gpu_device_access** (v1.8.3.36+): fail if the GPU device exists but the container user cannot open it; the fix names the exact numeric group ID for `group_add`.\nDrop a filtered diagnostic file into this assistant for a local check. Review the redacted issue draft before posting anything publicly."
+      "answer": "The setup check looks at graphics card, drivers, folders, token and model, and names the fix for each problem.\n1. Plugin → **System → Setup check**, or open `http://<server>:5000/doctor`.\n2. Load a model first. Only then can it tell whether the graphics card calculates.\n3. Paste the output here for an explanation in English or German."
     },
     {
       "id": "anime4k",
-      "title": "Anime4K mode (anime shader) - how to use it / it does nothing",
+      "title": "Anime4K mode",
       "issues": [],
       "keywords": [
         "anime4k",
@@ -691,11 +606,11 @@
         "webgl2",
         "cartoon"
       ],
-      "answer": "Anime4K is a real-time WebGL anime SHADER (Anime4K 4.0.1) - not a neural net, and it needs no server. As of v1.7.9 it actually runs; older builds loaded a dead CDN and silently fell back to plain sharpening. Step by step:\n1. Update the plugin to v1.7.9 or newer.\n2. In a WEB client (browser, not a native app) start an anime title.\n3. Plugin settings -> Realtime Mode -> 'Anime4K (anime shader)' (or switch it in the in-player quick-menu), then play.\n4. Confirm in the browser console (F12): success shows 'AI Upscaler RT: Anime4K (embedded, SIMPLE_M 2x) started'. In the Network tab, 'configurationpage?name=UPSCALERAnime4K' should return 200.\n5. If your client lacks WebGL2 float textures, the console shows 'Anime4K unsupported ... using Lanczos' and it auto-falls back to the sharpen shader (no error, just not anime upscaling).\nNotes: it runs client-side, so no Docker/GPU server is needed; it's best on anime/cartoon content. For live-action or guaranteed maximum quality, use Server AI or the batch scheduled task instead."
+      "answer": "Anime4K sharpens cartoons while you watch, in the browser and without a server.\n1. Start an anime in the browser, open the AI Upscaler menu in the player and choose **Anime4K**. Or set it as **Mode** in the plugin settings.\n2. If nothing changes, the browser lacks WebGL 2. The player then uses Lanczos. Turn on hardware acceleration in the browser settings."
     },
     {
       "id": "player-button-missing",
-      "title": "Player button missing / \"Could not inject player script\" (read-only web folder)",
+      "title": "Player button missing",
       "issues": [
         75
       ],
@@ -728,7 +643,7 @@
         "snap",
         "nixos"
       ],
-      "answer": "**Fixed in v1.8.3.35:** the plugin adds its script to the web client's page as Jellyfin serves it, so a read-only web folder no longer matters. Update the plugin, restart Jellyfin and reload the browser tab. The log then says `Player script added to index.html as Jellyfin serves it`.\n\nOn v1.8.3.34 or older (including v1.8.3.31 for Jellyfin 10.11) the plugin must write `index.html` itself. If the log shows `Cannot write to ... (read-only): Access to the path '.../index.html' is denied` or `Could not inject player script`, give Jellyfin write access:\n\nFix (native package):\n```\nsudo chown jellyfin /usr/share/jellyfin/web/index.html\nsudo systemctl restart jellyfin\n```\nFix (Windows installer): Jellyfin runs as the NetworkService account by default, which cannot write to `Program Files`. In an administrator Command Prompt:\n```\nicacls \"C:\\Program Files\\Jellyfin\\Server\\jellyfin-web\\index.html\" /grant *S-1-5-20:M\nnet stop JellyfinServer && net start JellyfinServer\n```\nRunning the tray app instead of the service? Grant your own account: `/grant \"%USERNAME%\":M`, then restart the tray app.\nAfter the restart the log says `Player script injected via <web folder>` and the button is permanent.\n\nNotes:\n- Visiting the plugin config page only activates the button for your **current browser tab** — after a refresh or on another device it is gone again. Only the index.html injection is permanent.\n- A `jellyfin-web` package update replaces index.html (owner root again) — repeat the chown once if the warning returns; the plugin re-injects on the next restart.\n- There is no \"Upscale\" button on item pages. Whole libraries are upscaled by the scheduled task **Scan & Upscale Library** (Dashboard → Scheduled Tasks).\n- Official Docker image: web root is writable, works out of the box. Deliberately read-only containers: overlay a patched `index.html` via bind mount."
+      "answer": "1. The button exists only in the browser and in apps that show Jellyfin's web page, not in native TV apps.\n2. Restart Jellyfin after installing and press Ctrl+F5.\n3. Dashboard → Logs must contain `Player script added to index.html as Jellyfin serves it`. If a separate web server delivers the page, the plugin cannot add its button.\n4. Jellyfin 10.11 with plugin 1.8.3.31: Jellyfin needs write access to `index.html`. Linux: `sudo chown jellyfin /usr/share/jellyfin/web/index.html`, then restart Jellyfin. Windows, as administrator: `icacls \"C:\\Program Files\\Jellyfin\\Server\\jellyfin-web\\index.html\" /grant *S-1-5-20:M`.\nTV apps play films that were upscaled in advance."
     },
     {
       "id": "model-sha256-mismatch",
@@ -760,26 +675,7 @@
         "new jellyfin",
         "compatible 12"
       ],
-      "answer": "Yes. The current stable plugin needs Jellyfin 12.0 or newer. On Jellyfin 10.11.8 stay on v1.8.3.31. Do not mix the builds.\n1. Update Jellyfin to 12, then install or update the plugin under Dashboard → Plugins → Catalog.\n2. Restart Jellyfin and reload the browser tab with Ctrl+F5.\n3. Update the AI service image as well: `docker compose pull`, then `docker compose up -d`.\n4. Test a short clip before you start a large job."
-    },
-    {
-      "id": "models-self-host",
-      "title": "Why are some models marked [self-host required]?",
-      "issues": [],
-      "keywords": [
-        "self-host",
-        "self host",
-        "model unavailable",
-        "model not available",
-        "greyed out",
-        "cannot download model",
-        "dat-light",
-        "craft",
-        "real-cugan",
-        "drct",
-        "missing model"
-      ],
-      "answer": "Models marked **[self-host required]** have **no working public ONNX download** — community HuggingFace repos get deleted, some published exports are broken (fail to load in onnxruntime), and some models were only ever released as .pth weights. The catalog keeps them listed honestly instead of serving dead links.\n- A 2026-07 health sweep checked every catalog URL: broken entries were either re-pointed to verified mirrors or marked self-host with the reason in the catalog entry.\n- To use one anyway: export/convert the weights to ONNX yourself and drop the file into the service's model directory — see `docs/MODEL-HOSTING.md` in the repo.\n- In most cases a listed alternative covers the same niche (e.g. `fallin-soft-x2` for anime real-time, `nomos8kdat-x4` for JPEG restoration)."
+      "answer": "Yes. Plugin 1.8.3.32 and newer need Jellyfin 12. For Jellyfin 10.11 there is 1.8.3.31, which gets no more updates.\n1. Update Jellyfin, then the plugin in the catalog.\n2. Restart Jellyfin and press Ctrl+F5.\n3. Update the AI service as well: `docker compose pull`, then `docker compose up -d`."
     },
     {
       "id": "import-models",
@@ -799,9 +695,20 @@
         "pth",
         "safetensors",
         "convert model",
-        "models-import"
+        "models-import",
+        "self-host",
+        "self host",
+        "model unavailable",
+        "model not available",
+        "greyed out",
+        "cannot download model",
+        "dat-light",
+        "craft",
+        "real-cugan",
+        "drct",
+        "missing model"
       ],
-      "answer": "Beyond the curated catalog, the **[Importable models](models-import.html)** page lists community models from [OpenModelDB](https://openmodeldb.info) that work with the plugin's ONNX pipeline:\n- **~60 models are ready to use** - published as ONNX with a direct download URL and sha256 checksum (license shown per model, **NC = non-commercial**).\n- **~600 more** exist only as PyTorch/NCNN weights and would need an ONNX export first.\n\n**Easiest way (plugin v1.8.3.6+):** Jellyfin Dashboard → Plugins → AI Upscaler → card **Import Community Model** - pick the model; the plugin downloads it, verifies the pinned sha256 and registers it as `omdb-<id>` automatically (NC models warn before import). Since **v1.8.3.8** this covers the WHOLE catalog: zip-packed releases import one-click, the `:5000` dashboard has its own import section, a file-install form takes `.onnx` (direct) or `.pth` (auto-converted with the optional `docker7-converter` image, ~500 of the 609 convertible models), and imports land in the new **★ Favorites** card.\n\n**Manual alternative** (the AI service has a custom-model upload API):\n1. Download the ONNX file from the page (verify the sha256 shown).\n2. Upload it to your AI service:\n```\ncurl -X POST http://<service>:5000/models/upload \\n  -F file=@model.onnx -F model_name=my-model-x4 -F scale=4\n```\n(add `-H \"X-Api-Token: ...\"` if your service uses a token; requires `ENABLE_MODEL_UPLOAD=true`, the default)\n3. The service validates the model and registers it - it appears in the plugin's model list immediately. Remove it later via `DELETE /models/upload/{model_name}`.\n\nNotes: imported models are **not curated or benchmarked**; check the license before commercial use (the page can filter out NC models); the page refreshes weekly from OpenModelDB."
+      "answer": "Plugin → **Models → Import**: choose a community model from OpenModelDB. The plugin downloads it and checks the file. Models marked NC may not be used commercially.\nYour own `.onnx` file can be uploaded there too. A `.pth` file needs the image `docker7-converter` once.\nAll models are listed on the page [Importable models](models-import.html)."
     },
     {
       "id": "hdr-support",
@@ -834,7 +741,7 @@
         "wird als hdr erkannt",
         "hdr wird abgelehnt"
       ],
-      "answer": "HDR works only as a **batch job** (library or scheduled task), and only for **PQ / ST.2084 with BT.2020 colours at 10-bit or more** (HDR10). Frames travel as 16-bit RGB PNGs and the output is 10-bit x265 with the static HDR metadata copied over. Refused on purpose, with an error instead of a silent SDR fallback: **HLG**, **Dolby Vision / HDR10+** (dynamic metadata), **real-time HDR** and **multi-frame models on HDR**.\n\n**Fixed in v1.8.3.33:** v1.8.3.31–v1.8.3.32 refused some *SDR* videos with an HDR message: DVD/SD rips tagged `smpte170m`/`bt470bg` in real time, and 10-bit files without colour tags in real time and in library jobs. v1.8.3.33 also keeps the model's detail in HDR output. Staying on v1.8.3.31 (Jellyfin 10.11)? Upscale SD rips with a library job; for untagged HD 10-bit MKV files you can add the SDR tags without re-encoding, then refresh the item's metadata in Jellyfin: `mkvpropedit \"file.mkv\" --edit track:v1 --set colour-transfer-characteristics=1 --set colour-primaries=1 --set colour-matrix-coefficients=1`\n\nHDR output quality has not been verified on real HDR hardware yet."
+      "answer": "**HDR10** works for films in the library, saved with `libx265` and without picture filters. The new film stays HDR10.\nNot supported: Dolby Vision, HDR10+, HLG, HDR while watching, and HDR in the comparison. The plugin refuses them with a message, so that no film gets wrong colours.\nAn SDR film is refused as HDR? Then its colour tags are wrong. Check them with `ffprobe`."
     },
     {
       "id": "service-busy",
@@ -864,7 +771,7 @@
         "bild friert ein",
         "nach 10 bildern"
       ],
-      "answer": "**Stops after 10 frames / \"Rate limit exceeded. Max 10 upscale requests per minute\"** was issue #79: live frames counted against the limit meant for image actions. **Fixed in v1.8.3.31**, so update the plugin (Jellyfin 10.11: v1.8.3.31, Jellyfin 12: current stable release). The 10-per-minute limit still applies to explicit image actions such as Compare and Upscale image.\n\nWhat the other messages mean:\n1. **HTTP 503 \"Busy\"**: the AI service is already processing as many frames as it allows. The player waits (250 ms up to 2 s, or whatever the service's `Retry-After` asks) and then sends a fresh frame. An occasional 503 on a loaded server is normal.\n2. **\"Circuit breaker open\"**: several requests in a row failed, so the service pauses briefly. The container log (`docker logs <container>`) shows the real error; often the GPU ran out of memory or no model is loaded.\n3. **Constant 503s**: the server can't keep up. Use a lighter model (e.g. `span-x2`, `clearreality-x4`), lower the real-time capture width (Settings → Real-Time Upscaling), or let **Auto** decide: it only picks Server AI when the benchmark reaches 80 % of the video's frame rate.\n\n**Fixed in v1.8.3.33:** during an outage the stale frame is hidden after 1.5 s instead of freezing over the video, and a server that delivers under half the video's frame rate for 5 s hands over to Lanczos. On v1.8.3.31–v1.8.3.32, stop real-time upscaling or switch the mode in the AI Upscaler menu (**Realtime** tab)."
+      "answer": "1. **HTTP 503 “Busy”:** the service already calculates as much as it allows. The player waits and tries again. That is normal.\n2. **“Circuit breaker open”:** several requests in a row failed. The real error is just above it in `docker logs`, often a full graphics memory.\n3. **Constant 503s:** choose a faster model or stop other jobs.\n4. **“Rate limit exceeded”:** at most ten pictures per minute can be upscaled by hand. Films and playback are not affected."
     },
     {
       "id": "object-masking",
@@ -890,11 +797,11 @@
         "tiere abdecken",
         "tiere verdecken"
       ],
-      "answer": "Object masking covers detected objects, for example animals, with a box or a blur during playback. It was built for discussion #11.\n1. **Import a detection model first.** None ships with the plugin; `tiny-yolov3-11.onnx` from the ONNX model zoo works. Use the import on the settings page's **Models** tab.\n2. Settings page → **Models** → **Object Masking**: enter the model id, the classes (COCO names such as `dog,cat`, or `animals` for the whole group), box or blur, and padding. Then **Load Detection Model**.\n3. Switch it on from the player menu: **Auto** tab → **Cover objects**.\n\nWhile it runs it **replaces** real-time upscaling on that stream, because two inference passes per frame don't keep up with playback. It works on SDR video only."
+      "answer": "Object masking covers things you do not want to see, for example dogs or spiders, while you watch.\n1. Plugin → **Models → Object Masking**: load the detection model `tiny-yolov3`.\n2. Enter what to cover, such as `dog,cat` or `animals`, and choose box or blur.\n3. Switch it on in the player menu: **Cover objects**.\nIt replaces upscaling while it runs and works with SDR films only."
     },
     {
       "id": "face-restore",
-      "title": "Face restoration (GFPGAN / CodeFormer)",
+      "title": "Face restoration",
       "issues": [],
       "keywords": [
         "face",
@@ -907,7 +814,7 @@
         "restore faces",
         "gesichter"
       ],
-      "answer": "Face restoration sharpens heavily degraded faces in old or low-quality video: faces are detected, cropped to 512×512, restored with GFPGAN or CodeFormer and blended back.\n1. Settings page → **Models** → **AI Face Restoration**: pick a model, then **Load Face Model**.\n2. Turn it on with **Enable Face Restoration** there, or from the player menu (**Auto** tab → **Face restoration**).\n3. **Preview on Selected Media** shows the effect before you start a long job.\n\nIt costs extra time on every frame, so it suits batch jobs on old sources better than live playback on a slow server."
+      "answer": "Repairs blurred faces in old or low-quality films.\n1. Plugin → **Models → AI Face Restoration**: choose a model and switch on **Restore faces in upscaled films**.\n2. **Preview on Selected Media** shows the effect.\n3. The model is downloaded with the first film. Each face costs extra time, so without a graphics card a film takes much longer.\nWorks for films upscaled in the library since 1.8.3.44, not for HDR and not during playback."
     },
     {
       "id": "video-filters",
@@ -931,11 +838,11 @@
         "colour grading",
         "color grading"
       ],
-      "answer": "Filters change the look of the video without transcoding.\n1. During playback open the AI Upscaler menu → **Filters**: pick a preset (Cinematic, Vivid, Noir, Teal/Orange …) or use the Brightness / Contrast / Saturation sliders. These apply instantly in your browser.\n2. **Advanced** (gamma, sharpness, colour temperature, vignette, grain, denoise) is applied by the server and takes effect on the next seek.\n3. **Save** makes the look the default and needs an admin account. The settings page has the same controls on its **Filters** tab.\n\nIn Auto mode the plugin may *suggest* a look for a video, but it never replaces your chosen preset by itself."
+      "answer": "Player menu → **Filters**: choose a look such as Cinematic, Vivid or Noir, or move the sliders for brightness, contrast and saturation. They act at once and only in your browser.\nTo put a look into upscaled films, choose it in the plugin under **Filters**. HDR films need the filters off."
     },
     {
       "id": "native-setup",
-      "title": "AI service without Docker on Windows, macOS or Linux (alpha)",
+      "title": "AI service without Docker on Windows, Mac or Linux",
       "issues": [],
       "keywords": [
         "directml",
@@ -950,7 +857,43 @@
         "macos",
         "native launcher"
       ],
-      "answer": "Install the plugin and the AI service separately. Alpha 5 includes native launchers for Linux CPU, macOS CoreML on Apple Silicon with arm64 Python, and Windows x64 CPU or DirectML with a DirectX 12 device.\nThe native service listens on loopback. For Jellyfin on the same host use the private API token created by the installer. A separate container needs a protected connection to the host service.\nLoad an ONNX model and verify the active provider with a short inference test. See the Setup advisor for the native installation guide."
+      "answer": "The AI service also runs as an ordinary program:\n- **Windows:** `docker-ai-service\\install-native-windows.ps1 -Backend directml` uses every DirectX 12 card.\n- **Mac with Apple Silicon:** Core ML.\n- **Linux:** processor only. For a graphics card use the container.\nIt creates its own token and listens only on this machine. Enter `http://127.0.0.1:5000` and the token in the plugin. A Jellyfin inside a container cannot reach it that way.\nThe guide is on the installation page under “Without Docker”."
+    },
+    {
+      "id": "job-problem",
+      "title": "A film is not upscaled, the job fails or takes very long",
+      "issues": [
+        70
+      ],
+      "keywords": [
+        "stuck",
+        "95%",
+        "95 percent",
+        "job",
+        "hangs",
+        "never finishes",
+        "temp",
+        "temporary",
+        "partial",
+        "output file",
+        "where",
+        "scheduled task",
+        "failed",
+        "too slow",
+        "takes long",
+        "how long",
+        "film",
+        "movie",
+        "which folder",
+        "_upscaled",
+        "auftrag",
+        "hängt",
+        "dauert",
+        "wie lange",
+        "wo ist die datei",
+        "film wird nicht"
+      ],
+      "answer": "The finished film is `<name>_upscaled.mkv` next to the original. Nothing is stored in between since plugin 1.8.3.44.\n1. Plugin → **Jobs** shows progress and the reason if a job failed.\n2. **Slow?** Without a graphics card a processor calculates one to four small frames per second, so a film takes many hours. Choose `fsrcnn-x2`, or let it run at night with **Smart Night Mode**.\n3. **Access denied?** Jellyfin has to be allowed to write into the film folder. Remove `:ro` behind that volume at Jellyfin.\n4. **Encoder error?** Set the output codec to `libx264`. A hardware encoder needs a graphics card that Jellyfin itself can use.\n5. **Film is skipped?** It is already larger than the limit under Settings, a copy exists, or its library is not selected."
     }
   ]
 }

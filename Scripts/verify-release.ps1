@@ -137,8 +137,6 @@ try {
         @{ File = "Configuration/configurationpage.html"; Pattern = 'upscaler-header-meta">v([\d.]+)';            Expect = $tagVersion  },
         @{ File = "Configuration/configurationpage.html"; Pattern = "config\.PluginVersion = '([\d.]+)'";          Expect = $tagVersion  },
         @{ File = "Configuration/player-integration.js";  Pattern = "PLUGIN_VERSION = '([\d.]+)'";                 Expect = $tagVersion  },
-        @{ File = "Configuration/quick-menu.js";          Pattern = "PLUGIN_VERSION = '([\d.]+)'";                 Expect = $tagVersion  },
-        @{ File = "Configuration/sidebar-upscaler.js";    Pattern = "PLUGIN_VERSION = '([\d.]+)'";                 Expect = $tagVersion  },
         @{ File = "meta.json";                            Pattern = '"version"\s*:\s*"([\d.]+)"';                  Expect = $tagVersion  },
         # ALL THREE local feed files must lead with the new release (first "version" in
         # each file = newest entry). Local counterpart of the live triple-feed assert.

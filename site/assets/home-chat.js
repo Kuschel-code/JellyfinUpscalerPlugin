@@ -207,7 +207,7 @@
     if (!IMPORT) return "";
     var out = "IMPORTABLE COMMUNITY MODELS (OpenModelDB, page models-import.html, refreshed weekly): " +
       IMPORT.direct.length + " ready-to-use ONNX + " + IMPORT.convCount +
-      " convertible. Import: plugin config page card 'Import Community Model' (v1.8.3.6+) downloads, sha256-verifies and registers the model automatically; manual alternative: POST /models/upload on the AI service or docs/MODEL-HOSTING.md. Since v1.8.3.8 the optional docker7-converter image also converts .pth models to ONNX automatically. NC license = non-commercial.\n";
+      " convertible. Import: plugin config page card 'Import Community Model' downloads, checks and registers the model. Your own .onnx file can be uploaded in the same card. A .pth file needs the docker7-converter image once. NC license = non-commercial.\n";
     var hits = searchImport(query, 3);
     for (var i = 0; i < hits.length; i++) {
       var m = hits[i].m;
@@ -222,9 +222,7 @@
     var txt = "<strong>" + esc(m.name) + "</strong> — importable community model (OpenModelDB)<br>" +
       esc(String(m.scale)) + "× · <code>" + esc(m.architecture) + "</code> · " + importHuman(m.size_bytes) +
       " · License: " + lic + "<br>" +
-      "Import today: download the ONNX, verify sha256" +
-      (m.sha256 ? " (<code>" + esc(m.sha256.slice(0, 12)) + "…</code>)" : "") +
-      " — easiest: import it directly on the plugin config page (card <em>Import Community Model</em>, v1.8.3.6+). Manual alternative: upload it via <code>POST /models/upload</code> on your AI service — either way it appears in the plugin's model list immediately.";
+      "Add it on the plugin page: <em>Models → Import Community Model</em>. The plugin downloads the file and checks it.";
     return srcLabel("kb", "Importable model") + txt +
       '<div class="hc-rel">' +
       (/^https?:\/\//i.test(m.download_url || "") ? '<a href="' + esc(m.download_url) + '" target="_blank" rel="noopener">Download ONNX</a> &nbsp;·&nbsp; ' : "") +

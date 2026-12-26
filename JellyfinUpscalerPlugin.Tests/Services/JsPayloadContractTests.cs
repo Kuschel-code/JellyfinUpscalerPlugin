@@ -79,7 +79,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             var dto = DtoProperties("FilterConfigUpdate");
             dto.Should().Contain("Preset").And.Contain("Enabled");
 
-            foreach (var file in new[] { "player-integration.js", "sidebar-upscaler.js", "configurationpage.html" })
+            foreach (var file in new[] { "player-integration.js", "configurationpage.html" })
             {
                 var posted = PostedKeys(file, "Upscaler/filter-config").ToList();
                 var unknown = posted.Where(k => !dto.Contains(k)).ToList();

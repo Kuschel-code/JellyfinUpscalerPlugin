@@ -10,7 +10,7 @@ Nothing ever ran this path, and it shipped with three defects no test could see:
   as packed rows and ignores numpy strides, so every frame larger than one tile
   (ONNX_TILE_SIZE, 512) was upscaled from the wrong pixels.
 - "Downloading" an ncnn model answered "bundled, no download needed" for files that
-  no image has ever contained, and the load then failed with a generic error.
+  no image has ever contained.
 
 These tests run real ncnn on the CPU with a tiny hand-written network instead of a
 200 MB GAN. Each of its layers exposes one of those mistakes:
@@ -39,7 +39,6 @@ cv2 = pytest.importorskip("cv2")
 from fastapi.testclient import TestClient  # noqa: E402
 
 MODEL_ID = "ncnn-realesrgan-x4"
-MANUAL_ID = "ncnn-realsr-x4"          # no verified source, so the user supplies the files
 
 _PARAM = """7767517
 4 4
@@ -74,11 +73,11 @@ def _expected(img):
 def service():
     """The real app with real OpenCV and real ncnn, auth off, empty model folder."""
     with tempfile.TemporaryDirectory() as tmp:
-        dirs = {k: os.path.join(tmp, k) for k in ("models", "cache", "static", "config")}
+        dirs = {k: os.path.join(tmp, k) for k in ("models", "static", "config")}
         for d in dirs.values():
             os.makedirs(d)
         env = {
-            "MODELS_DIR": dirs["models"], "CACHE_DIR": dirs["cache"],
+            "MODELS_DIR": dirs["models"],
             "STATIC_DIR": dirs["static"], "CONFIG_DIR": dirs["config"],
             "API_TOKEN": "disable",
         }
@@ -140,36 +139,7 @@ def test_frames_larger_than_one_tile_are_upscaled_from_their_own_pixels(service)
     assert np.abs(out.astype(int) - _expected(img)).max() <= 1
 
 
-def test_an_ncnn_model_without_its_files_says_which_files_belong_where(service):
-    app_main, client, models_dir = service
-    names = (f"{MANUAL_ID}.param", f"{MANUAL_ID}.bin")
-
-    for path in ("/models/download", "/models/load"):
-        r = client.post(path, data={"model_name": MANUAL_ID})
-        assert r.status_code == 409, (path, r.text)
-        detail = r.json()["detail"]
-        assert all(n in detail for n in names) and models_dir in detail, detail
-
-    # The plugin's download button uses the background job; it must fail the same way
-    # instead of reporting the "bundled, no download needed" success it used to.
-    job = _download_job(client)
-    assert job["status"] == "failed", job
-    assert all(n in job["error"] for n in names), job
-
-    listed = {m["id"]: m for m in client.get("/models").json()["models"]}
-    assert listed[MANUAL_ID]["downloaded"] is False
-
-    _install_model(models_dir, MANUAL_ID)
-    app_main._invalidate_models_cache()
-
-    assert client.post("/models/download", data={"model_name": MANUAL_ID}).status_code == 200
-    r = client.post("/models/download-async", data={"model_name": MANUAL_ID})
-    assert r.json().get("already_present") is True, r.text
-    listed = {m["id"]: m for m in client.get("/models").json()["models"]}
-    assert listed[MANUAL_ID]["downloaded"] is True
-
-
-def _download_job(client, model_id=MANUAL_ID, timeout=10.0):
+def _download_job(client, model_id=MODEL_ID, timeout=10.0):
     """Start /models/download-async and poll it to its end state."""
     r = client.post("/models/download-async", data={"model_name": model_id})
     assert r.status_code == 200, r.text
@@ -204,8 +174,13 @@ def package(service, monkeypatch):
 
 def test_a_catalog_ncnn_model_is_downloaded_and_loads(service, package):
     app_main, client, models_dir = service
-    job = _download_job(client, MODEL_ID)
+    listed = lambda: {m["id"]: m for m in client.get("/models").json()["models"]}[MODEL_ID]["downloaded"]
+    assert listed() is False
+    job = _download_job(client)
     assert job["status"] == "completed", job
+    assert listed() is True
+    again = client.post("/models/download-async", data={"model_name": MODEL_ID})
+    assert again.json()["already_present"] is True
     assert sorted(os.listdir(models_dir)) == [f"{MODEL_ID}.bin", f"{MODEL_ID}.param"]
     _load(client)
     img = np.full((20, 20, 3), 90, np.uint8)
@@ -235,6 +210,24 @@ def test_a_tile_the_gpu_cannot_hold_is_retried_smaller(service, monkeypatch):
     assert np.abs(app_main.upscale_with_ncnn(img).astype(int) - _expected(img)).max() <= 1
     app_main.upscale_with_ncnn(img)
     assert tried == [200, 100, 100]
+
+
+def test_a_frame_comes_back_unpacked_when_the_caller_asks_for_bmp(service):
+    """Packing a frame as PNG takes longer than many models, so video jobs ask for BMP."""
+    app_main, client, models_dir = service
+    _install_model(models_dir)
+    _load(client)
+    img = np.random.default_rng(3).integers(0, 256, (31, 45, 3), dtype=np.uint8)
+    frame = cv2.imencode(".bmp", img)[1].tobytes()
+
+    answers = {}
+    for accept in ("*/*", "image/bmp, image/png"):
+        r = client.post("/upscale", files={"file": ("frame.bmp", frame)}, headers={"Accept": accept})
+        assert r.status_code == 200, r.text
+        answers[r.headers["content-type"]] = cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_COLOR)
+
+    assert list(answers) == ["image/png", "image/bmp"]
+    assert np.array_equal(answers["image/png"], answers["image/bmp"])
 
 
 def test_ncnn_uses_selected_hardware_or_reports_cpu(service):

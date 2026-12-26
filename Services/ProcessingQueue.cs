@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -69,20 +70,24 @@ namespace JellyfinUpscalerPlugin.Services
         }
 
         /// <summary>
-        /// Enqueue a new processing job.
+        /// Queue a film and return its job. A film that already waits or runs keeps the job it
+        /// has; null means the queue is full.
         /// </summary>
-        public bool Enqueue(string jobId, string inputPath, string outputPath,
+        public QueuedJob? Enqueue(string jobId, string inputPath, string outputPath,
             VideoProcessingOptions options, int priority = 5, string? itemName = null)
         {
+            QueuedJob job;
             lock (_queueLock)
             {
+                if (Known(outputPath) is { } known) return known;
+
                 if (_queue.Count >= _maxQueueSize)
                 {
                     _logger.LogWarning("Queue full ({Count}/{Max}), rejecting job {JobId}", _queue.Count, _maxQueueSize, jobId);
-                    return false;
+                    return null;
                 }
 
-                var job = new QueuedJob
+                job = new QueuedJob
                 {
                     JobId = jobId,
                     InputPath = inputPath,
@@ -102,8 +107,13 @@ namespace JellyfinUpscalerPlugin.Services
             RequestPersist();
             _logger.LogInformation("Job {JobId} enqueued: {Name} (priority={Priority}, queue size={Size})",
                 jobId, itemName, priority, QueueSize);
-            return true;
+            return job;
         }
+
+        /// <summary>The job that already makes this file. Two of them would encode the film twice and
+        /// write to the same output. Call it with the queue locked.</summary>
+        private QueuedJob? Known(string outputPath) => _queue.Concat(_activeJobs.Values).FirstOrDefault(j =>
+            !j.Cancellation.IsCancellationRequested && PartialOutput.SamePath(j.OutputPath, outputPath));
 
         /// <summary>
         /// Dequeue the highest-priority job. Blocks until a job is available or cancelled.
@@ -165,7 +175,10 @@ namespace JellyfinUpscalerPlugin.Services
         {
             if (_activeJobs.TryRemove(jobId, out var job))
             {
-                job.Status = success ? QueueJobStatus.Completed : QueueJobStatus.Failed;
+                job.Status = success ? QueueJobStatus.Completed
+                    : job.Cancellation.IsCancellationRequested ? QueueJobStatus.Cancelled
+                    : QueueJobStatus.Failed;
+                job.WaitingFor = null;
                 job.CompletedAt = DateTime.UtcNow;
                 job.Error = error;
                 _completedJobs[jobId] = job;
@@ -189,7 +202,7 @@ namespace JellyfinUpscalerPlugin.Services
         }
 
         /// <summary>
-        /// Cancel a pending job.
+        /// Cancel a job, whether it still waits in the queue or was already taken out of it.
         /// </summary>
         public bool Cancel(string jobId)
         {
@@ -211,7 +224,9 @@ namespace JellyfinUpscalerPlugin.Services
                     return true;
                 }
             }
-            return false;
+            if (!_activeJobs.TryGetValue(jobId, out var running)) return false;
+            running.Cancellation.Cancel();
+            return true;
         }
 
         /// <summary>
@@ -259,6 +274,19 @@ namespace JellyfinUpscalerPlugin.Services
         public bool IsPaused => _paused;
         public int QueueSize { get { lock (_queueLock) { return _queue.Count; } } }
         public int ActiveCount => _activeJobs.Count;
+
+        /// <summary>What has not started yet, in the order it will: a job that was taken out of the
+        /// queue but waits for playback, ffmpeg or the AI service comes first.</summary>
+        public IReadOnlyList<object> Waiting()
+        {
+            lock (_queueLock)
+            {
+                return _activeJobs.Values.Where(j => j.WaitingFor != null).Concat(_queue).Select(j => (object)new
+                {
+                    jobId = j.JobId, name = j.ItemName, priority = j.Priority, enqueuedAt = j.EnqueuedAt, waitingFor = j.WaitingFor
+                }).ToList();
+            }
+        }
 
         /// <summary>
         /// Get current queue status for API response.
@@ -385,7 +413,7 @@ namespace JellyfinUpscalerPlugin.Services
                                 job.Status = QueueJobStatus.Pending;
                                 job.StartedAt = null;
                             }
-                            if (job.Status != QueueJobStatus.Pending || !_queue.Add(job)) continue;
+                            if (job.Status != QueueJobStatus.Pending || Known(job.OutputPath) != null || !_queue.Add(job)) continue;
                             _jobLookup[job.JobId] = job;
                             restored++;
                         }
@@ -421,6 +449,9 @@ namespace JellyfinUpscalerPlugin.Services
         public string? Error { get; set; }
         /// <summary>How often a server restart interrupted this job.</summary>
         public int Restarts { get; set; }
+        /// <summary>What a job that already left the queue still waits for: playback, ffmpeg or service.</summary>
+        [JsonIgnore] public string? WaitingFor { get; set; }
+        [JsonIgnore] public CancellationTokenSource Cancellation { get; } = new();
     }
 
     public enum QueueJobStatus

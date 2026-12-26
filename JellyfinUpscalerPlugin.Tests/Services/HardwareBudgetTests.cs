@@ -18,8 +18,8 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         [InlineData("strong-gpu", "Heavy")]
         [InlineData("mid-gpu", "Heavy")]
         [InlineData("igpu", "Medium")]
-        [InlineData("strong-cpu", "Medium")]
-        [InlineData("weak-cpu", "Light")]
+        [InlineData("strong-cpu", "Light")]
+        [InlineData("weak-cpu", "Tiny")]
         public void MaxWeightFor_maps_every_tier_the_service_can_report(string tier, string expected)
         {
             // These five strings come from docker-ai-service/app/main.py /recommend.
@@ -44,18 +44,22 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         [InlineData("quantum-tpu")]
         public void FitsTier_unknown_tier_admits_even_the_heaviest_model(string? tier)
         {
-            HardwareBudget.FitsTier("realbasicvsr-x4", tier).Should().BeTrue(
+            HardwareBudget.FitsTier("ultrasharp-v2-x4", tier).Should().BeTrue(
                 "an unreachable service must leave behaviour exactly as it was before v1.8.3.14");
         }
 
         [Theory]
-        [InlineData("fsrcnn-x2", "Light")]
+        [InlineData("fsrcnn-x2", "Tiny")]
+        [InlineData("espcn-x4", "Tiny")]
+        [InlineData("lapsrn-x2", "Light")]
         [InlineData("clearreality-x4", "Light")]
-        [InlineData("span-x2", "Medium")]
+        [InlineData("span-x2", "Light")]
+        [InlineData("nomos2-realplksr-x4", "Heavy")]
+        [InlineData("apisr-anime-x2", "Heavy")]
         [InlineData("realesrgan-animevideo-x4", "Medium")]
         [InlineData("realesrgan-x4", "Heavy")]
         [InlineData("nomos2-dat2-x4", "Heavy")]
-        [InlineData("realbasicvsr-x4", "Heavy")]
+        [InlineData("ultrasharp-v2-x4", "Heavy")]
         public void WeightOf_classifies_the_curated_catalog(string modelId, string expected)
         {
             HardwareBudget.WeightOf(modelId).ToString().Should().Be(expected);
@@ -64,21 +68,20 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         [Theory]
         [InlineData("some-new-dat2-variant-x4")]
         [InlineData("swinir-huge-x8")]
-        [InlineData("myvsr-x4")]
         public void WeightOf_unlisted_restoration_architectures_fall_back_to_Heavy(string modelId)
         {
-            // A newly imported DAT/SwinIR/VSR model must not be mistaken for cheap just
+            // A newly imported DAT/SwinIR model must not be mistaken for cheap just
             // because nobody added it to the explicit table yet.
             HardwareBudget.WeightOf(modelId).Should().Be(HardwareBudget.Weight.Heavy);
         }
 
         [Theory]
-        [InlineData("fsrcnn-x9")]
-        [InlineData("espcn-experimental")]
-        [InlineData("something-compact-x2")]
-        public void WeightOf_unlisted_compact_architectures_fall_back_to_Light(string modelId)
+        [InlineData("fsrcnn-x9", "Tiny")]
+        [InlineData("espcn-experimental", "Tiny")]
+        [InlineData("something-compact-x2", "Light")]
+        public void WeightOf_unlisted_small_architectures_stay_cheap(string modelId, string expected)
         {
-            HardwareBudget.WeightOf(modelId).Should().Be(HardwareBudget.Weight.Light);
+            HardwareBudget.WeightOf(modelId).ToString().Should().Be(expected);
         }
 
         [Fact]
@@ -97,29 +100,31 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         }
 
         [Fact]
-        public void A_weak_cpu_admits_Light_and_refuses_everything_above()
+        public void A_weak_cpu_only_gets_the_models_it_can_finish_a_film_with()
         {
+            // Four cores, 640x360: fsrcnn-x2 3.5 frames per second, clearreality-x4 0.5.
             HardwareBudget.FitsTier("fsrcnn-x2", "weak-cpu").Should().BeTrue();
+            HardwareBudget.FitsTier("clearreality-x4", "weak-cpu").Should().BeFalse();
             HardwareBudget.FitsTier("span-x2", "weak-cpu").Should().BeFalse();
-            HardwareBudget.FitsTier("realesrgan-x4", "weak-cpu").Should().BeFalse();
         }
 
         [Fact]
-        public void A_strong_cpu_admits_Medium_but_still_refuses_full_restoration_nets()
+        public void A_strong_cpu_admits_compact_models_only()
         {
             HardwareBudget.FitsTier("span-x2", "strong-cpu").Should().BeTrue();
+            HardwareBudget.FitsTier("realesrgan-animevideo-x4", "strong-cpu").Should().BeFalse();
             HardwareBudget.FitsTier("realesrgan-x4", "strong-cpu").Should().BeFalse();
         }
 
         [Fact]
         public void A_gpu_admits_everything()
         {
-            HardwareBudget.FitsTier("realbasicvsr-x4", "strong-gpu").Should().BeTrue();
+            HardwareBudget.FitsTier("ultrasharp-v2-x4", "strong-gpu").Should().BeTrue();
             HardwareBudget.FitsTier("nomos2-dat2-x4", "mid-gpu").Should().BeTrue();
         }
 
         [Theory]
-        [InlineData("weak-cpu", "weak CPU (no GPU)")]
+        [InlineData("weak-cpu", "slow processor or older graphics")]
         [InlineData("strong-gpu", "strong GPU")]
         [InlineData("", "unknown hardware")]
         public void DescribeTier_produces_text_fit_for_the_UI(string tier, string expected)

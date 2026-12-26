@@ -14,9 +14,7 @@ namespace JellyfinUpscalerPlugin.Services
         string? UpscaledPath, long UpscaledSize, DateTime? UpscaledDate, string Status);
 
     /// <summary>
-    /// Works out which library videos already have an upscaled copy. The convention is the
-    /// scan task's: "&lt;name&gt;_upscaled&lt;ext&gt;" in the source's folder; a copy with another
-    /// video extension counts too.
+    /// Works out which library videos already have an upscaled copy (see UpscaledFile).
     /// </summary>
     /// <remarks>
     /// Each folder is listed once, however many videos it holds. The first version checked
@@ -31,17 +29,9 @@ namespace JellyfinUpscalerPlugin.Services
         internal const string UpscaledStatus = "Pre-Upscaled";
         internal const string PendingStatus = "Pending";
         internal const string NativeHdStatus = "Native HD";
-        private const string Suffix = "_upscaled";
+        internal const string UnknownStatus = "Unknown";
 
-        // Jellyfin writes .nfo and image files with the video's name, so only these count as an
-        // upscaled copy when its extension differs from the source's.
-        private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ".mkv", ".mp4", ".m4v", ".avi", ".mov", ".wmv", ".webm", ".ts", ".m2ts", ".mts",
-            ".mpg", ".mpeg", ".flv", ".ogv", ".3gp", ".vob", ".divx", ".asf"
-        };
-
-        internal static List<PreUpscaledEntry> Scan(IEnumerable<PreUpscaledSource> videos, int minWidth, int minHeight)
+        internal static List<PreUpscaledEntry> Scan(IEnumerable<PreUpscaledSource> videos, (int Width, int Height) fullSize)
         {
             var sources = videos.Where(v => !string.IsNullOrEmpty(v.Path)).ToList();
             var inLibrary = new HashSet<string>(
@@ -55,9 +45,9 @@ namespace JellyfinUpscalerPlugin.Services
                 var ext = Path.GetExtension(video.Path);
 
                 string? upscaledPath;
-                if (baseName.EndsWith(Suffix, StringComparison.OrdinalIgnoreCase))
+                if (baseName.EndsWith(UpscaledFile.Suffix, StringComparison.OrdinalIgnoreCase))
                 {
-                    if (inLibrary.Contains(Key(video.Path, baseName.Substring(0, baseName.Length - Suffix.Length))))
+                    if (inLibrary.Contains(Key(video.Path, baseName.Substring(0, baseName.Length - UpscaledFile.Suffix.Length))))
                     {
                         continue; // shown on its source's row
                     }
@@ -67,10 +57,10 @@ namespace JellyfinUpscalerPlugin.Services
                 {
                     upscaledPath = null;
                     var files = ListFolder(folders, Path.GetDirectoryName(video.Path) ?? string.Empty);
-                    if (files.TryGetValue(baseName + Suffix, out var named))
+                    if (files.TryGetValue(baseName + UpscaledFile.Suffix, out var named))
                     {
                         upscaledPath = named.FirstOrDefault(p => string.Equals(Path.GetExtension(p), ext, StringComparison.OrdinalIgnoreCase))
-                                       ?? named.Where(p => VideoExtensions.Contains(Path.GetExtension(p)))
+                                       ?? named.Where(p => UpscaledFile.VideoEndings.Contains(Path.GetExtension(p)))
                                                .OrderBy(p => p, StringComparer.Ordinal)
                                                .FirstOrDefault();
                     }
@@ -93,8 +83,10 @@ namespace JellyfinUpscalerPlugin.Services
                     catch (UnauthorizedAccessException) { }
                 }
 
-                bool lowRes = video.Width > 0 && video.Height > 0 && (video.Width < minWidth || video.Height < minHeight);
-                var status = upscaledPath != null ? UpscaledStatus : lowRes ? PendingStatus : NativeHdStatus;
+                var status = upscaledPath != null ? UpscaledStatus
+                    : video.Width <= 0 || video.Height <= 0 ? UnknownStatus
+                    : LibraryScanPlan.IsSmall(video.Width, video.Height, fullSize) ? PendingStatus
+                    : NativeHdStatus;
                 rows.Add(new PreUpscaledEntry(video.Id, video.Name, video.Path, video.Width, video.Height, upscaledPath, size, date, status));
             }
 

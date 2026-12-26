@@ -48,7 +48,7 @@ test('recommendations cover each platform and use only catalogued models', () =>
   for (const os of ['windows', 'mac', 'linux']) for (const gpu of ['amd','vulkan','intel','nvidia','cpu']) {
     const data = suggest({ os, gpu, resolution: '720', content: 'anime', vram: '8', install: 'docker' });
     for (const item of [data.settings, data.comparison]) assert.ok(catalog.includes('<code>' + item.model + '</code>'));
-    assert.match(data.settings.network, /private Docker network/);
+    assert.match(data.settings.network, /same Docker network/);
     if (os === 'mac') assert.equal(data.settings.dockerTag, 'docker7-apple');
     if (os === 'windows' && gpu === 'amd') assert.equal(data.settings.dockerTag, 'docker7-cpu');
     if (os === 'linux' && gpu === 'vulkan') assert.match(data.settings.model, /^ncnn-/);
@@ -68,7 +68,7 @@ test('native service and Jellyfin installation are independent', () => {
     const { settings } = suggest({ ...input, os });
     assert.equal(settings.dockerTag, null);
     assert.equal(settings.backend, backend);
-    assert.match(settings.network, /protected connection/);
+    assert.match(settings.network, /cannot reach/);
     assert.match(suggest({ ...input, os, install:'native' }).settings.network, /127\.0\.0\.1/);
   }
 });

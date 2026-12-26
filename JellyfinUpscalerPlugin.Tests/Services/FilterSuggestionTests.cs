@@ -33,9 +33,6 @@ namespace JellyfinUpscalerPlugin.Tests.Services
                 new Mock<System.Net.Http.IHttpClientFactory>().Object);
             _core = new UpscalerCore(
                 new Mock<ILogger<UpscalerCore>>().Object,
-                new Mock<IMediaEncoder>().Object,
-                new Mock<IFileSystem>().Object,
-                new Mock<IApplicationPaths>().Object,
                 httpUpscaler);
         }
 
@@ -71,25 +68,6 @@ namespace JellyfinUpscalerPlugin.Tests.Services
 
             pick.Preset.Should().Be("sharp-hd");
             pick.Reason.Should().Contain("640x480", "the reason has to name the numbers it reacted to");
-        }
-
-        [Fact]
-        public void The_bare_overload_still_returns_exactly_what_the_detailed_one_picks()
-        {
-            // ResolveFilterForVideo is public API with an existing caller. Splitting the
-            // reason out must not change a single decision.
-            foreach (var (genres, w, h) in new[]
-            {
-                ((string[]?)new[] { "Animation" }, 1920, 1080),
-                (new[] { "Horror" }, 1920, 1080),
-                (new[] { "Documentary" }, 1280, 720),
-                (null, 640, 480),
-                (null, 1920, 1080),
-            })
-            {
-                _core.ResolveFilterForVideo(genres, w, h)
-                    .Should().Be(_core.ResolveFilterForVideoDetailed(genres, w, h).Preset);
-            }
         }
 
         // ── The other half of the contract: nothing applies a filter behind the user's

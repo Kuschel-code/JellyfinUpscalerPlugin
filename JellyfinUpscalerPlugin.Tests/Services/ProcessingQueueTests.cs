@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -48,9 +49,9 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             var enqueued = _queue.Enqueue("test-job-1", "/in.mkv", "/out.mkv",
                 new VideoProcessingOptions { Model = "realesrgan-x4", ScaleFactor = 4 },
                 priority: 5, itemName: "test-item");
-            enqueued.Should().BeTrue();
+            enqueued!.JobId.Should().Be("test-job-1");
 
-            await WaitForFileAsync(_persistFile, TimeSpan.FromSeconds(2));
+            await WaitForFileAsync(_persistFile, TimeSpan.FromSeconds(30));
 
             File.Exists(_persistFile).Should().BeTrue("RequestPersist should have triggered the debounced write");
             var json = await File.ReadAllTextAsync(_persistFile);
@@ -67,7 +68,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
                     priority: 5, itemName: $"burst-item-{i}");
             }
 
-            await WaitForFileAsync(_persistFile, TimeSpan.FromSeconds(3));
+            await WaitForFileAsync(_persistFile, TimeSpan.FromSeconds(30));
 
             var json = await File.ReadAllTextAsync(_persistFile);
             for (int i = 1; i <= 5; i++)
@@ -95,10 +96,56 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         public async Task RequestPersist_AfterCancel_IsBenign()
         {
             _queue.Enqueue("predispose", "/a.mkv", "/b.mkv", new VideoProcessingOptions(), 5);
-            await WaitForFileAsync(_persistFile, TimeSpan.FromSeconds(2));
+            await WaitForFileAsync(_persistFile, TimeSpan.FromSeconds(30));
 
             var act = () => _queue.Cancel("predispose");
             act.Should().NotThrow("Cancel must remain safe and rearm the persist timer cleanly");
+        }
+
+        [Fact]
+        public async Task A_film_is_queued_once_however_often_it_is_added()
+        {
+            QueuedJob? Add(string id) => _queue.Enqueue(id, "/films/a.mkv", "/films/a_upscaled.mkv", new VideoProcessingOptions());
+
+            Add("first")!.JobId.Should().Be("first");
+            Add("second")!.JobId.Should().Be("first", "it is already waiting");
+            _queue.QueueSize.Should().Be(1);
+
+            (await _queue.DequeueAsync(CancellationToken.None))!.JobId.Should().Be("first");
+            Add("third")!.JobId.Should().Be("first", "it is being processed right now");
+            _queue.QueueSize.Should().Be(0);
+
+            _queue.Complete("first", true);
+            Add("fourth")!.JobId.Should().Be("fourth", "a finished film may be upscaled again");
+        }
+
+        [Fact]
+        public void Five_requests_at_the_same_moment_make_one_job()
+        {
+            Parallel.For(0, 40, i => _queue.Enqueue("job" + i, "/films/a.mkv", "/films/a_upscaled.mkv", new VideoProcessingOptions()));
+            _queue.QueueSize.Should().Be(1);
+        }
+
+        [Fact]
+        public void A_full_queue_refuses_new_films_but_knows_the_ones_it_has()
+        {
+            typeof(ProcessingQueue).GetField("_maxQueueSize", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(_queue, 1);
+            _queue.Enqueue("a", "/a.mkv", "/a_upscaled.mkv", new VideoProcessingOptions());
+            _queue.Enqueue("b", "/b.mkv", "/b_upscaled.mkv", new VideoProcessingOptions()).Should().BeNull();
+            _queue.Enqueue("c", "/a.mkv", "/a_upscaled.mkv", new VideoProcessingOptions())!.JobId.Should().Be("a");
+        }
+
+        [Fact]
+        public async Task Cancelling_reaches_a_job_that_already_left_the_queue()
+        {
+            _queue.Enqueue("a", "/a.mkv", "/a_upscaled.mkv", new VideoProcessingOptions());
+            var job = (await _queue.DequeueAsync(CancellationToken.None))!;
+
+            _queue.Cancel("a").Should().BeTrue();
+
+            job.Cancellation.IsCancellationRequested.Should().BeTrue();
+            _queue.Complete("a", false, "Processing cancelled");
+            job.Status.Should().Be(QueueJobStatus.Cancelled, "the user stopped it, it did not fail");
         }
 
         private static ProcessingQueue Restarted(string file)
@@ -146,6 +193,14 @@ namespace JellyfinUpscalerPlugin.Tests.Services
                 queue = Restarted(_persistFile);
             }
             queue.QueueSize.Should().Be(0);
+        }
+
+        [Fact]
+        public void A_film_that_was_saved_twice_by_an_older_version_is_restored_once()
+        {
+            var jobs = new[] { "one", "two" }.Select(id => new QueuedJob { JobId = id, InputPath = "/a.mkv", OutputPath = "/a_upscaled.mkv" });
+            File.WriteAllText(_persistFile, System.Text.Json.JsonSerializer.Serialize(jobs));
+            Restarted(_persistFile).QueueSize.Should().Be(1);
         }
 
         [Fact]

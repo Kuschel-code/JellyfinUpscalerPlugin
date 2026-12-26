@@ -10,7 +10,6 @@ ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 ENV DEBIAN_FRONTEND=noninteractive
 ENV USE_GPU=true
-ENV VULKAN_BACKEND=true
 
 # Build-time metadata — REQUIRED build arg, set by CI from the release tag:
 #   --build-arg APP_VERSION=<tag> --build-arg APP_COMMIT=$(git rev-parse --short HEAD)
@@ -35,33 +34,22 @@ LABEL org.opencontainers.image.title="Jellyfin AI Upscaler (Vulkan/ncnn)" \
 
 WORKDIR /app
 
-# Install system dependencies: Vulkan SDK + Mesa drivers + OpenCV deps + build tools
+# Install system dependencies: Vulkan loader, Mesa drivers, OpenCV dependencies
 # The pinned base keeps the packages of the day it was published, so the distribution's
 # updates are installed here. APP_COMMIT above changes this layer's cache key, so every
 # release fetches them again.
 RUN apt-get update && apt-get -y -o Dpkg::Options::=--force-confold upgrade && \
     apt-get install -y --no-install-recommends \
-    # Vulkan runtime, ICD loaders, and development headers
+    # Vulkan loader and the drivers for AMD (RADV) and Intel (ANV)
     libvulkan1 \
-    libvulkan-dev \
     vulkan-tools \
     mesa-vulkan-drivers \
-    # Vulkan shader compiler (required by ncnn build)
-    glslang-tools \
-    # Mesa for AMD RADV + Intel ANV Vulkan drivers
-    libgl1-mesa-dri \
     # OpenCV dependencies
     libgl1 \
     libglib2.0-0 \
     libsm6 \
     libxext6 \
     libxrender1 \
-    # Build tools for ncnn compilation from source
-    cmake \
-    build-essential \
-    ninja-build \
-    git \
-    # Utilities
     curl \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
@@ -74,40 +62,11 @@ RUN apt-get update && apt-get -y -o Dpkg::Options::=--force-confold upgrade && \
 # re-uploaded wheel at the same version can no longer slip in unnoticed.
 COPY requirements-vulkan.lock ./requirements.lock
 
-# Upgrade pip and install build tools (BuildKit cache speeds rebuilds of this + next RUN)
+# The last command prints which ncnn the image ships and fails without its Vulkan build.
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --upgrade pip setuptools wheel
-
-# Install core Python dependencies from requirements file
-RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --require-hashes -r requirements.lock
-
-# Install ncnn with Vulkan: the PyPI wheel (a Vulkan build) first, a source build only
-# when no wheel fits this platform. pip's errors stay visible, and the last command
-# prints which ncnn the image ships, so the build log answers that without a shell.
-# Note: "ncnn-vulkan" is not a real PyPI package; the correct package is "ncnn".
-# This step used to try realsr-ncnn-vulkan-python>=2.0.0 first, with 2>/dev/null. That
-# version never existed (the package stopped at 1.0.6, source-only, in 2022), so the
-# attempt failed silently on every build. app/main.py drives raw ncnn by itself.
-RUN --mount=type=cache,target=/root/.cache/pip \
-    { pip install "ncnn>=1.0.20250503,<2.0" || \
-    (echo "No usable ncnn wheel for this platform - building ncnn from source with Vulkan support..." && \
-     pip install pybind11 && \
-     git clone --depth 1 --branch 20250503 --single-branch https://github.com/Tencent/ncnn.git /tmp/ncnn && \
-     cd /tmp/ncnn && mkdir build && cd build && \
-     cmake -G Ninja \
-       -DCMAKE_BUILD_TYPE=Release \
-       -DNCNN_VULKAN=ON \
-       -DNCNN_BUILD_EXAMPLES=OFF \
-       -DNCNN_BUILD_TOOLS=ON \
-       -DNCNN_BUILD_BENCHMARK=OFF \
-       -DNCNN_PYTHON=ON \
-       .. && \
-     ninja -j$(nproc) && ninja install && \
-     cd /tmp/ncnn/python && pip install . && \
-     rm -rf /tmp/ncnn) || \
-    { echo "ERROR: ncnn-vulkan could not be installed — Vulkan models will be unavailable"; exit 1; }; } && \
-    python -c "import ncnn; print('ncnn', ncnn.__version__, '- Vulkan build:', hasattr(ncnn, 'get_gpu_count'), '-', ncnn.__file__)"
+    pip install --require-hashes -r requirements.lock && \
+    pip uninstall -y pip && \
+    python -c "import ncnn; print('ncnn', ncnn.__version__, ncnn.__file__); assert hasattr(ncnn, 'get_gpu_count'), 'BUILD FAIL: ncnn without Vulkan'"
 
 # Copy application code
 COPY app/ ./app/
@@ -116,13 +75,10 @@ COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
 # Create non-root user for running the service
-# Add to render + video groups for Vulkan GPU device access (/dev/dri/renderD*)
-RUN groupadd -r appuser && useradd -r -g appuser -d /app -s /sbin/nologin appuser && \
-    usermod -aG render appuser 2>/dev/null || true && \
-    usermod -aG video appuser 2>/dev/null || true
+RUN groupadd -r appuser && useradd -r -g appuser -d /app -s /sbin/nologin appuser
 
-# Create directories for models and cache
-RUN mkdir -p /app/models /app/cache /app/config && \
+# Data folders: models and managed API tokens
+RUN mkdir -p /app/models /app/config && \
     chown -R appuser:appuser /app
 
 # Create Vulkan ICD directory for runtime GPU detection
@@ -131,8 +87,8 @@ RUN mkdir -p /etc/vulkan/icd.d
 # Expose API port
 EXPOSE 5000
 
-# Run as non-root user
-USER appuser
+# No USER here: entrypoint.sh starts as root, looks up the GPU's group and the owner of the data
+# folders and then runs the service as the unprivileged user appuser.
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \

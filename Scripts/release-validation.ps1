@@ -20,8 +20,7 @@ function Assert-ReleaseFeedEntry {
 
 function Assert-PluginArchive {
     param([string]$Path, [string]$Tag, [string]$TargetAbi, [string]$Destination)
-    $expected = @('CliWrap.dll', 'FFMpegCore.dll', 'Instances.dll',
-        'JellyfinUpscalerPlugin.dll', 'meta.json', 'SixLabors.ImageSharp.dll', 'System.IO.Hashing.dll')
+    $expected = @('JellyfinUpscalerPlugin.dll', 'meta.json', 'SixLabors.ImageSharp.dll', 'System.IO.Hashing.dll')
     $archive = [IO.Compression.ZipFile]::OpenRead($Path)
     try {
         # Check original entries before extraction: duplicates and paths must not

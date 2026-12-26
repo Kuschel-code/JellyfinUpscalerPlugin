@@ -39,8 +39,8 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             // carries only [Authorize] - so any authenticated non-admin could name any file.
             var ctrl = RepoFile("Controllers", "UpscalerController.cs");
             Regex.Matches(ctrl, @"IsInsideMediaLibrary\(").Count
-                .Should().BeGreaterThanOrEqualTo(4,
-                    "the helper is defined once and must be called by ProcessVideo, EnqueueJob and PreProcessVideo");
+                .Should().BeGreaterThanOrEqualTo(3,
+                    "the helper is defined once and must be called by ProcessVideo and EnqueueJob");
         }
 
         // The containment rule is now exercised, not described. The previous version of this
@@ -118,20 +118,6 @@ namespace JellyfinUpscalerPlugin.Tests.Services
                 .Should().Contain("Auto (pick the model per video)");
         }
 
-        // ── Locale: a comma is the ffmpeg filter separator ────────────────────
-
-        [Fact]
-        public void Every_number_that_reaches_ffmpeg_is_formatted_invariantly()
-        {
-            // "fps=23,976" on de-DE made ffmpeg fail with "No such filter: '976'" - every
-            // frame-by-frame job on any comma-decimal server.
-            var src = RepoFile("Services", "VideoFrameProcessor.cs");
-            src.Should().NotMatchRegex(@"fps=\{effectiveFps\}",
-                "the fps filter value must carry InvariantCulture");
-            src.Should().NotContain("TotalSeconds.ToString(\"F2\")",
-                "-ss must carry InvariantCulture too");
-        }
-
         // ── Queue: two permit leaks fed a 100%-CPU spin ───────────────────────
 
         [Fact]
@@ -164,13 +150,10 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         // ── Silent misreporting ───────────────────────────────────────────────
 
         [Fact]
-        public void The_image_scan_task_can_tell_ai_from_a_lanczos_resize()
+        public void The_image_scan_task_stores_nothing_when_the_service_made_no_picture()
         {
-            // UpscaleImageAsync never returns null; it falls back to a resize, or to the
-            // untouched original. Storing that as "_upscaled" made the scan filter skip the
-            // image forever, so one outage poisoned the rest of the library.
-            RepoFile("ScheduledTasks", "ImageUpscaleScanTask.cs")
-                .Should().Contain("UpscaleImageDetailedAsync");
+            // A result stored as "_upscaled" makes the scan filter skip the image forever, so
+            // one outage used to poison the rest of the library.
             RepoFile("ScheduledTasks", "ImageUpscaleScanTask.cs")
                 .Should().Contain("if (!upscale.UsedAi)", "a non-AI result must not be written");
         }
@@ -180,18 +163,8 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         {
             // "http://host:5000//upscale-hdr" is a 404, and the caller then copied every
             // original frame through and reported the job successful.
-            RepoFile("Services", "VideoFrameProcessor.cs")
+            RepoFile("Services", "FilmUpscaler.cs")
                 .Should().Contain("TrimEnd('/')");
-        }
-
-        [Fact]
-        public void An_expired_cache_entry_takes_its_file_with_it()
-        {
-            // Removing the index entry alone orphaned multi-GB files that nothing would ever
-            // look at again, while the inflated size counter evicted valid entries early.
-            var src = RepoFile("Services", "CacheManager.cs");
-            src.Should().Contain("staleEntry.FilePath");
-            src.Should().Contain("-staleEntry.FileSize");
         }
 
         // ── The destructive script that would have deleted every current tag ──

@@ -13,8 +13,7 @@ REPO = "Kuschel-code/JellyfinUpscalerPlugin"
 SITE = "https://kuschel-code.github.io/JellyfinUpscalerPlugin/"
 ROOT = "https://github.com/" + REPO
 ALPHA = re.compile(r"v(\d+\.\d+\.\d+\.\d+)-alpha\.(\d+)")
-RUNTIME = {'JellyfinUpscalerPlugin.dll', 'FFMpegCore.dll', 'CliWrap.dll', 'Instances.dll',
-           'SixLabors.ImageSharp.dll', 'System.IO.Hashing.dll', 'meta.json'}
+RUNTIME = {'JellyfinUpscalerPlugin.dll', 'SixLabors.ImageSharp.dll', 'System.IO.Hashing.dll', 'meta.json'}
 FEEDS = ("manifest.json", "repository-jellyfin.json", "repository-simple.json")
 TOPICS = [
     (r"rocm|radeon|amd|/dev/kfd", "AMD ROCm", "Check the image revision, ROCm version, render node and /dev/kfd."),
@@ -58,9 +57,8 @@ def check_sources(tag, version, meta):
     for field in ("Version", "AssemblyVersion", "FileVersion"):
         if f"<{field}>{version}</{field}>" not in project:
             raise ValueError(f"{field} differs from release tag")
-    for file in ("player-integration", "sidebar-upscaler", "quick-menu"):
-        if f"PLUGIN_VERSION = '{version}'" not in source(f"Configuration/{file}.js", tag):
-            raise ValueError(f"Incorrect version in {file}")
+    if f"PLUGIN_VERSION = '{version}'" not in source("Configuration/player-integration.js", tag):
+        raise ValueError("Incorrect version in player-integration")
     page = source("Configuration/configurationpage.html", tag)
     if f'upscaler-header-meta">{tag} ' not in page or f"config.PluginVersion = '{version}'" not in page:
         raise ValueError("Incorrect dashboard version")

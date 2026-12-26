@@ -1,9 +1,6 @@
 {
-  "generated_at": "2026-12-22",
-  "source": "docker-ai-service/app/main.py:AVAILABLE_MODELS",
-  "generator": "Scripts/sync-fallback-models.ps1",
-  "notice": "AUTO-GENERATED - DO NOT EDIT BY HAND. Regenerate via the script when main.py changes.",
-  "total": 78,
+  "notice": "Written by Scripts/sync-models.py from docker-ai-service/app/main.py. Do not edit.",
+  "total": 56,
   "models": [
     {
       "id": "realesrgan-x4",
@@ -398,20 +395,6 @@
       "loaded": false
     },
     {
-      "id": "nomos8k-hat-x4",
-      "name": "Nomos8k HAT-S x4 (Film Restoration)",
-      "description": "HAT Transformer trained on 8k dataset. Handles JPG compression + blur. 57MB.",
-      "scale": [
-        4
-      ],
-      "category": "film-restore",
-      "type": "onnx",
-      "license": "CC-BY-4.0",
-      "available": false,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
       "id": "anime-compact-x4",
       "name": "Real-ESRGAN Anime Compact x4 (Fast Anime)",
       "description": "Ultra-lightweight anime 4x, only 5MB. Perfect for anime real-time playback.",
@@ -436,20 +419,6 @@
       "type": "onnx",
       "license": "GPL-3.0",
       "available": true,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
-      "id": "apisr-x3",
-      "name": "APISR x3 (General Quality) [self-host required]",
-      "description": "CVPR 2024 \u2014 general 3x for photos & video. Ideal for 720p to 1080p. ~25MB. License GPL-3.0; the authors release it for academic use only. [Upstream Xenova repo gated \u2014 see docs/MODEL-HOSTING.md to sel",
-      "scale": [
-        3
-      ],
-      "category": "nextgen",
-      "type": "onnx",
-      "license": "GPL-3.0",
-      "available": false,
       "downloaded": false,
       "loaded": false
     },
@@ -510,48 +479,6 @@
       "loaded": false
     },
     {
-      "id": "edvr-m-x4",
-      "name": "EDVR-M x4 (Video SR - 5 Frame) [self-host required]",
-      "description": "EDVR-M \u2014 Multi-frame video super-resolution. Uses 5 frames for temporal consistency. Best batch quality. [Requires self-hosted ONNX export \u2014 see docs/MODEL-HOSTING.md]",
-      "scale": [
-        4
-      ],
-      "category": "video-sr",
-      "type": "onnx",
-      "license": "Apache-2.0",
-      "available": false,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
-      "id": "realbasicvsr-x4",
-      "name": "RealBasicVSR x4 (Video SR - 5 Frame) [self-host required]",
-      "description": "RealBasicVSR \u2014 Recurrent VSR with optical flow (CVPR 2022). Best for real-world degraded video (VHS, DVD, streaming). ~50MB. [Requires self-hosted ONNX \u2014 see docs/MODEL-HOSTING.md]",
-      "scale": [
-        4
-      ],
-      "category": "video-sr",
-      "type": "onnx",
-      "license": "Apache-2.0",
-      "available": false,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
-      "id": "animesr-v2-x4",
-      "name": "AnimeSR v2 x4 (Anime Video SR - 5 Frame) [self-host required]",
-      "description": "AnimeSR v2 \u2014 Anime-specialized multi-frame VSR (NeurIPS 2022). Preserves line art and flat colors. ~30MB. [Requires self-hosted ONNX \u2014 see docs/MODEL-HOSTING.md]",
-      "scale": [
-        4
-      ],
-      "category": "video-sr",
-      "type": "onnx",
-      "license": "Apache-2.0",
-      "available": false,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
       "id": "ncnn-animevideo-x2",
       "name": "Real-ESRGAN AnimeVideo v3 x2 (Vulkan GPU)",
       "description": "Small, fast video model for the Vulkan image (1 MB). The best start for video on Vulkan GPUs.",
@@ -594,90 +521,6 @@
       "loaded": false
     },
     {
-      "id": "ncnn-realsr-x4",
-      "name": "RealSR x4 (Vulkan GPU)",
-      "description": "RealSR DF2K x4 via ncnn-Vulkan. Photo-realistic super-resolution on Vulkan GPUs.",
-      "scale": [
-        4
-      ],
-      "category": "vulkan",
-      "type": "ncnn",
-      "license": "",
-      "available": true,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
-      "id": "rife-v4.7",
-      "name": "RIFE v4.7 (Fast Frame Interpolation)",
-      "description": "RIFE v4.7 \u2014 Faster Frame Interpolation (2x FPS). Ensemble enabled, scale=1. Lighter model for real-time use. 21MB.",
-      "scale": [
-        1
-      ],
-      "category": "interpolation",
-      "type": "onnx",
-      "license": "MIT",
-      "available": true,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
-      "id": "rife-v4.8",
-      "name": "RIFE v4.8 (Balanced Frame Interpolation)",
-      "description": "RIFE v4.8 \u2014 Balanced Frame Interpolation (2x FPS). Middle ground between v4.7 (fast) and v4.9 (quality). 21MB.",
-      "scale": [
-        1
-      ],
-      "category": "interpolation",
-      "type": "onnx",
-      "license": "MIT",
-      "available": true,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
-      "id": "rife-v4.9",
-      "name": "RIFE v4.9 (Quality Frame Interpolation)",
-      "description": "RIFE v4.9 \u2014 Best-quality Real-Time Frame Interpolation (2x FPS). Ensemble enabled, scale=1. Recommended for film/anime. 21MB.",
-      "scale": [
-        1
-      ],
-      "category": "interpolation",
-      "type": "onnx",
-      "license": "MIT",
-      "available": true,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
-      "id": "ifrnet",
-      "name": "IFRNet (Frame Interpolation \u2014 experimental)",
-      "description": "IFRNet intermediate-flow interpolation (2x FPS). Second interpolation architecture beside RIFE \u2014 arbitrary-timestep capable. Experimental: self-host an ONNX export in the models dir (no verified publi",
-      "scale": [
-        1
-      ],
-      "category": "interpolation",
-      "type": "onnx",
-      "license": "MIT",
-      "available": false,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
-      "id": "cain",
-      "name": "CAIN (Frame Interpolation \u2014 experimental)",
-      "description": "CAIN channel-attention interpolation (2x FPS, fixed midpoint). Second interpolation architecture beside RIFE \u2014 2-input, no timestep. Experimental: self-host an ONNX export in the models dir (no verifi",
-      "scale": [
-        1
-      ],
-      "category": "interpolation",
-      "type": "onnx",
-      "license": "MIT",
-      "available": false,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
       "id": "gfpgan-v1.4",
       "name": "GFPGAN v1.4 (Face Restore)",
       "description": "GFPGAN v1.4 \u2014 Tencent ARC's face restoration GAN. Restores heavily degraded faces. 512x512 crops. Apache 2.0. Mirrored via facefusion/models-3.0.0. ~340MB.",
@@ -701,76 +544,6 @@
       "category": "face_restore",
       "type": "onnx",
       "license": "LicenseRef-S-Lab-1.0-NC",
-      "available": true,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
-      "id": "real-cugan-x2",
-      "name": "Real-CUGAN x2 (Anime Quality) [self-host required]",
-      "description": "Real-CUGAN x2 - Bilibili AI Lab. Original HF mirror is gone; the only public ONNX exports (styler00dollar op18) declare opset 18 but keep the pre-18 ReduceMean 'axes' attribute, so onnxruntime rejects",
-      "scale": [
-        2
-      ],
-      "category": "anime",
-      "type": "onnx",
-      "license": "MIT",
-      "available": false,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
-      "id": "real-cugan-x4",
-      "name": "Real-CUGAN x4 (Anime Quality) [self-host required]",
-      "description": "Real-CUGAN x4 - Bilibili AI Lab. Original HF mirror is gone; the only public ONNX exports (styler00dollar op18) fail onnxruntime load (INVALID_GRAPH, TensorRT-oriented export). Use fallin-soft-x2 (cug",
-      "scale": [
-        4
-      ],
-      "category": "anime",
-      "type": "onnx",
-      "license": "MIT",
-      "available": false,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
-      "id": "drct-l-x4",
-      "name": "DRCT-L x4 (SOTA Photo) [self-host required]",
-      "description": "DRCT-L x4 - Dense-Residual Connected Transformer. The only verified public ONNX (Phhofm RealWebPhoto v4 DRCT-L) is a FIXED 1x3x64x64-input export, which this pipeline's dynamic tiler cannot feed (edge",
-      "scale": [
-        4
-      ],
-      "category": "video-quality",
-      "type": "onnx",
-      "license": "CC-BY-4.0",
-      "available": false,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
-      "id": "bhi-realplksr-x4",
-      "name": "BHI-RealPLKSR x4 (Speed Champion) [self-host required]",
-      "description": "BHI-RealPLKSR x4 - 2x faster than DAT2 at comparable quality. Release asset renamed upstream; no stable ONNX URL. See docs/MODEL-HOSTING.md. Alternative: purephoto-realplksr-x4 (same architecture).",
-      "scale": [
-        4
-      ],
-      "category": "video-fast",
-      "type": "onnx",
-      "license": "",
-      "available": false,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
-      "id": "rife-v4.25",
-      "name": "RIFE v4.25 (Frame Interpolation - Latest)",
-      "description": "RIFE v4.25 - current SOTA frame interpolation, better scene-bleeding handling than v4.7-4.9. Recommended new default for 24-60fps. ~22MB (fp32 op21 slim export; needs onnxruntime >= 1.20).",
-      "scale": [
-        1
-      ],
-      "category": "interpolation",
-      "type": "onnx",
-      "license": "MIT",
       "available": true,
       "downloaded": false,
       "loaded": false
@@ -804,34 +577,6 @@
       "loaded": false
     },
     {
-      "id": "dat-light-x2",
-      "name": "DAT-light x2 (Production Transformer) [self-host required]",
-      "description": "DAT-light x2 - smaller/faster sibling of DAT2. Upstream HF repo removed; no ONNX mirror found. See docs/MODEL-HOSTING.md.",
-      "scale": [
-        2
-      ],
-      "category": "nextgen",
-      "type": "onnx",
-      "license": "Apache-2.0",
-      "available": false,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
-      "id": "dat-light-x4",
-      "name": "DAT-light x4 (Production Transformer) [self-host required]",
-      "description": "DAT-light x4 - smaller/faster sibling of DAT2. Upstream HF repo removed; no ONNX mirror found. See docs/MODEL-HOSTING.md. Alternative: nomos8kdat-x4 (DAT) or nomos2-dat2-x4.",
-      "scale": [
-        4
-      ],
-      "category": "nextgen",
-      "type": "onnx",
-      "license": "Apache-2.0",
-      "available": false,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
       "id": "restoreformer-plus-plus",
       "name": "RestoreFormer++ (Face Restoration)",
       "description": "RestoreFormer++ - state-of-the-art face restoration, better than GFPGAN/CodeFormer for severely degraded faces. ~294MB (fp32).",
@@ -842,62 +587,6 @@
       "type": "onnx",
       "license": "Apache-2.0",
       "available": true,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
-      "id": "man-x2",
-      "name": "MAN x2 (Multi-scale Attention) [self-host required]",
-      "description": "MAN x2 - Multi-scale Attention Network, ICME 2023. Upstream HF repo removed; no ONNX mirror found. See docs/MODEL-HOSTING.md.",
-      "scale": [
-        2
-      ],
-      "category": "nextgen",
-      "type": "onnx",
-      "license": "Apache-2.0",
-      "available": false,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
-      "id": "man-x4",
-      "name": "MAN x4 (Multi-scale Attention) [self-host required]",
-      "description": "MAN x4 - Multi-scale Attention Network, ICME 2023. Upstream HF repo removed; no ONNX mirror found. See docs/MODEL-HOSTING.md.",
-      "scale": [
-        4
-      ],
-      "category": "nextgen",
-      "type": "onnx",
-      "license": "Apache-2.0",
-      "available": false,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
-      "id": "craft-x2",
-      "name": "CRAFT x2 (Compositional Refinement) [self-host required]",
-      "description": "CRAFT x2 - Compositional Refinement texture-aware SR, 2023. Upstream ships only .pth via Google Drive; no public ONNX export exists. See docs/MODEL-HOSTING.md.",
-      "scale": [
-        2
-      ],
-      "category": "nextgen",
-      "type": "onnx",
-      "license": "Apache-2.0",
-      "available": false,
-      "downloaded": false,
-      "loaded": false
-    },
-    {
-      "id": "craft-x4",
-      "name": "CRAFT x4 (Compositional Refinement) [self-host required]",
-      "description": "CRAFT x4 - Compositional Refinement, 2023. Upstream ships only .pth via Google Drive; no public ONNX export exists. See docs/MODEL-HOSTING.md.",
-      "scale": [
-        4
-      ],
-      "category": "nextgen",
-      "type": "onnx",
-      "license": "Apache-2.0",
-      "available": false,
       "downloaded": false,
       "loaded": false
     },

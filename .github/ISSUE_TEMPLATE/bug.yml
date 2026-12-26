@@ -1,0 +1,38 @@
+name: Something does not work
+description: Report a problem with the plugin or the AI service
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The [log analysis](https://kuschel-code.github.io/JellyfinUpscalerPlugin/) knows the most common problems and names the fix at once.
+        You can write in English or German. Remove tokens, addresses and private file names.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+    validations: { required: true }
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: Jellyfin 12.4, plugin 1.8.3.44, image docker7-intel
+    validations: { required: true }
+  - type: input
+    id: hardware
+    attributes:
+      label: Graphics card or processor, and system
+      placeholder: Intel N100, Unraid 7
+    validations: { required: true }
+  - type: textarea
+    id: check
+    attributes:
+      label: Setup check
+      description: Plugin → System → Check setup, or the text of http://your-server:5000/doctor
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Log lines around the error
+      description: "Plugin: Dashboard → Logs. AI service: docker logs --tail 100 jellyfin-ai-upscaler"
+      render: text

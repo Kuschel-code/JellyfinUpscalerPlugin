@@ -16,4 +16,4 @@ def require_rgb16_png(data: bytes):
 
 def reject_realtime_hdr(data: bytes = b'', transfer: str = ''):
     if transfer.lower() not in ('', 'bt709', 'srgb') or (len(data) >= 26 and data[:8] == PNG_SIGNATURE and data[24] > 8):
-        raise ValueError('HDR realtime and multi-frame processing are not supported. Use individual PQ RGB16 PNG frames via /upscale-hdr.')
+        raise ValueError('HDR realtime processing is not supported. Use individual PQ RGB16 PNG frames via /upscale-hdr.')

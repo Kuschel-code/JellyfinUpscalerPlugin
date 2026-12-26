@@ -11,7 +11,6 @@ ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 ENV DEBIAN_FRONTEND=noninteractive
 ENV USE_GPU=true
-ENV OPENVINO_DEVICE=GPU
 
 # Build-time metadata — REQUIRED build arg, set by CI from the release tag:
 #   --build-arg APP_VERSION=<tag> --build-arg APP_COMMIT=$(git rev-parse --short HEAD)
@@ -52,8 +51,6 @@ RUN apt-get update && apt-get -y -o Dpkg::Options::=--force-confold upgrade && \
     libxrender1 \
     curl \
     pciutils \
-    gpg-agent \
-    software-properties-common \
     ocl-icd-libopencl1 \
     clinfo \
     && apt-get clean \
@@ -67,13 +64,6 @@ RUN apt-get update && apt-get -y -o Dpkg::Options::=--force-confold upgrade && \
 # `|| echo "clinfo: no platforms found"` swallowed the failure. Had it ever succeeded it would
 # have put a 2023 driver under OpenVINO 2025. Removed; the guard after the pip step fails the
 # build if the GPU runtime is ever missing.
-
-# Ensure render/video groups exist, then add root + openvino for GPU access
-RUN groupadd -f render && groupadd -f video && \
-    usermod -aG render root 2>/dev/null || true && \
-    usermod -aG video root 2>/dev/null || true && \
-    usermod -aG render openvino 2>/dev/null || true && \
-    usermod -aG video openvino 2>/dev/null || true
 
 # The base image's OpenCL driver (24.48) dropped Intel's older GPUs: Gen8, Gen9 and Gen11,
 # i.e. HD/UHD Graphics 5xx-6xx (6th-10th gen Core, Gemini Lake) and Jasper/Elkhart Lake.
@@ -137,17 +127,12 @@ COPY static/ ./static/
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
-# Create directories for models and cache
-RUN mkdir -p /app/models /app/cache /app/config && \
-    chown -R openvino:openvino /app /entrypoint.sh
+# Data folders: models and managed API tokens
+RUN mkdir -p /app/models /app/config && \
+    chown -R openvino:openvino /app
 
-# Run as non-root openvino user for security.
-# NOTE: We intentionally keep the 'openvino' user (not 'appuser' like Dockerfile.cpu)
-# because the openvino/ubuntu22_runtime base image pre-configures this user with
-# the correct Intel GPU group memberships (render/video) needed for OpenCL/Level-Zero
-# hardware access. Changing to a different user would require re-granting all GPU
-# device permissions and risks breaking GPU passthrough on Arc/iGPU hardware.
-USER openvino
+# USER stays root: entrypoint.sh looks up the GPU's group and the owner of the data folders and
+# then runs the service as the base image's unprivileged user openvino.
 
 # Expose API port
 EXPOSE 5000

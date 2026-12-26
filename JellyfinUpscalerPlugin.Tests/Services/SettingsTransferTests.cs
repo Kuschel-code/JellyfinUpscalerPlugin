@@ -27,6 +27,7 @@ public class SettingsTransferTests
         ("ObjectMaskMode", _) => "blur",
         ("AiServiceUrl", _) => "http://ai.example:5000",
         ("EnabledLibraryIds", _) => "abc123",
+        ("LibraryScanProfiles", _) => new[] { new LibraryScanProfile { LibraryId = "abc", Model = "auto", QualityLevel = "high" } },
         (_, bool b) => !b,
         (_, int i) => i + 1,
         (_, long l) => l + 1,
@@ -63,13 +64,31 @@ public class SettingsTransferTests
         Assert.Equal("https://hooks.example/secret", config.WebhookUrl);
     }
 
+    // Files exported by older versions still name settings that are gone.
+    [Fact]
+    public void Unknown_settings_and_values_that_are_not_allowed_change_nothing()
+    {
+        var config = new PluginConfiguration();
+        var before = JsonSerializer.Serialize(config);
+        var skipped = SettingsTransfer.Import(JsonDocument.Parse(
+            """
+            {"CacheSizeMB":1024,"PlayerButton":false,"PluginVersion":"1.0","Model":null,"QualityLevel":"ultra","ButtonPosition":"top",
+             "OutputCodec":"rm -rf","RealtimeMode":"magic","ActiveFilterPreset":"x","DenoisePrefilterMethod":"x","ObjectMaskMode":"x",
+             "EnabledLibraryIds":"../x","NightStartHour":99,"NightEndHour":-1,"FilterLutPath":"../../etc/passwd","AiServiceUrl":"file:///etc/passwd","WebhookUrl":"ftp://x"}
+            """).RootElement, config);
+        Assert.Empty(skipped);
+        Assert.Equal((23, 0), (config.NightStartHour, config.NightEndHour));
+        (config.NightStartHour, config.NightEndHour) = (22, 6);
+        Assert.Equal(before, JsonSerializer.Serialize(config));
+    }
+
     [Fact]
     public void A_wrong_value_is_reported_and_does_not_stop_the_rest()
     {
         var config = new PluginConfiguration();
         var skipped = SettingsTransfer.Import(JsonDocument.Parse(
-            """{"EnablePlugin":"yes","ScaleFactor":1.5,"PreferredAnimeModel":[7],"MaxQueueSize":42}""").RootElement, config);
-        Assert.Equal(new[] { "EnablePlugin", "PreferredAnimeModel", "ScaleFactor" }, skipped.OrderBy(x => x));
+            """{"EnablePlugin":"yes","ScaleFactor":1.5,"PreferredAnimeModel":[7],"LibraryScanProfiles":[7],"MaxQueueSize":42}""").RootElement, config);
+        Assert.Equal(new[] { "EnablePlugin", "LibraryScanProfiles", "PreferredAnimeModel", "ScaleFactor" }, skipped.OrderBy(x => x));
         Assert.Equal(42, config.MaxQueueSize);
     }
 }
