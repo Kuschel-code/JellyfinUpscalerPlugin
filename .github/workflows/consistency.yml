@@ -8,13 +8,16 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   zip-version-check:
     name: Published payload matches build version; release feeds remain consistent
     runs-on: ubuntu-latest
     env:
-      # as in build.yml: fork PRs get no secrets and build Debug; Release needs the Six Labors key
-      BUILD_CONFIG: ${{ github.event.pull_request.head.repo.fork && 'Debug' || 'Release' }}
+      # as in build.yml: PRs from forks and Dependabot get no secrets and build Debug; Release needs the Six Labors key
+      BUILD_CONFIG: ${{ (github.event.pull_request.head.repo.fork || github.event.pull_request.user.login == 'dependabot[bot]') && 'Debug' || 'Release' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
