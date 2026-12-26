@@ -10,6 +10,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -17,9 +20,9 @@ jobs:
       contents: read
     env:
       # ImageSharp 4 refuses Release builds without a Six Labors license key (CLAUDE.md).
-      # Fork PRs never receive secrets, so they build Debug, which ImageSharp allows without
+      # PRs from forks and from Dependabot never receive secrets, so they build Debug, which ImageSharp allows without
       # a key. Every other run builds Release, and a missing key fails it loudly.
-      BUILD_CONFIG: ${{ github.event.pull_request.head.repo.fork && 'Debug' || 'Release' }}
+      BUILD_CONFIG: ${{ (github.event.pull_request.head.repo.fork || github.event.pull_request.user.login == 'dependabot[bot]') && 'Debug' || 'Release' }}
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
