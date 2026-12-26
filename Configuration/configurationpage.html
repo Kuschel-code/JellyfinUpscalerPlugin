@@ -193,6 +193,7 @@
     #UpscalerConfigurationPage .checkboxIcon, #UpscalerConfigurationPage .checkboxOutline { display: none !important; }
 
     /* ===== Form grid ===== */
+    #UpscalerConfigurationPage [hidden] { display: none !important; }
     #UpscalerConfigurationPage .form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; margin-bottom: 4px; }
     #UpscalerConfigurationPage .form-row > .form-col { min-width: 0; }
     #UpscalerConfigurationPage .form-row > .form-col-full { grid-column: 1 / -1; }
@@ -487,6 +488,7 @@
                     </div>
                     <details style="margin:0 0 0.75rem;">
                         <summary>Compare ten seconds in motion</summary>
+                        <div class="details-body">
                         <div class="fieldDescription">Shows a section from the middle of the picture in its original size, the original on the left and the AI on the right, and says how long the whole film would take. SDR films only.</div>
                         <div class="form-row" style="margin-top:0.5rem;">
                             <div class="form-col selectContainer"><label class="selectLabel" for="clip-a">Model</label><select id="clip-a"></select></div>
@@ -496,6 +498,7 @@
                         <button type="button" class="raised" id="clip-stop" disabled>Cancel</button>
                         <p role="status" id="clip-status"></p>
                         <div id="clip-results"></div>
+                        </div>
                     </details>
                     <div id="comparison-container" style="display:none;">
                         <div class="two-col">
@@ -779,12 +782,13 @@
                             </div>
                             <details style="margin:0 0 0.75rem;">
                                 <summary>Own model or quality for a library</summary>
-                                <div class="fieldDescription">For example an anime model for the anime library. Also counts for films you add to the queue.</div>
-                                <div id="LibraryScanProfiles" style="margin-top:0.5rem;"></div>
+                                <div class="details-body">
+                                    <div class="fieldDescription">For example an anime model for the anime library. Also counts for films you add to the queue.</div>
+                                    <div id="LibraryScanProfiles" style="margin-top:0.5rem;"></div>
+                                </div>
                             </details>
-                            <div class="checkboxContainer"><label><input type="checkbox" id="EnableSmartNightMode" /> Smart Night Mode</label>
-                                <div class="fieldDescription">The scan starts a film only between these hours and while nobody watches a video. A film that is already running is finished.</div>
-                            </div>
+                            <div class="checkboxContainer"><label><input type="checkbox" id="EnableSmartNightMode" /> Smart Night Mode</label></div>
+                            <div class="fieldDescription" style="margin-bottom:0.5rem;">The scan starts a film only between these hours and while nobody watches a video. A film that is already running is finished.</div>
                             <div id="night-hours" class="form-row" hidden>
                                 <div class="form-col selectContainer"><label class="selectLabel" for="NightStartHour">From (server time)</label><select id="NightStartHour"></select></div>
                                 <div class="form-col selectContainer"><label class="selectLabel" for="NightEndHour">Until</label><select id="NightEndHour"></select></div>

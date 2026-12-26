@@ -252,6 +252,22 @@ public sealed class WholeFilmTests : IDisposable
         await Assert.ThrowsAsync<InvalidDataException>(() => VideoPreview.RenderAsync(film, Tool("ffmpeg")!, Tool("ffprobe")!, _service, "span-x4", 4, default));
     }
 
+    // The nightly scan works on a film that somebody also puts into the queue.
+    [FilmFact]
+    public async Task A_film_asked_for_twice_at_once_is_upscaled_once()
+    {
+        var film = await Film("film.mkv", "-f lavfi -i testsrc2=s=64x48:r=10:d=1");
+        Task<VideoProcessingResult> Upscale() => _processor.ProcessVideoAsync(film, UpscaledFile.PathFor(film), new() { Model = "fsrcnn-x2" });
+
+        var both = await Task.WhenAll(Upscale(), Upscale());
+
+        Assert.All(both, r => Assert.True(r.Success, r.Error));
+        Assert.InRange(_ai.Frames, 10, 11);
+        // Asking again later is a wish for a new one.
+        Assert.True((await Upscale()).Success);
+        Assert.InRange(_ai.Frames, 20, 22);
+    }
+
     [FilmFact]
     public async Task One_frame_can_be_taken_out_with_a_filter()
     {

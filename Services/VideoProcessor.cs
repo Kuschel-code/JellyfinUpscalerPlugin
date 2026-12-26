@@ -109,6 +109,14 @@ namespace JellyfinUpscalerPlugin.Services
                 job.Phase = "";
                 _logger.LogInformation("Starting video processing: {FileName}", Path.GetFileName(inputPath));
 
+                if (File.Exists(outputPath) && File.GetLastWriteTimeUtc(outputPath) > job.StartTime)
+                {
+                    // The job before this one was the same film: the nightly scan and the queue can meet.
+                    _logger.LogInformation("{FileName} was finished while this job waited", Path.GetFileName(outputPath));
+                    job.Status = ProcessingStatus.Completed;
+                    return new VideoProcessingResult { Success = true, OutputPath = outputPath };
+                }
+
                 if (PartialOutput.SamePath(inputPath, outputPath))
                     throw new InvalidOperationException("The output must not be the source file.");
                 PartialOutput.SweepAbandoned(Path.GetDirectoryName(outputPath));

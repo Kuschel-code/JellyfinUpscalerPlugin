@@ -187,3 +187,9 @@ test('a failed comparison shows what the server says', async () => {
   const toast = b.document.querySelector('.upscaler-toast-host') ?? b.document.body.children[0];
   assert.match(toast.children.map((t) => t.textContent).join(), /The model could not be loaded/);
 });
+
+test('what the page marks as hidden stays hidden, whatever its layout class says', () => {
+  const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '../Configuration/configurationpage.html'), 'utf8');
+  const rule = html.match(/#UpscalerConfigurationPage \[hidden\] *\{([^}]*)\}/);
+  assert.ok(rule && /display: *none *!important/.test(rule[1]));
+});

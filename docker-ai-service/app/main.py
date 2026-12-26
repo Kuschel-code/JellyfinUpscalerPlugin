@@ -170,6 +170,7 @@ class AppState:
         # count: it never uses the GPU, so it says nothing about the hardware.
         self.gpu_failed: bool = False
         self.processing_count: int = 0
+        self.jobs_at_memory_release: int = 0
         self.max_concurrent: int = 4
         self.gpu_device_id: int = 0  # GPU device index for multi-GPU systems
 
@@ -1719,9 +1720,11 @@ async def lifespan(app: FastAPI):
         await download_model(default_model)
         await load_model(default_model)
     
+    idle_watch = asyncio.create_task(_watch_idle_memory())
     yield
 
     logger.info("Shutting down AI Upscaler Service...")
+    idle_watch.cancel()
     _cpu_executor.shutdown(wait=False)
     _model_io_executor.shutdown(wait=False)
 
@@ -1913,6 +1916,29 @@ async def load_model(model_name: str) -> bool:
     else:
         logger.error(f"Model type {model_type} not yet supported")
         return False
+
+
+async def _release_idle_memory():
+    """Give the working memory back after five minutes without a picture.
+
+    ONNX Runtime keeps what its largest run needed: 1.5 to 5 GB after four frames of 640x360
+    at once. Only a new session starts small again. GPUs keep theirs, loading there is slow."""
+    name = state.current_model
+    if (name is None or state.current_model_type != "onnx" or gpu_is_active() or state.processing_count
+            or state.total_jobs == state.jobs_at_memory_release
+            or time.time() - state.model_last_used.get(name, 0) < 300):
+        return
+    state.jobs_at_memory_release = state.total_jobs
+    await load_model(name)
+
+
+async def _watch_idle_memory():
+    while True:
+        await asyncio.sleep(60)
+        try:
+            await _release_idle_memory()
+        except Exception as e:
+            logger.warning(f"Could not release idle memory: {e}")
 
 
 def ncnn_model_files(model_name: str) -> "tuple[Path, Path]":
@@ -4401,7 +4427,7 @@ async def doctor():
         checks.append({"check": "onnx_provider_pkg", "status": "warn",
                        "detail": "onnxruntime not importable in this image",
                        "fix": "Use an image that ships onnxruntime (docker7 variants do)."})
-    elif state.use_gpu and not gpu_eps and (has_dri or has_dxg or nvidia_ok):
+    elif state.use_gpu and backend != "cpu" and not gpu_eps and (has_dri or has_dxg or nvidia_ok):
         # Only a *shadowed/wrong* build: GPU intent + a GPU device is actually
         # present, yet no GPU EP. On a plain CPU image (no device) USE_GPU
         # defaults to "true", so without this guard a CPU box would false-fail.
@@ -4918,8 +4944,6 @@ async def upscale_frame_endpoint(request: Request):
 
         duration_ms = (time.time() - start_time) * 1000
         _record_success(model_name, duration_ms)
-        with _processing_count_lock:
-            state.total_frames_processed += 1
         return Response(content=buffer.tobytes(), media_type="image/jpeg")
 
     except HTTPException:
@@ -5151,11 +5175,10 @@ async def prometheus_metrics():
 # ============================================================
 
 def _record_success(model_name: str, duration_ms: float):
-    """Record a successful job for metrics and health tracking.
-    Note: total_frames_processed is NOT incremented here — each endpoint
-    controls its own frame count (1 for single-frame, N for multi-frame)."""
+    """Record a finished picture for metrics and health tracking."""
     with _circuit_lock:
         state.total_jobs += 1
+        state.total_frames_processed += 1
         state.total_processing_time_ms += duration_ms
         state.last_job_time_ms = duration_ms
         state.consecutive_failures = 0

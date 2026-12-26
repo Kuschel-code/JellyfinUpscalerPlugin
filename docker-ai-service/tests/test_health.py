@@ -133,3 +133,22 @@ def test_doctor_flags_gpu_available_but_inactive(client, monkeypatch):
                if c["check"] == "gpu_provider_active")
     assert gpa["status"] == "fail", gpa
     assert "driver" in (gpa["fix"] or "").lower(), gpa
+
+
+
+def test_doctor_never_tells_the_cpu_image_to_pull_the_cpu_image(client, monkeypatch):
+    from app import main as m
+    monkeypatch.setattr(m, "_detect_backend", lambda: "cpu")
+    monkeypatch.setattr(m.state, "use_gpu", True)
+    monkeypatch.setattr(m.ort, "get_available_providers", lambda: ["CPUExecutionProvider"])
+    # The PC has a graphics card.
+    monkeypatch.setattr(m.subprocess, "run", lambda *a, **k: m.subprocess.CompletedProcess(a, 0, "GPU 0", ""))
+    checks = {c["check"]: c for c in client.get("/doctor").json()["checks"]}
+    assert checks["onnx_provider_pkg"]["status"] == "ok", checks["onnx_provider_pkg"]
+
+
+def test_every_finished_picture_counts_as_a_frame(client, monkeypatch):
+    from app import main as m
+    monkeypatch.setattr(m.state, "total_frames_processed", 0)
+    m._record_success("fsrcnn-x2", 12.0)
+    assert "upscaler_frames_total 1" in client.get("/metrics").text
