@@ -21,7 +21,7 @@ You need 64-bit Python 3.11 or newer (3.12 is the tested version) and this repos
 1. Start the service and leave the window open. It listens on `127.0.0.1:5000`, so only programs on this computer can reach it. If the port is taken (AirPlay on a Mac uses it), add `--port 5050`.
 2. The installer prints where it saved the token (`config/api-token`). Copy that line into **Settings**, **AI Service API Token** of the plugin.
 3. Enter `http://127.0.0.1:5000` as **AI Service URL**, save, and press **Test Connection**.
-4. Open **Dashboard**, **Setup check**. It shows whether the graphics card really calculates.
+4. Open **System**, **Setup check**. It shows whether the graphics card really calculates.
 
 A Jellyfin in a container or on another computer cannot reach this address. Use the Docker image next to it in that case.
 

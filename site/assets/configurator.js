@@ -1,69 +1,49 @@
 (function () {
   'use strict';
   const options = {
-    cpu: 'CPU inference. Try a small 2× model such as FSRCNN on a short clip first.',
-    nvidia: 'Install the NVIDIA Container Toolkit on the host. Verify CUDAExecutionProvider after loading an ONNX model.',
-    intel: 'Use a Linux Intel graphics driver and an OpenVINO-compatible model. Confirm GPU use during inference.',
-    amd: 'Use a supported Linux ROCm stack. Check /dev/kfd and your render node before starting. Confirm ROCMExecutionProvider and using_gpu after loading an ONNX model.',
-    vulkan: 'Use a working Linux Vulkan driver and an ncnn model with its .param and .bin files. Verify model_type is ncnn and check GPU activity. This path does not require ROCm.',
-    apple: 'The ARM64 Docker image runs on CPU. Apple GPU acceleration via Core ML requires a native setup.',
-    converter: 'Opt-in model conversion. Only convert trusted checkpoints. Keep the converter isolated from untrusted clients.'
+    cpu: 'Works on every machine. Large films take many hours.',
+    nvidia: 'The host needs the NVIDIA driver and the NVIDIA Container Toolkit.',
+    intel: 'For graphics from the 5th generation (Broadwell) to Arc, on Linux. The container finds the group of the card by itself.',
+    amd: 'For cards that ROCm supports, on Linux. RX 6600 and 6700 also need -e HSA_OVERRIDE_GFX_VERSION=10.3.0, RX 7600 needs 11.0.0.',
+    vulkan: 'Only the models that start with ncnn- use the graphics card in this image. Load ncnn-animevideo-x2 first.',
+    apple: 'Docker cannot use the graphics chip of a Mac. The service runs faster without Docker.',
+    converter: 'Turns .pth models into ONNX on the processor. Convert only files from sources you trust, then switch back to your usual image.'
   };
-  function configure({ backend, network, port, shared, node, channel = 'stable' }) {
-    if (!Object.hasOwn(options, backend)) throw new Error('Select a backend.');
-    if (!['stable', 'alpha5'].includes(channel)) throw new Error('Select an image channel.');
-    const alpha = channel === 'alpha5';
-    const suffix = alpha ? '-alpha5' : '';
-    const name = 'jellyfin-ai-upscaler' + suffix;
-    const tag = alpha ? 'rc-v1.8.3.42' : 'docker7';
-    const args = ['docker run -d --name ' + name];
-    if (shared) {
+  const name = 'jellyfin-ai-upscaler';
+  function configure({ backend, connection, network, port }) {
+    if (!Object.hasOwn(options, backend)) throw new Error('Select a graphics card.');
+    if (!['local', 'shared', 'lan'].includes(connection)) throw new Error('Select where Jellyfin runs.');
+    const args = ['docker run -d', '--name ' + name, '--restart unless-stopped'];
+    if (backend === 'nvidia') args.push('--gpus all');
+    if (backend === 'amd') args.push('--device=/dev/kfd');
+    if (['amd', 'vulkan', 'intel'].includes(backend)) args.push('--device=/dev/dri');
+    if (connection === 'shared') {
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/.test(network) || /^(host|none|bridge|default)$/i.test(network))
-        throw new Error('Enter an existing user-defined Docker network name. Use letters, digits, dots, underscores or hyphens.');
+        throw new Error('Enter the name of the Docker network Jellyfin is in. Use letters, digits, dots, underscores or hyphens.');
       args.push('--network ' + network);
     } else {
       if (!/^[1-9]\d{3,4}$/.test(port) || Number(port) < 1024 || Number(port) > 65535)
-        throw new Error('Use an unprivileged host port from 1024 to 65535.');
-      args.push('-p 127.0.0.1:' + port + ':5000');
+        throw new Error('Use a port from 1024 to 65535.');
+      args.push('-p ' + (connection === 'local' ? '127.0.0.1:' : '') + port + ':5000');
     }
-    function device(path) {
-      args.push('--device=' + path + ' --group-add "$(stat -c %g ' + path + ')"');
-    }
-    if (backend === 'nvidia') args.push('--gpus all');
-    if (backend === 'amd') device('/dev/kfd');
-    if (['amd', 'vulkan', 'intel'].includes(backend)) {
-      if (!/^renderD\d{1,4}$/.test(node)) throw new Error('Enter a render node such as renderD128.');
-      device('/dev/dri/' + node);
-    }
-    args.push('--env-file ./upscaler' + suffix + '.env -v ai-models' + suffix + ':/app/models');
-    args.push('kuscheltier/jellyfin-ai-upscaler:' + tag + (backend === 'nvidia' ? '' : '-' + backend));
+    args.push('--env-file upscaler.env', '-v ai-models:/app/models', '-v ai-config:/app/config',
+      'kuscheltier/jellyfin-ai-upscaler:docker7' + (backend === 'nvidia' ? '' : '-' + backend));
     return { command: args.join(' \\\n  '), help: options[backend],
-      url: shared ? 'http://' + name + ':5000' : 'http://127.0.0.1:' + port };
+      url: 'http://' + (connection === 'shared' ? name + ':5000' :
+        (connection === 'local' ? '127.0.0.1' : '<address of this machine>') + ':' + port) };
   }
   if (typeof module !== 'undefined') { module.exports = { configure }; return; }
   const byId = id => document.getElementById(id);
   const copy = byId('copy-docker');
   const output = byId('docker-command');
-  let previousChannel = 'stable';
   function render() {
-    const channel = byId('image-channel').value;
-    if (channel !== previousChannel) {
-      const field = byId('port');
-      if (field.value === (previousChannel === 'stable' ? '5000' : '5051')) {
-        field.value = channel === 'stable' ? '5000' : '5051';
-      }
-      previousChannel = channel;
-    }
-    byId('env-file').textContent = channel === 'stable' ? 'upscaler.env' : 'upscaler-alpha5.env';
-    const backend = byId('backend').value;
-    const shared = byId('connection').value === 'shared';
-    byId('port').parentElement.hidden = shared;
-    byId('network').parentElement.hidden = !shared;
-    byId('render-device').parentElement.hidden = !['amd', 'intel', 'vulkan'].includes(backend);
+    const connection = byId('connection').value;
+    byId('port').parentElement.hidden = connection === 'shared';
+    byId('network').parentElement.hidden = connection !== 'shared';
     byId('copy-result').textContent = '';
     try {
-      const result = configure({ backend, shared, channel, port: byId('port').value,
-        network: byId('network').value, node: byId('render-device').value });
+      const result = configure({ backend: byId('backend').value, connection,
+        port: byId('port').value, network: byId('network').value });
       output.textContent = result.command;
       byId('backend-help').textContent = result.help;
       byId('service-url').textContent = result.url;
@@ -76,9 +56,8 @@
     }
   }
   const query = new URLSearchParams(location.search);
-  for (const id of ['backend', 'connection', 'image-channel']) {
-    const value = query.get(id === 'image-channel' ? 'channel' : id);
-    if ([...byId(id).options].some(o => o.value === value)) byId(id).value = value;
+  for (const id of ['backend', 'connection']) {
+    if ([...byId(id).options].some(o => o.value === query.get(id))) byId(id).value = query.get(id);
   }
   byId('configurator').addEventListener('input', render);
   copy.addEventListener('click', async () => {

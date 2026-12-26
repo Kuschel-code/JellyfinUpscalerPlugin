@@ -144,7 +144,7 @@
     if (locked.length) {
       facts.gid = locked[0].gid != null ? String(locked[0].gid) : null;
       findings.push("`" + clip(locked[0].path, 60) + "` exists but this container user cannot open it (owner group ID **" + clip(locked[0].gid, 10) + "**). " +
-        "**Fix:** use the host's numeric ID - compose `group_add: [\"" + clip(locked[0].gid, 10) + "\"]` (or `--group-add " + clip(locked[0].gid, 10) + "`), then recreate the container. `group_add: render` does not work: the name resolves to a different ID inside the container.");
+        "**Fix:** update the image (from 1.8.3.44 on it finds the group by itself) and remove `user:` from compose. If `user:` has to stay, add `group_add: [\"" + clip(locked[0].gid, 10) + "\"]`.");
       addEntry(out, kb, "gpu-device-not-available");
     }
     if (avail && !GPU_EP.test(avail)) {
@@ -201,10 +201,10 @@
     return { text: text.slice(a, b === -1 ? text.length : b), end: end - a };
   }
   function gidStep(gid, de) {
-    if (gid) return de ? "Dein Log nennt die Nummer schon: **" + gid + "**. In der Compose-Datei beim KI-Dienst eintragen: `group_add: [\"" + gid + "\"]` (oder `docker run --group-add " + gid + "`)."
-      : "Your log already names the number: **" + gid + "**. Add it to the AI service in compose: `group_add: [\"" + gid + "\"]` (or `docker run --group-add " + gid + "`).";
-    return de ? "Auf dem Host `stat -c '%g' /dev/dri/renderD128` ausführen und die Nummer beim KI-Dienst eintragen: `group_add: [\"<Nummer>\"]`."
-      : "Run `stat -c '%g' /dev/dri/renderD128` on the host and add the number to the AI service: `group_add: [\"<number>\"]`.";
+    if (gid) return de ? "die Gruppe der GPU eintragen, dein Log nennt sie schon: `group_add: [\"" + gid + "\"]` (oder `docker run --group-add " + gid + "`)."
+      : "add the group of the GPU, your log already names it: `group_add: [\"" + gid + "\"]` (or `docker run --group-add " + gid + "`).";
+    return de ? "auf dem Host `stat -c '%g' /dev/dri/renderD128` ausführen und die Nummer eintragen: `group_add: [\"<Nummer>\"]`."
+      : "run `stat -c '%g' /dev/dri/renderD128` on the host and add the number: `group_add: [\"<number>\"]`.";
   }
   function findRules(text) {
     var found = [], hidden = {};
@@ -228,7 +228,7 @@
       var top = bad[0], t = words(top.rule);
       var md = "**" + w.known + ": " + t[0] + "**\n**" + w.where + ":** " + pick(LOG.areas[top.rule.at]) +
         "\n**" + w.cause + ":** " + t[1] + "\n**" + w.proof + ":**" + quote(top.line.text, top.line.end) + "**" + w.steps + ":**";
-      t[2].forEach(function (step, i) { md += "\n" + (i + 1) + ". " + (step === "{gidstep}" ? gidStep(gid, de) : step); });
+      t[2].forEach(function (step, i) { md += "\n" + (i + 1) + ". " + (step.replace("{gidstep}", function () { return gidStep(gid, de); })); });
       if (top.rule.check) md += "\n**" + w.check + ":** " + pick(LOG.checks[top.rule.check]);
       var rest = bad.slice(1, 4).concat(fine.slice(0, 1));
       if (rest.length) md += "\n\n**" + w.more + ":**" + rest.map(function (f) { return "\n- " + words(f.rule)[0] + (f.rule.ok ? " " + words(f.rule)[1] : f.rule.de && words(f.rule)[2][0].indexOf("{") < 0 ? " " + words(f.rule)[2][0] : ""); }).join("");

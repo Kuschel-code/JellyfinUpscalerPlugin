@@ -40,5 +40,15 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         [Fact]
         public void TheLastResortIsInTheCatalog() =>
             ModelAvailability.CategoryOf("realesrgan-x4").Should().Be("realesrgan");
+        [Theory]
+        [InlineData(null, true)]
+        [InlineData("", true)]
+        [InlineData("auto", true)]
+        [InlineData("edvr-m-x4", true)]
+        [InlineData("tiny-yolov3", true)]
+        [InlineData("fsrcnn-x2", false)]
+        [InlineData("omdb-my-import", false)]
+        public void A_saved_model_that_left_the_catalog_hands_over_to_automatic_mode(string? saved, bool auto) =>
+            ModelAvailability.IsAuto(saved).Should().Be(auto);
     }
 }

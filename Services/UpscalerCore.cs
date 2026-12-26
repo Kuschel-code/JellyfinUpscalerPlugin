@@ -156,7 +156,7 @@ namespace JellyfinUpscalerPlugin.Services
             var stopwatch = Stopwatch.StartNew();
             var failureReason = "no usable upscaler in the model chain";
 
-            foreach (var candidateModel in ModelAvailability.Chain(model == "auto" ? ResolveAutoModel() : model, Config.ModelFallbackChain))
+            foreach (var candidateModel in ModelAvailability.Chain(ModelAvailability.IsAuto(model) ? ResolveAutoModel() : model, Config.ModelFallbackChain))
             {
                 try
                 {

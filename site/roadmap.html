@@ -11,21 +11,19 @@
 <header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.43</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
 
 <main class="container-narrow">
-  <h1>Roadmap</h1>
-  <p class="lead">Follow the path from an experimental build to everyday use on Jellyfin 12.</p>
+<h1>Roadmap</h1>
+  <p class="lead" style="color: var(--text-dim);">What is finished and what comes next. There are no dates.</p>
   <div class="tool-section">
-    <div class="tool-row"><strong>Alpha 5 validation</strong><span>2 of 4 milestones ready</span></div>
-    <progress value="2" max="4" aria-label="Alpha 5 validation milestones">2 of 4</progress>
     <ol class="roadmap-steps">
-      <li><span class="tag">Ready</span><strong>Model discovery</strong><p>The scheduled agent checks new candidates and can publish qualifying models as an alpha. See the <a href="status.html">latest run</a>.</p></li>
-      <li><span class="tag">Ready</span><strong>Repeatable comparisons</strong><p>The <a href="lab.html">model lab</a> pairs real CPU measurements with a reference image and downloadable results.</p></li>
-      <li><span class="tag">Testing</span><strong>Setup and scheduling</strong><p>Try the first-run wizard, library profiles and overnight jobs in Alpha 5. Check that the selected model works on your server and that the schedule fits your library.</p></li>
-      <li><span class="tag">Open</span><strong>Playback and GPU validation</strong><p>Test real playback, HDR, memory use and CPU fallback across backends, especially AMD ROCm and Vulkan. Share <a href="lab.html#community">benchmark results</a> and include the plugin version.</p></li>
+      <li><span class="tag">Ready</span><strong>Films without temporary files</strong><p>Since 1.8.3.44 a film runs straight through the AI into the new file.</p></li>
+      <li><span class="tag">Ready</span><strong>Setup check, profiles and night mode</strong><p>Tested as an alpha, part of the stable version since 1.8.3.44.</p></li>
+      <li><span class="tag">Ready</span><strong>Without Docker</strong><p>The service also runs <a href="installation.html#native">as a program</a> on Windows and Mac.</p></li>
+      <li><span class="tag">Open</span><strong>Measurements on real graphics cards</strong><p>AMD, NVIDIA and Intel Arc need reports from people who own them. <a href="lab.html#community">Yours helps.</a></p></li>
+      <li><span class="tag">Idea</span><strong>A simple mode without an AI service</strong><p>Enlarging and sharpening with the ffmpeg of Jellyfin, for small servers.</p></li>
+      <li><span class="tag">Idea</span><strong>One image instead of seven</strong><p>If one runtime works well on all graphics cards, choosing an image becomes unnecessary.</p></li>
     </ol>
   </div>
-  <h2>After Alpha 5</h2>
-  <p>More reference scenes and comparable GPU measurements would help distinguish performance on film, animation and noisy recordings. These are proposals with no release date.</p>
-  <p>Check <a href="status.html">project status</a> for published builds or suggest a priority in <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/discussions/categories/ideas">GitHub Ideas ↗</a>.</p>
+  <p>Suggest something in <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/discussions/categories/ideas">GitHub Ideas ↗</a>, or see the <a href="status.html">project status</a>.</p>
 </main>
 
 <footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.43</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>

@@ -10,65 +10,55 @@
 <header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.43</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
 
 <main class="container">
-  <h1>Features</h1>
-  <p class="lead" style="color: var(--text-dim);">Every user-visible feature, grouped by subsystem.</p>
+<h1>Features</h1>
+  <p class="lead" style="color: var(--text-dim);">What the plugin can do, and what it needs for that.</p>
 
-  <h2>Upscaling engine</h2>
+  <h2>Films in the library</h2>
   <div class="grid grid-2">
-    <div class="card"><h3>70+ ONNX models</h3><p>Real-ESRGAN family, SwinIR, DAT2 / DAT-light, DRCT-L, HAT / HAT-L, OmniSR, MAN, CRAFT, RGT-S, RealPLKSR, EDVR-M, RealBasicVSR, AnimeSR v2, Real-CUGAN, APISR, RIFE frame-interp (v4.7-v4.25), FSRCNN / ESPCN / LapSRN / EDSR, ncnn-Vulkan.</p></div>
-    <div class="card"><h3>6 hardware backends</h3><p>NVIDIA CUDA (TensorRT opt-in with compatible libraries), Intel OpenVINO, AMD ROCm, Apple Docker (CPU), Vulkan (ncnn), CPU-only. Auto-detected on service startup, routed per-model based on benchmark history.</p></div>
-    <div class="card"><h3>5 processing strategies</h3><p>Real-time (per-frame passthrough), Frame-by-Frame (batch of N frames), Batch (multi-segment), Multi-Frame (temporal), Real-Time AI (throttled queue).</p></div>
-    <div class="card"><h3>Pre-processing cache</h3><p>Upscaled frames persist to disk keyed by (file hash, model, scale). Replaying a processed video costs zero GPU cycles.</p></div>
-    <div class="card"><h3>Original audio and subtitles</h3><p>Only the picture is encoded again. Audio tracks, chapters, subtitles and embedded fonts are copied from your original file. MP4 files cannot hold picture subtitles such as PGS, so those stay in the original.</p></div>
-    <div class="card"><h3>Hardware-accel encoder defaults</h3><p>12 codec options, each with tuned parameters - libsvtav1 <code>-preset 6 -crf 30</code>, libaom-av1 <code>-cpu-used 4</code>, NVENC <code>-cq per H/HEVC/AV1</code>, QSV <code>global_quality</code>.</p></div>
+    <div class="card"><h3>A new file next to the original</h3><p>The plugin writes <code>film_upscaled.mkv</code>. The original stays untouched. MKV and MP4 keep their format, all others become MKV.</p></div>
+    <div class="card"><h3>Sound, subtitles and chapters stay</h3><p>Only the picture is made new. All sound tracks, subtitles, chapters and fonts are copied. MP4 cannot hold picture subtitles such as PGS, so those are left out there.</p></div>
+    <div class="card"><h3>No temporary files</h3><p>The film runs straight through the AI into the new file. Earlier versions stored every frame first, hundreds of gigabytes for one film.</p></div>
+    <div class="card"><h3>The right model by itself</h3><p>Automatic mode looks at genre, size and your hardware and says why it chose a model.</p></div>
+    <div class="card"><h3>At night, when nobody watches</h3><p>A scan every night, limited to the libraries and hours you choose. It waits while somebody plays a film.</p></div>
+    <div class="card"><h3>Queue</h3><p>Add films by hand, change the order, pause and cancel. The list can survive a restart.</p></div>
   </div>
 
-  <h2>In-player quick menu</h2>
+  <h2>In the player</h2>
   <div class="grid grid-2">
-    <div class="card"><h3>Tabbed overlay</h3><p>[Models · Filters · Realtime] opens from the Upscaler button next to subtitles. Non-modal - keeps playing while you tune.</p></div>
-    <div class="card"><h3>Live CSS filter sliders</h3><p>Brightness · Contrast · Saturation - change the <code>&lt;video&gt;</code> element's CSS <code>filter</code> at 60fps, no server round-trip.</p></div>
-    <div class="card"><h3>15 preset looks</h3><p>Cinematic · Vintage · Vivid · Sepia · Cyberpunk · Teal &amp; Orange · Drama · Soft Glow · Sharp HD · Retro Game · Pastel · Noir · Night Vision · Thermal · Custom.</p></div>
-    <div class="card"><h3>Live status strip</h3><p>Active-dot + state (ACTIVE/STANDBY/IDLE/DISABLED) + mode (Server/WebGL) + FPS + active model - polls every 500ms while menu is open.</p></div>
-    <div class="card"><h3>Per-model state icons</h3><p>Ready · Download · Busy · Error - with inline spinner during load. Menu stays open so you see progress.</p></div>
-    <div class="card"><h3>Auto-Mode (optional)</h3><p>Plugin picks model + filter per video based on genre tags. Session-override leaves saved prefs untouched.</p></div>
+    <div class="card"><h3>Sharper while you watch</h3><p>Four ways: a fast sharpening filter, Anime4K for cartoons, a small AI model in the browser, or the AI on your server.</p></div>
+    <div class="card"><h3>A button with a menu</h3><p>Choose model, look and mode without leaving the film. <code>Alt+U</code> switches it on and off, <code>Alt+M</code> opens the menu.</p></div>
+    <div class="card"><h3>Steps back by itself</h3><p>If the device or the server is too slow, the player changes to a lighter way instead of stuttering.</p></div>
+    <div class="card"><h3>Cover objects</h3><p>Hides dogs, cats or other things in the picture. For pets that bark at the TV.</p></div>
   </div>
 
-  <h2>Docker AI service</h2>
+  <h2>Models</h2>
   <div class="grid grid-2">
-    <div class="card"><h3>Operator dashboard</h3><p>Grafana/Linear/Vercel-inspired UI at <code>:5000</code>. Sticky topbar, 4 tabs (Overview/Models/Hardware/API), KPI tiles with tabular-num typography, inline SVG latency sparkline.</p></div>
-    <div class="card"><h3>OpenAPI explorer</h3><p>Built-in endpoint browser - every route shown with method+path+tags, pulled from live <code>/openapi.json</code>.</p></div>
-    <div class="card"><h3>Log streaming console</h3><p>SSE-based log tail inside the UI - tail the service without <code>docker logs</code>.</p></div>
-    <div class="card"><h3>Model catalog browser</h3><p>Live table of the 70+ models with search + status filter, one-click download/load/unload.</p></div>
-    <div class="card"><h3>Hardware panel</h3><p>Per-provider chips sourced from <code>/hardware</code> + <code>/gpus</code>. Tells you exactly what Onnxruntime sees.</p></div>
-    <div class="card"><h3>Live metrics</h3><p><code>/metrics</code> endpoint (Prometheus-compatible) with per-model latency, queue depth, VRAM usage.</p></div>
+    <div class="card"><h3>56 models in the catalog</h3><p>From tiny networks for a home server to large ones for a strong graphics card. See the <a href="models.html">model catalog</a>.</p></div>
+    <div class="card"><h3>Hundreds more from OpenModelDB</h3><p>Add <a href="models-import.html">community models</a> with one click, or upload your own ONNX file.</p></div>
+    <div class="card"><h3>Compare before you start</h3><p>One frame or ten seconds of your own film, before and after, with an estimate of time and size.</p></div>
+    <div class="card"><h3>Loaded when needed</h3><p>Models are downloaded once, checked against a fixed checksum and removed from memory after five idle minutes.</p></div>
   </div>
 
-  <h2>Library scan &amp; batch processing</h2>
+  <h2>Hardware</h2>
   <div class="grid grid-2">
-    <div class="card"><h3>Scheduled nightly task</h3><p><code>Scan &amp; Upscale Library</code> runs via Jellyfin's scheduler. Daily trigger configurable in standard Jellyfin UI.</p></div>
-    <div class="card"><h3>Select libraries</h3><p>Chip-based picker lets you target specific Jellyfin virtual folders - no more "scan everything every night".</p></div>
-    <div class="card"><h3>Progress-aware</h3><p>Per-item progress surfaced via Jellyfin's standard scheduled-task UI (<em>[42/70] Processing: ...</em>).</p></div>
-    <div class="card"><h3>Skip already-upscaled</h3><p>Output files named <code>*_upscaled.mp4</code> are detected on re-scan - no duplicate work.</p></div>
+    <div class="card"><h3>Intel, NVIDIA, AMD or none</h3><p>A container image for each. Intel graphics from the 5th generation on, NVIDIA through CUDA, AMD through ROCm or Vulkan, and plain processors.</p></div>
+    <div class="card"><h3>Windows and Mac without Docker</h3><p>The service also runs <a href="installation.html#native">as an ordinary program</a>. On Windows with any DirectX 12 card, on Apple Silicon with Core ML.</p></div>
+    <div class="card"><h3>Setup check</h3><p>One click shows whether the graphics card really calculates and what to change if not.</p></div>
+    <div class="card"><h3>HDR10</h3><p>HDR10 films stay HDR10. This needs the H.265 codec (libx265) and an ONNX model. Dolby Vision, HDR10+ and HLG are refused with a message.</p></div>
   </div>
 
-  <h2>Face restoration (v1.6.1.7+)</h2>
+  <h2>Looks and faces</h2>
   <div class="grid grid-2">
-    <div class="card"><h3>GFPGAN v1.4 / CodeFormer</h3><p>Both models shipped, switchable via config. CodeFormer gives sharper faces; GFPGAN is more forgiving on blurry sources.</p></div>
-    <div class="card"><h3>Haar-cascade detection</h3><p>OpenCV face detection runs before the restoration pass. Min face size and max-faces-per-frame configurable.</p></div>
-    <div class="card"><h3>Feathered alpha-blend</h3><p>Restored faces are blended back into the upscaled frame with configurable feather width - no hard edges.</p></div>
-    <div class="card"><h3>Resolution guard</h3><p>Skip faces below a threshold so you don't waste compute on tiny distant heads.</p></div>
+    <div class="card"><h3>Fifteen looks</h3><p>Cinematic, Vintage, Vivid, Noir, Sepia, Teal &amp; Orange and more, or your own values and colour tables.</p></div>
+    <div class="card"><h3>Face restoration</h3><p>A second model repairs faces in old films.</p></div>
   </div>
 
-  <h2>Comparison view</h2>
+  <h2>What it cannot do</h2>
   <ul>
-    <li>Side-by-side before/after extracted directly from FFmpeg - not poster images.</li>
-    <li>Works over SMB / network shares via Jellyfin <code>IMediaEncoder</code> path resolution.</li>
-    <li>Pick any model and any filter preset to compare against the raw source.</li>
+    <li>It does not make fluid motion out of 24 frames per second.</li>
+    <li>It cannot replace lost detail with the truth. The AI guesses what fits.</li>
+    <li>On a small home server without a graphics card a film takes many hours. See the <a href="hardware.html#speed">measured speeds</a>.</li>
   </ul>
-
-  <h2>Internationalisation</h2>
-  <p>The operator-facing UI (both plugin settings and Docker console) ships with six languages out of the box:</p>
-  <p><span class="tag">English</span><span class="tag">Deutsch</span><span class="tag">Français</span><span class="tag">中文</span><span class="tag">Русский</span><span class="tag">日本語</span></p>
 </main>
 
 <footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.43</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>

@@ -10,113 +10,82 @@
 <header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.43</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
 
 <main class="container-narrow">
-  <h1>Deployment scenarios</h1>
-  <p class="lead" style="color: var(--text-dim);">Copy-pasteable recipes for the four platforms this plugin is used on most.</p>
+<h1>Deployment</h1>
+  <p class="lead" style="color: var(--text-dim);">The AI service on the systems most people use. Create the token once, everywhere the same way:</p>
+  <pre><code>echo "API_TOKEN=$(openssl rand -hex 32)" &gt; upscaler.env</code></pre>
+  <p>Enter the value behind <code>API_TOKEN=</code> in the plugin as AI Service API Token. For other graphics cards take the tag and the extra line from this table.</p>
+  <table>
+    <thead><tr><th>Graphics card</th><th>Tag</th><th>Extra line</th></tr></thead>
+    <tbody>
+      <tr><td>Intel</td><td><code>docker7-intel</code></td><td><code>--device=/dev/dri</code></td></tr>
+      <tr><td>NVIDIA</td><td><code>docker7</code></td><td><code>--gpus all</code></td></tr>
+      <tr><td>AMD RX 6000 and newer</td><td><code>docker7-amd</code></td><td><code>--device=/dev/kfd --device=/dev/dri</code></td></tr>
+      <tr><td>Older AMD</td><td><code>docker7-vulkan</code></td><td><code>--device=/dev/dri</code></td></tr>
+      <tr><td>None</td><td><code>docker7-cpu</code></td><td></td></tr>
+    </tbody>
+  </table>
+  <p>From 1.8.3.44 on, the container finds the group of the graphics card and the owner of its folders by itself. You do not have to look up any numbers.</p>
 
-  <div class="callout">v1.8.3.43 requires Jellyfin 12.0+. All seven Docker variants are available as <code>v1.8.3.43[-backend]</code> and <code>docker7[-backend]</code>. Back up your configuration before updating. To go back, use <code>v1.8.3.35[-backend]</code>. NVIDIA, AMD, Intel Arc and HDR output remain unverified on real hardware. <a href="changelog.html">Release details</a>.</div>
-
-  <h2>TrueNAS SCALE (25.x)</h2>
-  <p>Runs Jellyfin as a custom app. The AI service goes in a second app.</p>
+  <h2>Linux with Compose</h2>
   <ol>
-    <li><strong>Jellyfin plugin:</strong> upload <code>JellyfinUpscalerPlugin-v&lt;version&gt;.zip</code> contents to <code>/mnt/&lt;pool&gt;/Jellyfin/Config/plugins/AI Upscaler Plugin_&lt;version&gt;/</code> via <em>Datasets → Edit ACL</em> or Shell. <code>chown 568:568 -R</code> the folder.</li>
-    <li><strong>AI service app:</strong> <em>Apps → Discover Apps → Custom App</em>. Minimal compose:</li>
+    <li>Download <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/main/docker-ai-service/docker-compose.yml">docker-compose.yml</a>.</li>
+    <li>Create a file <code>.env</code> next to it with two lines: <code>COMPOSE_PROFILES=intel</code> (or nvidia, amd, vulkan, cpu) and <code>API_TOKEN=</code> with a long secret.</li>
+    <li><code>docker compose up -d</code></li>
   </ol>
-  <pre><code>services:
-  ai-upscaler:
-    image: kuscheltier/jellyfin-ai-upscaler:docker7
-    runtime: nvidia
-    environment:
-      - API_TOKEN=your-secret-here
-      - NVIDIA_VISIBLE_DEVICES=all
-      - SKIP_TENSORRT=true
-    ports:
-      - 5000:5000
-    volumes:
-      - /mnt/Addon/AI/models:/app/models
-      - /mnt/Addon/AI/config:/app/config
-      - /mnt/Addon/AI/cache:/app/cache
-    restart: unless-stopped</code></pre>
-  <ol start="3">
-    <li><strong>Jellyfin plugin config:</strong> <em>AI Service URL</em> = <code>http://&lt;truenas-ip&gt;:5000</code>, token matches.</li>
-  </ol>
-  <div class="callout warn">
-    <strong>TrueNAS 25.x gotcha:</strong> when editing a catalog app (Jellyfin), the <code>values</code> block is a <em>destructive merge</em> - if you only send one sub-block, TrueNAS replaces entire blocks. Always read the current config with <code>POST /app/config "jellyfin"</code>, merge deltas, then PUT the full block.
-  </div>
+  <p>If Jellyfin is in the same Compose project or Docker network, use <code>http://jellyfin-ai-upscaler:5000</code> as address and remove the port.</p>
 
-  <h2>Unraid (6.12+)</h2>
-  <p>Install Jellyfin via Community Applications, then the AI service as a separate container.</p>
-  <ol>
-    <li><em>Apps → Search "AI Upscaler"</em> - or add a manual container template.</li>
-    <li>Template fields:
-      <ul>
-        <li><strong>Repository:</strong> <code>kuscheltier/jellyfin-ai-upscaler:docker7</code></li>
-        <li><strong>Network:</strong> <code>bridge</code></li>
-        <li><strong>Port:</strong> <code>5000:5000</code></li>
-        <li><strong>Path:</strong> <code>/mnt/user/appdata/ai-upscaler/models</code> → <code>/app/models</code></li>
-        <li><strong>Variable:</strong> <code>API_TOKEN</code> = your secret</li>
-        <li><strong>Extra params:</strong> <code>--gpus all</code> (requires the nvidia-driver plugin)</li>
-      </ul>
-    </li>
-    <li>Install all seven files from the published plugin ZIP in <code>/mnt/user/appdata/jellyfin/plugins/AI Upscaler Plugin_&lt;version&gt;/</code> (matches the LinuxServer.io container's plugin path).</li>
-    <li><code>chown 99:100 -R</code> the plugin folder (Unraid's standard <code>nobody/users</code> UID).</li>
-  </ol>
+  <h2>TrueNAS SCALE</h2>
+  <p>Apps → Discover Apps → <strong>Install via YAML</strong>. Paste <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/main/docker-ai-service/truenas/docker-compose.truenas.yml">this file</a> and adjust the token and the two folders. The service runs as the owner of the folder, usually user 568.</p>
 
-  <h2>Synology DSM 7.x (CPU-only path)</h2>
-  <p>Container Manager (formerly Docker). Use the CPU image - no GPU passthrough on consumer NAS.</p>
-  <pre><code>docker run -d --name ai-upscaler \
+  <h2>Unraid</h2>
+  <p>Docker → Add Container:</p>
+  <table>
+    <thead><tr><th>Field</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>Repository</td><td><code>kuscheltier/jellyfin-ai-upscaler:docker7-intel</code>, or the tag of your card</td></tr>
+      <tr><td>Extra Parameters</td><td>the extra line from the table above and <code>--restart unless-stopped</code></td></tr>
+      <tr><td>Port</td><td>5000 → 5000</td></tr>
+      <tr><td>Path</td><td><code>/mnt/user/appdata/ai-upscaler/models</code> → <code>/app/models</code></td></tr>
+      <tr><td>Path</td><td><code>/mnt/user/appdata/ai-upscaler/config</code> → <code>/app/config</code></td></tr>
+      <tr><td>Variable</td><td><code>API_TOKEN</code> = your secret</td></tr>
+    </tbody>
+  </table>
+  <p>NVIDIA cards need the plugin <em>Nvidia Driver</em>, Intel graphics the plugin <em>Intel GPU TOP</em>, both from Community Applications.</p>
+
+  <h2>Synology</h2>
+  <p>Container Manager can run the command as a project or over SSH. Models with an Intel processor can use its graphics if <code>ls /dev/dri</code> lists <code>renderD128</code>. Without it:</p>
+  <pre><code>docker run -d \
+  --name jellyfin-ai-upscaler \
   --restart unless-stopped \
   -p 5000:5000 \
+  --env-file upscaler.env \
   -v /volume1/docker/ai-upscaler/models:/app/models \
-  -e API_TOKEN=your-secret \
+  -v /volume1/docker/ai-upscaler/config:/app/config \
   kuscheltier/jellyfin-ai-upscaler:docker7-cpu</code></pre>
+  <p>Create both folders first. A NAS processor needs many hours for one film, so start with a single episode.</p>
+
+  <h2>Proxmox</h2>
+  <p>In an unprivileged LXC pass the graphics card as a device, so that its group is kept. Put this line into <code>/etc/pve/lxc/&lt;id&gt;.conf</code>, with the number from <code>getent group render</code> inside the LXC:</p>
+  <pre><code>dev0: /dev/dri/renderD128,gid=104</code></pre>
+  <p>Remove an older <code>lxc.mount.entry</code> line for the same device. In a virtual machine pass the whole graphics card (PCI passthrough).</p>
+
+  <h2>Windows</h2>
   <ul>
-    <li>Jellyfin plugin folder: <code>/var/packages/Jellyfin/var/plugins/AI Upscaler Plugin_&lt;version&gt;/</code> (location varies by DSM version).</li>
-    <li>Scheduled <em>Scan &amp; Upscale Library</em> at 3 AM only - CPU mode is batch-overnight territory.</li>
-    <li>Use the lightest models: <code>fsrcnn-x2</code>, <code>espcn-x4</code>, <code>waifu2x-upconv-x2</code>.</li>
+    <li><strong>Easiest:</strong> run the service <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/main/docker-ai-service/NATIVE.md">without Docker</a>. It works with every DirectX 12 card.</li>
+    <li><strong>Docker Desktop with NVIDIA:</strong> as on Linux, with <code>--gpus all</code>.</li>
+    <li><strong>Docker Desktop with Intel:</strong> the profile <code>intel-wsl</code> in the Compose file.</li>
   </ul>
 
-  <h2>Bare Docker + docker-compose</h2>
-  <p>Full stack on a Linux box. Both Jellyfin and the AI service in one compose file.</p>
-  <pre><code>version: "3.9"
-
-services:
-  jellyfin:
-    image: jellyfin/jellyfin:12.1
-    restart: unless-stopped
-    network_mode: host
-    volumes:
-      - ./jellyfin-config:/config
-      - ./jellyfin-cache:/cache
-      - /path/to/media:/media:ro
-    environment:
-      - JELLYFIN_PublishedServerUrl=http://192.168.1.10:8096
-
-  ai-upscaler:
-    image: kuscheltier/jellyfin-ai-upscaler:docker7
-    restart: unless-stopped
-    runtime: nvidia
-    ports:
-      - 5000:5000
-    environment:
-      - API_TOKEN=${API_TOKEN}
-      - NVIDIA_VISIBLE_DEVICES=all
-      - SKIP_TENSORRT=true
-    volumes:
-      - ./ai-models:/app/models
-      - ./ai-config:/app/config
-      - ./ai-cache:/app/cache
-    depends_on:
-      - jellyfin</code></pre>
-  <p>After <code>docker compose up -d</code>, extract all six files from the published plugin ZIP into <code>./jellyfin-config/plugins/AI Upscaler Plugin_&lt;version&gt;/</code> and restart the Jellyfin container.</p>
+  <h2>Mac</h2>
+  <p>Docker cannot use the graphics chip of a Mac. Run the service <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/main/docker-ai-service/NATIVE.md">without Docker</a>, it then uses Core ML.</p>
 
   <h2>Kubernetes</h2>
-  <p>There's no official Helm chart yet (see <a href="roadmap.html">Roadmap</a>), but the service image runs fine as a standard <code>Deployment</code> with the <code>nvidia.com/gpu</code> device plugin. Minimal manifest:</p>
   <pre><code>apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: ai-upscaler
 spec:
-  replicas: 1
+  strategy: { type: Recreate }
   selector:
     matchLabels: { app: ai-upscaler }
   template:
@@ -124,39 +93,32 @@ spec:
       labels: { app: ai-upscaler }
     spec:
       containers:
-      - name: service
-        image: kuscheltier/jellyfin-ai-upscaler:docker7
-        ports: [{ containerPort: 5000 }]
-        env:
-        - name: API_TOKEN
-          valueFrom: { secretKeyRef: { name: ai-upscaler, key: token } }
-        resources:
-          limits: { nvidia.com/gpu: 1 }
-        volumeMounts:
-        - { name: models, mountPath: /app/models }
+        - name: service
+          image: kuscheltier/jellyfin-ai-upscaler:docker7
+          ports: [{ containerPort: 5000 }]
+          env:
+            - name: API_TOKEN
+              valueFrom: { secretKeyRef: { name: ai-upscaler, key: token } }
+          resources:
+            limits: { nvidia.com/gpu: 1 }
+          readinessProbe:
+            httpGet: { path: /health, port: 5000 }
+          volumeMounts:
+            - { name: data, mountPath: /app/models, subPath: models }
+            - { name: data, mountPath: /app/config, subPath: config }
       volumes:
-      - name: models
-        persistentVolumeClaim: { claimName: ai-upscaler-models }</code></pre>
+        - name: data
+          persistentVolumeClaim: { claimName: ai-upscaler }</code></pre>
 
-  <h2>Windows host</h2>
-  <p>If Jellyfin itself runs on Windows and you have an NVIDIA GPU locally, the AI service can run in WSL 2 with the CUDA-enabled runtime, or via Docker Desktop with GPU passthrough enabled.</p>
-  <ul>
-    <li>Enable WSL 2 GPU passthrough (Windows 11 + current NVIDIA driver auto-enables this).</li>
-    <li><code>wsl --install -d Ubuntu</code>, then <code>docker run ... --gpus all kuscheltier/jellyfin-ai-upscaler:docker7</code>.</li>
-    <li>Point the plugin at <code>http://localhost:5000</code>.</li>
-    <li>Plugin DLL lives at <code>%ProgramData%\Jellyfin\Server\plugins\AI Upscaler Plugin_&lt;version&gt;\</code>.</li>
-  </ul>
-
-  <h2>Reverse proxy (optional)</h2>
-  <p>Expose the AI service's operator dashboard via Traefik / Caddy / nginx if you want browser access without mapping <code>:5000</code> on the host. Always enforce the <code>X-Api-Token</code> header at the proxy for internet-facing setups.</p>
-  <pre><code># Caddyfile fragment
-ai.example.com {
-  @has_token header X-Api-Token change-me-please
-  handle @has_token {
+  <h2 id="proxy">Behind an HTTPS proxy</h2>
+  <p>Only needed if Jellyfin and the service are in different networks. The token stays in the header, the proxy adds the encryption. For Caddy:</p>
+  <pre><code>ai.example.com {
     reverse_proxy ai-upscaler:5000
-  }
-  respond 401
 }</code></pre>
+  <p>A frame of a film can be 25 MB or more. If your proxy limits the size, raise it, in nginx with <code>client_max_body_size 64m;</code>.</p>
+
+  <h2>Go back to an older version</h2>
+  <p>Every release also has a fixed tag, for example <code>v1.8.3.43-intel</code>. Older plugin versions can be chosen in the Jellyfin catalog. Use the same version on both sides.</p>
 </main>
 
 <footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.43</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>

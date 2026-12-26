@@ -43,7 +43,7 @@ test('issue #90 log -> the GPU-device entry, with the render-group explanation',
   const r = D.analyze(LOG_90, KB, LATEST);
   assert.ok(r, 'a diagnosis');
   assert.equal(ids(r)[0], 'gpu-device-not-available');
-  assert.match(r.markdown, /group_add/);
+  assert.match(r.markdown, /finds the group of the GPU by itself/);
 });
 
 test('a log that already names the device GID gets the personal fix, not a generic one', () => {
@@ -51,6 +51,15 @@ test('a log that already names the device GID gets the personal fix, not a gener
   const r = D.analyze(log, KB, LATEST);
   assert.match(r.markdown, /group_add: \["105"\]/);
   assert.equal(r.facts.gid, '105');
+});
+
+test('a closed GPU is solved by the new image first, the group number is only the way around it', () => {
+  const log = '[entrypoint] WARNING: /dev/dri/renderD128 exists but this container user cannot open it (uid=1000, groups=1000).\n[entrypoint]   The device belongs to GID 105. Remove \'user:\' so that the container finds the group itself, or add';
+  for (const lang of ['en', 'de']) {
+    const text = D.analyze(log, KB, LATEST, lang).markdown;
+    assert.ok(text.indexOf('docker compose pull') < text.indexOf('group_add: ["105"]'), text);
+    assert.match(text, /`user:`/);
+  }
 });
 
 test('the service-side warning text names the GID too (startup log wording)', () => {
@@ -136,6 +145,14 @@ test('every rule is complete in both languages and points at things that exist',
 
 // Lines from GitHub issues, Docker, Jellyfin, the service and the plugin -> the rule that must win.
 const LINES = [
+  ['gpu-lxc', '[entrypoint] WARNING: /dev/dri/renderD128 exists but this container user cannot open it (uid=1000, groups=1000).\n[entrypoint]   The GPU came without a group (GID 65534), as in an unprivileged LXC. Proxmox: replace its'],
+  ['cap-drop', '[entrypoint] WARNING: this container may not switch to user 1000 (cap_drop: ALL?). Add to compose: user: "1000:1000"'],
+  ['hdr', 'HDR output requires libx265 and a 10-bit pixel format.'],
+  ['hdr', 'The comparison only works with SDR films.'],
+  ['ffmpeg-encoder', '[ERR] Video processing failed: ffmpeg failed (exit code 218): [h264_nvenc @ 0x55] No capable devices found'],
+  ['ffmpeg-exit', '[ERR] Queue job 4 failed: ffmpeg failed (exit code 1): something new'],
+  ['write-denied', "[ERR] Video processing failed: Access to the path '/media/film_upscaled.mkv' is denied."],
+  ['connection', '[WRN] AI service request /upscale failed (attempt 1): Connection refused (ai:5000)'],
   ['port-in-use', 'Error response from daemon: Bind for 0.0.0.0:5000 failed: port is already allocated'],
   ['tag-missing', 'Error response from daemon: manifest for kuscheltier/jellyfin-ai-upscaler:docker5-amd not found: manifest unknown'],
   ['wrong-cpu-arch', 'no matching manifest for linux/arm64/v8 in the manifest list entries'],

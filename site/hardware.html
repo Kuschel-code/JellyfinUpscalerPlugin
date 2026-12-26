@@ -11,137 +11,85 @@
 <header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.43</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
 
 <main class="container-narrow">
-  <h1>Hardware guide</h1>
-  <p class="lead">Choose a backend, connect Jellyfin and verify which device actually runs your model.</p>
-  <p>For Windows DirectML, Apple Silicon Core ML or native Linux CPU, follow the Alpha 5 <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.42-alpha.5/docker-ai-service/NATIVE.md">native setup guide</a>. The <a href="advisor.html">setup advisor</a> also covers mixed installations.</p>
+<h1>Hardware</h1>
+  <p class="lead" style="color: var(--text-dim);">Which image fits your machine, what speed to expect, and how to check that the graphics card really works.</p>
+
   <section id="configurator" class="tool-section">
     <h2>Docker configurator</h2>
-    <p>For a new installation, create a private <code id="env-file">upscaler.env</code> file with one line, <code>API_TOKEN=</code> followed by a long random secret. Keep it on your host and restrict access to your account. Run the command from that directory in a POSIX shell.</p>
+    <p>First create the secret that the plugin and the service share. Run this once in a folder of your choice, and the command below in the same folder:</p>
+    <pre><code>echo "API_TOKEN=$(openssl rand -hex 32)" &gt; upscaler.env</code></pre>
     <div class="tool-grid">
-      <label>Image channel
-        <select id="image-channel"><option value="stable">Stable · docker7</option><option value="alpha5">Alpha 5 · test only</option></select>
-      </label>
-      <label>AI service backend
+      <label>Graphics card
         <select id="backend">
-          <option value="cpu">CPU · ONNX</option><option value="amd">AMD · ROCm</option>
-          <option value="vulkan">AMD / Intel · Vulkan (ncnn)</option><option value="nvidia">NVIDIA · CUDA</option>
-          <option value="intel">Intel · OpenVINO</option><option value="apple">Apple Silicon · Docker CPU</option>
+          <option value="intel">Intel graphics</option><option value="nvidia">NVIDIA</option>
+          <option value="amd">AMD RX 6000 and newer</option><option value="vulkan">Older AMD, others with Vulkan</option>
+          <option value="cpu">No graphics card</option><option value="apple">Mac (processor only)</option>
           <option value="converter">Model converter</option>
         </select>
       </label>
       <label>Jellyfin runs
-        <select id="connection"><option value="local">Directly on the Docker host</option><option value="shared">In a container on a shared network</option></select>
+        <select id="connection"><option value="local">On the same machine, without Docker</option><option value="shared">In a container on the same machine</option><option value="lan">On another machine</option></select>
       </label>
-      <label>Local host port<input id="port" inputmode="numeric" value="5000"></label>
-      <label hidden>Existing private Docker network<input id="network" value="jellyfin"></label>
-      <label hidden>Linux render node<input id="render-device" value="renderD128" spellcheck="false"></label>
+      <label>Port<input id="port" inputmode="numeric" value="5000"></label>
+      <label hidden>Name of the Docker network<input id="network" value="jellyfin"></label>
     </div>
     <p id="backend-help" role="status"></p>
-    <p>Alpha 5 uses a separate container, environment file and model volume. Use a fresh token and a free port on your test server. Keep stable settings unchanged.</p>
     <pre><code id="docker-command"></code></pre>
     <div class="tool-row"><button type="button" id="copy-docker" disabled>Copy command</button><span id="copy-result" role="status"></span></div>
-    <p>Use <code id="service-url">—</code> and the same token in <a href="installation.html">Jellyfin settings</a>. A shared network must already include Jellyfin. If upgrading, keep your current volume names and settings.</p>
-    <noscript>Enable JavaScript to generate a command or see the <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin#docker-image-tags">image guide</a>.</noscript>
+    <p>Then enter <code id="service-url">—</code> and the value behind <code>API_TOKEN=</code> in the <a href="installation.html">plugin settings</a>. Jellyfin has to be in the same network if you chose a shared one.</p>
+    <noscript>Enable JavaScript to generate a command or see the <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/main/docker-ai-service/README.md">image guide</a>.</noscript>
   </section>
-  <h2>AMD on Linux</h2>
-  <p>Check <code>ls -l /dev/dri/</code> and match the render node to your GPU. The command reads the numeric group ID of each required device on the host. If a node is missing or inaccessible, fix the driver or device permissions first. Keep privileged mode off.</p>
-  <ul>
-    <li><strong>ROCm</strong> needs a supported GPU, compatible host driver and <code>/dev/kfd</code>. Load an ONNX model and run a test. Check <code>/health</code> for <code>model_loaded</code>, <code>ROCMExecutionProvider</code> in <code>providers</code> and <code>using_gpu</code> set to true. A successful container start alone can hide CPU fallback. Check <code>docker logs jellyfin-ai-upscaler</code> for probe failures.</li>
-    <li><strong>Vulkan</strong> uses the render node with an ncnn model. Try it if ROCm is unavailable. Check <code>vulkaninfo --summary</code> on the host if installed, then confirm <code>model_type</code> is <code>ncnn</code> and observe GPU activity during a test.</li>
-  </ul>
 
-  <h2>Client-side VSR vs. server-side upscaling - which one?</h2>
-  <p>There are two fundamentally different ways to make a stream look sharper, and they are <em>not</em> interchangeable. Pick the wrong one and you either melt a Celeron NAS or get shader-grade results when you wanted Real-ESRGAN. This plugin is the <strong>server-side</strong> path; client-side VSR is the alternative you should reach for on weak hardware.</p>
-  <table>
-    <thead><tr><th></th><th>Server-side AI plugin (this project)</th><th>Client-side VSR (Anime4K / driver VSR)</th></tr></thead>
-    <tbody>
-      <tr><td><strong>Runs on</strong></td><td>The Jellyfin server's GPU/CPU</td><td>The <em>playback device's</em> GPU (your TV box, phone, desktop)</td></tr>
-      <tr><td><strong>Engine</strong></td><td>Deep-learning SR (Real-ESRGAN, SwinIR, HAT, …)</td><td>Real-time shaders (Anime4K) or vendor VSR (NVIDIA RTX VSR, Intel, AMD)</td></tr>
-      <tr><td><strong>Quality ceiling</strong></td><td>Highest - true learned detail reconstruction</td><td>Good for anime/line-art; shader-grade, not learned</td></tr>
-      <tr><td><strong>Server cost</strong></td><td>High (GPU/CPU per stream)</td><td>Zero - the server just sends the original file</td></tr>
-      <tr><td><strong>Result is cached</strong></td><td>Yes - upscale once, replay free</td><td>No - recomputed on every device, every play</td></tr>
-      <tr><td><strong>Works on a weak server</strong></td><td>Only light models (fsrcnn-x2), batch/overnight</td><td>Yes - server load is unchanged</td></tr>
-      <tr><td><strong>Needs a capable client</strong></td><td>No - any client plays the re-encoded stream</td><td>Yes - modern GPU + WebGL/MPV-capable player</td></tr>
-    </tbody>
-  </table>
-  <div class="callout"><strong>Rule of thumb:</strong> strong server GPU → server-side (best quality, cached). Weak server (Celeron/N100/NAS) + good playback device → client-side VSR. This is exactly what the built-in <code>/recommend</code> endpoint encodes: on a weak-CPU box it points you at <strong>Anime4K on the client GPU</strong> instead of pushing Real-ESRGAN onto the server.</div>
-  <h3>Anime4K (built in)</h3>
-  <p>The plugin ships an embedded Anime4K tier - a WebGL shader that runs in the browser/player on the client GPU, zero server cost. Ideal for anime libraries served from a low-power box. Enable it in <a href="configuration.html">Config → Real-time</a>; it has no effect on clients without a capable GPU and silently falls back to the original stream.</p>
-  <h3>Vendor VSR (RTX VSR / Intel / AMD) - client-only by design</h3>
-  <p>NVIDIA RTX Video Super Resolution and Intel Video Super Resolution are <em>driver/GPU features of the viewing device</em>. The server cannot invoke them - there is no API to drive another machine's display pipeline. If your client supports RTX VSR, turn it on in the GeForce/driver settings; it composes fine with a server that just streams the source untouched.</p>
+  <p>Windows and Mac can also run the service <a href="installation.html#native">without Docker</a>.</p>
 
-  <h2>Choose a runtime for your hardware</h2>
-  <p>Model support and speed depend on the device, driver and workload. Start with one short clip and verify the active provider after loading the model.</p>
+  <h2>Which way fits your hardware?</h2>
   <table>
-    <thead><tr><th>Hardware</th><th>Runtime</th><th>What to check</th></tr></thead>
+    <thead><tr><th>You have</th><th>Use</th><th>Expect</th></tr></thead>
     <tbody>
-      <tr><td>AMD</td><td>ROCm</td><td>Use a supported Linux GPU and matching driver. Check access to both <code>/dev/kfd</code> and the render node.</td></tr>
-      <tr><td>AMD, Intel or other Vulkan hardware</td><td>ncnn</td><td>Load <code>ncnn-animevideo-x2</code> first. The service downloads it. Only <code>ncnn-</code> models use the GPU in this image. Verify that a hardware adapter is selected, because software Vulkan runs on the CPU.</td></tr>
-      <tr><td>Intel</td><td>OpenVINO</td><td>Pass the render node and the numeric group ID of the host. HD and UHD Graphics up to the 10th generation need image 1.8.3.43 or newer and suit small models such as <code>nomosuni-compact-x2</code>. OpenVINO can also run on the CPU, so check <code>/status</code>.</td></tr>
-      <tr><td>NVIDIA</td><td>CUDA</td><td>Install the NVIDIA Container Toolkit. TensorRT requires compatible libraries and explicit opt-in.</td></tr>
-      <tr><td>Apple Silicon</td><td>Core ML</td><td>Run the service natively for acceleration. The Apple Docker image uses CPU.</td></tr>
-      <tr><td>Windows</td><td>DirectML</td><td>Use a native service with a compatible DirectX 12 device and DirectML provider.</td></tr>
-      <tr><td>CPU</td><td>OpenCV or ONNX Runtime</td><td>Start with a lightweight 2× model. Measure full-resolution processing speed before a library job.</td></tr>
+      <tr><td>A small home server without a graphics card</td><td><code>docker7-cpu</code>, automatic mode</td><td>Single episodes overnight. For daily viewing the player modes Lanczos and Anime4K, which cost the server nothing.</td></tr>
+      <tr><td>Intel graphics up to the 10th generation</td><td><code>docker7-intel</code></td><td>About the speed of the processor, but the processor stays free for Jellyfin.</td></tr>
+      <tr><td>Intel Iris Xe or Arc</td><td><code>docker7-intel</code></td><td>Compact models such as <code>nomosuni-compact-x2</code>. Arc cards also run larger ones.</td></tr>
+      <tr><td>NVIDIA</td><td><code>docker7</code></td><td>All models. The more graphics memory, the larger they can be.</td></tr>
+      <tr><td>AMD RX 6000 and newer</td><td><code>docker7-amd</code></td><td>All ONNX models. The image is a large download of about 8 GB.</td></tr>
+      <tr><td>Older AMD card</td><td><code>docker7-vulkan</code></td><td>The three models that start with <code>ncnn-</code>.</td></tr>
+      <tr><td>A PC with a good graphics card next to the server</td><td>the service on the PC, Jellyfin on the server</td><td>The best of both. The PC only has to be on while films are upscaled.</td></tr>
+      <tr><td>Mac with Apple Silicon</td><td>without Docker</td><td>Core ML uses the graphics chip.</td></tr>
     </tbody>
   </table>
 
-  <h2>VRAM budget by model</h2>
-  <p>Use these as rough planning estimates for a single 1080p to 4K pass at FP16 on CUDA. Memory use varies with backend, tile size and model. Measure your own workload before increasing concurrency.</p>
+  <h2 id="speed">Measured speeds</h2>
+  <p>Frames of 640 × 360 per second on four processor cores of 2015 (Intel i5-6500), without a graphics card:</p>
   <table>
-    <thead><tr><th>Model family</th><th>Min VRAM (FP16)</th><th>Comfort VRAM</th></tr></thead>
+    <thead><tr><th>Model</th><th>Frames per second</th><th>An episode of 45 minutes</th></tr></thead>
     <tbody>
-      <tr><td>FSRCNN / ESPCN</td><td>500 MB</td><td>1 GB</td></tr>
-      <tr><td>Waifu2x</td><td>1.5 GB</td><td>3 GB</td></tr>
-      <tr><td>Real-ESRGAN / RealESRGAN-Anime</td><td>3 GB</td><td>6 GB</td></tr>
-      <tr><td>SwinIR-M / HAT-S</td><td>4 GB</td><td>8 GB</td></tr>
-      <tr><td>SwinIR-L / HAT-L / AnimeSR-v2</td><td>7 GB</td><td>12 GB</td></tr>
-      <tr><td>EDVR-M / RealBasicVSR (multi-frame)</td><td>8 GB</td><td>16 GB</td></tr>
-      <tr><td>GFPGAN + Upscaler (face restore pipeline)</td><td>+1 GB on top</td><td>+2 GB on top</td></tr>
+      <tr><td><code>espcn-x4</code></td><td>3.6</td><td>about 5 hours</td></tr>
+      <tr><td><code>fsrcnn-x2</code></td><td>3.5</td><td>about 5 hours</td></tr>
+      <tr><td><code>fsrcnn-x4</code></td><td>2.5</td><td>about 7 hours</td></tr>
+      <tr><td><code>lapsrn-x2</code></td><td>0.7</td><td>about 27 hours</td></tr>
+      <tr><td><code>span-x2</code>, <code>clearreality-x4</code></td><td>0.5</td><td>about 35 hours</td></tr>
+      <tr><td><code>nomosuni-compact-x2</code></td><td>0.4</td><td>about 46 hours</td></tr>
     </tbody>
   </table>
-  <div class="callout warn"><strong>Headroom matters:</strong> if your GPU also serves Jellyfin transcoding (NVENC/QSV), keep ~2 GB free for the transcode session or you will see OOM kills on simultaneous playback.</div>
+  <p>Larger films take longer in proportion to their size: 1280 × 720 has four times as many pixels. Newer processors are faster. For graphics cards there are no measurements by the project yet. Run <strong>System → Speed</strong> in the plugin and <a href="lab.html#community">share your result</a>.</p>
 
-  <h2>Recommended setups</h2>
+  <h2>Does the graphics card really work?</h2>
+  <ol>
+    <li>Load a model that can use it: <code>nomosuni-compact-x2</code>, in the Vulkan image <code>ncnn-animevideo-x2</code>. FSRCNN, ESPCN, LapSRN and EDSR always run on the processor.</li>
+    <li>Open <strong>System → Setup check</strong> in the plugin, or <code>http://&lt;address&gt;:5000/doctor</code>.</li>
+    <li>If it says CPU, it also names the reason. <a href="troubleshooting.html">Troubleshooting</a> has the fixes.</li>
+  </ol>
 
-  <h3>Budget home lab (Intel N100 / Arc A380)</h3>
-  <ul>
-    <li><strong>Provider:</strong> OpenVINO (<code>:docker7-intel</code> image)</li>
-    <li><strong>Good for:</strong> FSRCNN real-time, Waifu2x 2×, Real-ESRGAN-anime-x4 batch</li>
-    <li><strong>Config:</strong> Max Concurrent Streams = 1, cache enabled</li>
-    <li><strong>Expect:</strong> ~15 fps at 720p → 1440p with anime-compact-x4</li>
-  </ul>
+  <h2>Notes for each vendor</h2>
+  <h3>Intel</h3>
+  <p>The image contains two drivers, one for Iris Xe and Arc and an older one for the graphics from Broadwell (5th generation) to Comet Lake and Jasper Lake.</p>
+  <h3>AMD</h3>
+  <p>RX 6600 and 6700 need <code>-e HSA_OVERRIDE_GFX_VERSION=10.3.0</code>, RX 7600 needs <code>11.0.0</code>. If ROCm does not start, the Vulkan image is the way out.</p>
+  <h3>NVIDIA</h3>
+  <p>The host needs the driver and the <a href="https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html">NVIDIA Container Toolkit</a>.</p>
+  <p>AMD, NVIDIA and Intel Arc cards were not available for testing in this project. The images are checked to contain the matching libraries, and reports from users show what works. If yours does not, please open an <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/issues">issue</a> with the output of the setup check.</p>
 
-  <h3>Mid-range (RTX 3060 12GB / RTX 4060)</h3>
-  <ul>
-    <li><strong>Provider:</strong> CUDA (<code>:docker7</code> image)</li>
-    <li><strong>Good for:</strong> Everything in the catalogue except EDVR-M and HAT-L comfortably</li>
-    <li><strong>Config:</strong> Max Concurrent Streams = 1, Auto-Mode on</li>
-    <li><strong>Expect:</strong> 4×-realesrgan at ~20 fps on 720p source, 3× on 1080p source</li>
-  </ul>
-
-  <h3>High-end (RTX 4090 / A100)</h3>
-  <ul>
-    <li><strong>Provider:</strong> CUDA; optional TensorRT with matching image libraries</li>
-    <li><strong>Good for:</strong> SwinIR-L, HAT-L, EDVR-M temporal, GFPGAN pipeline</li>
-    <li><strong>Config:</strong> Max Concurrent Streams = 2, pre-processing cache on NVMe</li>
-    <li><strong>Expect:</strong> Benchmark each model before relying on live playback</li>
-  </ul>
-
-  <h3>CPU-only NAS (e.g. Synology DS920+)</h3>
-  <ul>
-    <li><strong>Provider:</strong> CPU (<code>:docker7-cpu</code> image)</li>
-    <li><strong>Good for:</strong> Overnight batch upscales of an anime library with <code>fsrcnn-x2</code>/<code>espcn-x4</code></li>
-    <li><strong>Config:</strong> <code>Scan &amp; Upscale Library</code> scheduled at 3 AM, pre-processing cache on the biggest pool you have</li>
-    <li><strong>Expect:</strong> Hours per feature-length file. This is batch, not live.</li>
-  </ul>
-
-  <h2>Jellyfin-side hardware acceleration</h2>
-  <p>Orthogonal to the AI upscaler - Jellyfin still handles decoding the source file and encoding the final MP4 itself.</p>
-  <ul>
-    <li><strong>Decoders:</strong> NVDEC, QSV, VAAPI all work unchanged.</li>
-    <li><strong>Encoders:</strong> the plugin exposes 12 codec options with tuned defaults (see <a href="configuration.html">Config → Output Codec</a>).</li>
-    <li><strong>Tonemap:</strong> HDR→SDR via <code>tonemap_cuda</code> / <code>tonemap_opencl</code> handled by Jellyfin's stream path, runs before the upscale filter.</li>
-  </ul>
+  <h2>Upscaling on the device that plays</h2>
+  <p>This costs the server nothing and works with every library. The plugin has three such modes: <strong>Lanczos</strong> for every device, <strong>Anime4K</strong> for cartoons, and <strong>AI WebGPU</strong> for browsers on a PC with a graphics card. RTX Video Super Resolution and similar functions are driver/GPU features of the viewing device. The plugin cannot start them. If you use one, switch on <em>Client driver upscaling is active</em> in the settings.</p>
 </main>
 
 <footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.43</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>

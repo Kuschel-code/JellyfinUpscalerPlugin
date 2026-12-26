@@ -22,93 +22,62 @@
 </header>
 
 <main class="container-narrow">
-  <h1>Installation</h1>
-  <p class="lead" style="color: var(--text-dim);">Install the <strong>plugin</strong> in Jellyfin. Server AI also needs the <strong>AI service</strong>. The stable instructions below use Docker.</p>
+<h1>Installation</h1>
+  <p class="lead" style="color: var(--text-dim);">Three steps: install the plugin, start the AI service, connect the two.</p>
 
-  <h2>1 · Requirements</h2>
+  <h2>What you need</h2>
   <table>
-    <thead><tr><th>Component</th><th>Minimum</th><th>Recommended</th></tr></thead>
+    <thead><tr><th></th><th>Minimum</th><th>Better</th></tr></thead>
     <tbody>
-      <tr><td>Jellyfin server</td><td>12.0</td><td>12.1 (plugin ABI 12.0.0.0)</td></tr>
-      <tr><td>.NET runtime</td><td>net10.0 (shipped with Jellyfin)</td><td>-</td></tr>
-      <tr><td>Host OS</td><td>Any Jellyfin-supported</td><td>Linux Docker host</td></tr>
-      <tr><td>GPU (optional)</td><td>-</td><td><a href="hardware.html#configurator">Choose NVIDIA, Intel, AMD ROCm or Vulkan</a></td></tr>
-      <tr><td>Docker (container setup)</td><td>20.10+</td><td>Use the runtime for your chosen backend</td></tr>
-      <tr><td>RAM</td><td>4 GB free</td><td>8 GB+ for heavy models</td></tr>
-      <tr><td>Disk</td><td>5 GB</td><td>20 GB (full model catalog)</td></tr>
+      <tr><td>Jellyfin</td><td>12.0</td><td>the newest 12 release</td></tr>
+      <tr><td>AI service</td><td>Docker, or 64-bit Python 3.11 on Windows, macOS or Linux</td><td>a graphics card</td></tr>
+      <tr><td>Memory</td><td>4 GB free</td><td>8 GB or more for large models</td></tr>
+      <tr><td>Disk</td><td>1 to 8 GB for the image, depending on the graphics card</td><td>plus the space for the new films</td></tr>
     </tbody>
   </table>
+  <p>For Jellyfin 10.11 use plugin version 1.8.3.31. Newer ones need Jellyfin 12.</p>
 
-  <div class="callout warn"><strong>Testing Alpha 5?</strong> The repository installs stable builds. Back up your settings and follow the <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/tag/v1.8.3.42-alpha.5">manual setup and rollback instructions</a> on a separate server.</div>
-
-  <p>For Alpha 5, use the <a href="advisor.html">setup advisor</a>. For native installation, extract the <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/archive/refs/tags/v1.8.3.42-alpha.5.zip">source archive</a> and follow the <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/v1.8.3.42-alpha.5/docker-ai-service/NATIVE.md">native setup guide</a> in <code>docker-ai-service</code>. The plugin ZIP is a separate download. For containers, select Alpha 5 in the <a href="hardware.html#configurator">Docker configurator</a>.</p>
-
-  <h2>2 · Install the plugin (repository)</h2>
-  <p>Jellyfin's plugin manager can pull from any HTTPS JSON manifest. This is the recommended method because updates install automatically.</p>
+  <h2>1. Install the plugin</h2>
   <ol>
-    <li>Open Jellyfin <em>Dashboard → Plugins → Repositories → +</em>.</li>
-    <li>Add a repository with:
-      <ul>
-        <li><strong>Name:</strong> <code>AI Upscaler</code></li>
-        <li><strong>URL:</strong><br><code>https://raw.githubusercontent.com/Kuschel-code/JellyfinUpscalerPlugin/main/repository-jellyfin.json</code></li>
-      </ul>
-    </li>
-    <li>Click <em>Save</em>, then go to <em>Plugins → Catalog</em>. The <strong>AI Upscaler Plugin</strong> entry appears under <em>Video Enhancement</em>.</li>
-    <li>Click <em>Install</em>, then restart Jellyfin when prompted.</li>
-    <li>Confirm under <em>Plugins → My Plugins</em> the version reads the version of the release you installed.</li>
+    <li>Open Dashboard → Plugins → Repositories and press <strong>+</strong>.</li>
+    <li>Name: <code>AI Upscaler</code>. Address:
+  <pre><code>https://raw.githubusercontent.com/Kuschel-code/JellyfinUpscalerPlugin/main/repository-jellyfin.json</code></pre></li>
+    <li>Open the catalog, choose <strong>AI Upscaler Plugin</strong> and install it.</li>
+    <li>Restart Jellyfin.</li>
   </ol>
-  <div class="callout">
-    <strong>Note:</strong> the plugin uses MD5 checksums (required by Jellyfin's legacy manifest spec) - don't be alarmed that SHA isn't used for the manifest entry.
-  </div>
+  <details>
+    <summary>Without internet access: install the ZIP by hand</summary>
+    <ol>
+      <li>Download the ZIP of the <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/latest">latest release</a>.</li>
+      <li>Unpack it into <code>&lt;Jellyfin config&gt;/plugins/AI Upscaler Plugin_&lt;version&gt;/</code>. All files have to be there: <code>JellyfinUpscalerPlugin.dll</code>, <code>SixLabors.ImageSharp.dll</code>, <code>System.IO.Hashing.dll</code> and <code>meta.json</code>.</li>
+      <li>The folder has to belong to the user that runs Jellyfin.</li>
+      <li>Delete the folder of the older version and restart Jellyfin.</li>
+    </ol>
+  </details>
 
-  <h2>3 · Install the plugin (manual ZIP)</h2>
-  <p>Use this if your Jellyfin host can't reach GitHub, or you want to pin a specific version.</p>
+  <h2>2. Start the AI service</h2>
+  <p>The <a href="hardware.html#configurator">Docker configurator</a> writes the command for your graphics card. With Compose, download the <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/main/docker-ai-service/docker-compose.yml">docker-compose.yml</a> and follow the three steps at its top. TrueNAS, Unraid, Synology and Proxmox have their own section under <a href="deployment.html">Deployment</a>.</p>
+  <h3 id="native">Without Docker</h3>
+  <p>On Windows and Mac the service can run as an ordinary program. This is the only way to use the graphics chip of a Mac, and the easiest one on Windows. The <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/main/docker-ai-service/NATIVE.md">guide</a> has two commands for each system. No administrator rights are needed.</p>
+
+  <h2>3. Connect the two</h2>
   <ol>
-    <li>Download <code>JellyfinUpscalerPlugin-v&lt;version&gt;.zip</code> from <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases" target="_blank">GitHub Releases</a>.</li>
-    <li>Extract into Jellyfin's plugin folder: <code>&lt;config&gt;/plugins/AI Upscaler Plugin_&lt;version&gt;/</code>. Use a directory for the downloaded version and keep a recoverable backup of the previous installation.</li>
-    <li><code>chown</code> the extracted files to Jellyfin's UID/GID (typically <code>568:568</code> on TrueNAS SCALE, <code>105:108</code> on LinuxServer.io images).</li>
-    <li>Restart Jellyfin and verify the installed version on the plugin settings page.</li>
-  </ol>
-  <div class="callout warn">
-    <strong>All DLLs must be present.</strong> Extract the complete ZIP, including <code>meta.json</code> and every dependency, into the same folder. A missing dependency can cause <code>NotSupported</code>. Recovery: call <code>/Plugins/{id}/{version}/Enable</code> after adding the missing DLL.
-  </div>
-
-  <h2>4 · Install the Docker AI service</h2>
-  <p>Use the <a href="hardware.html#configurator">Docker configurator</a> to select your hardware and network, set up a private API token and copy the matching command. The service can bind to loopback or join Jellyfin’s private Docker network. Keep existing volumes when upgrading.</p>
-
-  <h2>5 · Wire plugin → AI service</h2>
-  <ol>
-    <li>Open the plugin config: <em>Dashboard → Plugins → AI Upscaler Plugin → Settings</em>.</li>
-    <li>Under <strong>AI Service</strong>:
-      <ul>
-        <li><strong>URL:</strong> the service URL shown by the configurator</li>
-        <li><strong>API Token:</strong> the <code>API_TOKEN</code> value from your private <code>upscaler.env</code> file</li>
-      </ul>
-    </li>
-    <li>Click <em>Test Connection</em>. You should see a green <em>Online</em> badge and the real auth posture (<code>token-configured</code> vs <code>auth-disabled</code>).</li>
-    <li>Save. The plugin will immediately call <code>/health</code>, <code>/models</code>, <code>/hardware</code>, and <code>/features</code> to populate the dashboard.</li>
+    <li>Open Dashboard → Plugins → AI Upscaler Plugin → <strong>Settings</strong>.</li>
+    <li>Enter the address of the service and the token from <code>upscaler.env</code>. If Jellyfin runs in a container, <code>localhost</code> does not work. Use the address of the machine or the name of the service container.</li>
+    <li>Save and press <strong>Test Connection</strong>. It has to turn green.</li>
+    <li>Open <strong>System → Setup check</strong>. It shows whether the graphics card really calculates.</li>
   </ol>
 
-  <h2>6 · Download models</h2>
-  <p>Models are <strong>not</strong> shipped in the Docker image - they're pulled on demand to keep the base image small.</p>
-  <ol>
-    <li>Open the plugin config → <em>AI Models</em> tab.</li>
-    <li>Pick a starter set (the defaults suit most libraries): <code>realesrgan-x4plus</code> (general), <code>animesr-v2-x4</code> (anime), <code>fsrcnn-x2</code> (fast, low-VRAM).</li>
-    <li>Click <em>Download</em> - the service pulls ONNX weights to <code>/app/models/</code> (persisted on your mount volume).</li>
-    <li>Once downloaded, click <em>Load</em> to warm the model in GPU memory.</li>
-  </ol>
+  <h2>4. Try it</h2>
+  <ul>
+    <li>Under <strong>Models → AI Comparison View</strong> choose a film and look at ten seconds, original and result side by side.</li>
+    <li>Play a film in the browser. The button of the plugin is in the player bar.</li>
+    <li>Models download by themselves the first time they are needed.</li>
+  </ul>
+  <div class="callout success"><strong>Done.</strong> The <a href="configuration.html">settings</a> explain the nightly scan. If something does not work, paste your log on the <a href="index.html">start page</a>.</div>
 
-  <h2>7 · Verify</h2>
-  <ol>
-    <li>Open any video in Jellyfin, click the <strong>AI Upscaler</strong> button that appears next to the subtitle selector.</li>
-    <li>You should see the tabbed quick-menu (Models / Filters / Realtime) with model icons reflecting their state (downloaded, loaded, busy).</li>
-    <li>Pick a model → <em>Apply</em> → watch the <em>LIVE</em> indicator pulse green while the filter is active.</li>
-  </ol>
-
-  <div class="callout success">
-    <strong>Done.</strong> Head to <a href="configuration.html">Configuration</a> for the complete settings reference, or <a href="troubleshooting.html">Troubleshooting</a> if something didn't stick.
-  </div>
-  <section id="known-issues"></section>
+  <h2>Update</h2>
+  <p>Jellyfin updates the plugin by itself. Update the service at the same time: <code>docker compose pull &amp;&amp; docker compose up -d</code>. Models, tokens and settings stay.</p>
 </main>
 <script src="assets/known-issues.js"></script>
 

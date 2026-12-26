@@ -129,7 +129,7 @@ namespace JellyfinUpscalerPlugin.Services
 
                 var config = Settings();
                 job.OptimizedOptions = new VideoProcessingOptions(options);
-                if (string.IsNullOrEmpty(options.Model) || options.Model == "auto")
+                if (ModelAvailability.IsAuto(options.Model))
                 {
                     await _upscalerCore.RefreshHardwareAsync(cts.Token);
                     var pick = _upscalerCore.ResolveModelForVideoDetailed(options.Genres, info.Width, info.Height, isBatch: true, forceAuto: true);

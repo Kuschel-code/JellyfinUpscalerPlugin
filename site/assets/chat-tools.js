@@ -101,12 +101,14 @@
   // Public facts every AI question carries.
   function facts(stable, alpha) {
     return 'CURRENT FACTS (live, authoritative - always prefer these over anything below):\n' +
-      '- Stable plugin release: ' + (stable ? 'v' + stable.version : 'unknown') + ' (Jellyfin 12). Alpha prerelease for testing: ' + (alpha ? 'v' + alpha.version : 'unknown') + '.\n' +
+      '- Stable plugin release: ' + (stable ? 'v' + stable.version : 'unknown') + ' (Jellyfin 12, plugin 1.8.3.31 for Jellyfin 10.11).' + (alpha ? ' Newer test version: v' + alpha.version + '.' : '') + '\n' +
       '- Never infer missing versions. Refer to GitHub Releases for updates.\n' +
       '- Docker images: kuscheltier/jellyfin-ai-upscaler, tags docker7 (NVIDIA CUDA, same as latest), docker7-amd (ROCm), docker7-intel (OpenVINO), docker7-vulkan (ncnn), docker7-cpu, docker7-apple (CPU), docker7-converter. Pins look like v1.8.3.43-intel. Port 5000. The plugin updates in the Jellyfin catalog, the image with docker compose pull.\n' +
       '- GPU: FSRCNN, ESPCN, LapSRN and EDSR models always run on the CPU. ONNX models use CUDA, ROCm or OpenVINO. In the Vulkan image only ncnn-* models use the GPU. HD/UHD Graphics 5xx-6xx need the 1.8.3.43 Intel image or newer. Load a model, then check /status (using_gpu, gpu_unavailable_reason) and /doctor.\n' +
-      '- Linux GPU access: pass /dev/dri (AMD also /dev/kfd) and the numeric group ID from: stat -c %g /dev/dri/renderD128. NVIDIA: --gpus all.\n' +
-      '- Native AI service without Docker (alpha channel only): Windows DirectML or CPU, Apple Silicon CoreML, Linux CPU. See advisor.html.\n\n';
+      '- Linux GPU access: pass /dev/dri (Intel, AMD, Vulkan), also /dev/kfd for AMD, --gpus all for NVIDIA. Since image 1.8.3.44 the container finds the group of the GPU by itself: never suggest group_add or user: for current images.\n' +
+      '- Without Docker: Windows (DirectX 12 card or processor), Apple Silicon (Core ML), Linux (processor only). Guide: docker-ai-service/NATIVE.md.\n' +
+      '- Library films: ffmpeg streams every frame through the AI into film_upscaled.mkv next to the original, no temporary pictures. HDR10 only, with libx265. Speed on 4 old CPU cores: 0.4 to 3.6 frames per second at 640x360, so a film takes many hours without a graphics card.\n' +
+      '- Settings page tabs: Dashboard, Settings, Models, Filters, Jobs, Pre-upscaled Videos, API Tokens, System. The setup check and the speed test are on System.\n\n';
   }
 
   // --- speech input ---

@@ -13,6 +13,23 @@
   <h1>Changelog</h1>
   <p class="lead" style="color: var(--text-dim);">Highlights of recent releases. Every release carries its full notes on the <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases">GitHub Releases</a> page.</p>
 
+  <h2 id="v1-8-3-44">v1.8.3.44 - Films without temporary files, automatic mode for every hardware</h2>
+  <p class="date">2026-12-26 · plugin and Docker images · tested on Jellyfin 12.4 with an Intel i5-6500 (processor and HD Graphics 530) · NVIDIA, AMD and Intel Arc were not available for testing</p>
+  <ul>
+    <li><strong>Films need no temporary space.</strong> Every frame goes straight from ffmpeg through the AI into the new file. Before, a film was first saved as hundreds of thousands of pictures.</li>
+    <li><strong>Automatic mode</strong> now also decides for the nightly scan, looks at the measured speed of your hardware and says why it chose a model.</li>
+    <li>From the alpha: <strong>setup check</strong>, comparison of <strong>ten seconds in motion</strong>, own settings for each library and <strong>Smart Night Mode</strong>.</li>
+    <li>The AI service runs <a href="installation.html#native">without Docker</a> on Windows, Mac and Linux.</li>
+    <li><strong>Docker:</strong> the container finds the group of the graphics card and the owner of its folders itself. Remove <code>user:</code> and <code>group_add:</code> from your compose file. No processor or memory limits are set any more.</li>
+    <li>The service gives graphics memory back when it is idle.</li>
+    <li><strong>Restore faces</strong> works for films now. Before, the switch changed only the preview. <strong>Quality</strong> has an effect as well.</li>
+    <li>The scan does a film only once, also after it was renamed by a new format. New files appear in Jellyfin at once. Failed jobs stay in the list with their reason.</li>
+    <li>If the AI makes no picture, the job says so and stops. Before, it could write a film that was only enlarged.</li>
+    <li>Films in formats that cannot hold all tracks are saved as MKV.</li>
+    <li><strong>Removed</strong>, because it had no effect or no working download: multi-frame models, frame interpolation, quality metrics, grain management, the pre-processing cache and 22 models. Saved settings are taken over, a removed model is replaced by automatic mode.</li>
+    <li>The ZIP has four files instead of seven and needs no FFmpeg library of its own.</li>
+  </ul>
+
   <h2>v1.8.3.43 - Correct colours and sync, safer output files, admin-only processing</h2>
   <p class="date">2026-12-22 · plugin and Docker images released · Intel OpenVINO and Vulkan checked on an HD Graphics 530 · NVIDIA, AMD, Intel Arc, HDR and TV app playback remain unverified</p>
   <ul>

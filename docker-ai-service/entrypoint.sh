@@ -107,7 +107,7 @@ log " Version:     ${APP_VERSION:-unknown}"
 log " Commit:      ${APP_COMMIT:-unknown}"
 log " Backend:     ${BACKEND}"
 log " USE_GPU:     ${USE_GPU_VAL}"
-log " Model:       ${DEFAULT_MODEL:-realesrgan-x4}"
+log " Model:       ${DEFAULT_MODEL:-chosen by the plugin}"
 log " Concurrency: ${MAX_CONCURRENT_REQUESTS:-4}"
 log "======================================================"
 

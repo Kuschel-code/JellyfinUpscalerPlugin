@@ -10,107 +10,46 @@
 <header class="topbar"><div class="topbar-inner"><a href="index.html" class="brand"><span class="brand-logo">AI</span><span>Jellyfin AI Upscaler</span><span class="brand-version">v1.8.3.43</span></a><nav class="nav" data-nav></nav><div class="nav-cta"><a class="nav-ext" href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin" target="_blank">GitHub →</a></div></div></header>
 
 <main class="container-narrow">
-  <h1>Contributing</h1>
-  <p class="lead" style="color: var(--text-dim);">Patches, docs, translations, model catalog entries - all welcome. Here's the short version of how to land a change cleanly.</p>
+<h1>Contributing</h1>
+  <p class="lead" style="color: var(--text-dim);">Bug reports, measurements, texts and code are all welcome.</p>
 
-  <h2>Repository layout</h2>
-  <pre><code>JellyfinUpscalerPlugin/
-├── Api/                  # ASP.NET controllers (the /Upscaler/* surface)
-├── Configuration/        # Plugin config UI (HTML/JS in one file)
-├── Services/             # VideoProcessor, VideoAnalyzer, HttpUpscalerService, ...
-├── ScheduledTasks/       # LibraryUpscaleScanTask, LibraryImageScanTask, cache cleanup
-├── Models/               # DTOs for service calls + plugin config POCOs
-├── Web/                  # player-integration.js, quick-menu assets
-├── docker-service/       # FastAPI service (mirrored into the :latest-* images)
-├── site/                 # This website (GitHub Pages)
-├── tests/                # xUnit tests
-├── docs/                 # MODEL-HOSTING.md, ARCHITECTURE.md, CHANGELOG.md
-├── JellyfinUpscalerPlugin.csproj
-├── meta.json
-├── manifest.json
-└── repository-jellyfin.json</code></pre>
+  <h2>Without programming</h2>
+  <ul>
+    <li><strong>Measure your graphics card.</strong> The project has no AMD, NVIDIA or Arc card of its own. Run System → Speed and <a href="lab.html#community">share the result</a>.</li>
+    <li><strong>Report bugs</strong> with the output of the setup check, the versions of plugin, Jellyfin and image, your graphics card and the log lines around the error. Remove tokens and addresses.</li>
+    <li><strong>Correct this website.</strong> Every page is a file in <code>site/</code>.</li>
+  </ul>
 
-  <h2>Build from source</h2>
+  <h2>What is where</h2>
+  <pre><code>Controllers/, Services/, ScheduledTasks/   the plugin (C#)
+Configuration/                             settings page and player scripts
+docker-ai-service/                         the AI service (Python) and its images
+docker-ai-service/app/main.py              model catalog and all routes
+site/                                      this website
+JellyfinUpscalerPlugin.Tests/, tests/, docker-ai-service/tests/   the tests
+AGENTS.md                                  rules and known traps, for people and for AI assistants</code></pre>
+
+  <h2>Build and test</h2>
   <pre><code>git clone https://github.com/Kuschel-code/JellyfinUpscalerPlugin.git
 cd JellyfinUpscalerPlugin
-dotnet restore
-dotnet build -c Release
 
-# Run the tests
-dotnet test
+dotnet test JellyfinUpscalerPlugin.Tests          # plugin, needs .NET 10 (and ffmpeg for the film tests)
+node --test tests/*.test.cjs                      # player, settings page, website
+pip install -r docker-ai-service/requirements-test.txt
+python -m pytest docker-ai-service/tests tests    # AI service and scripts</code></pre>
+  <p>A Release build needs a license key for ImageSharp, which only the project's own builds have. Debug works for everybody.</p>
 
-# Produce a ship-ready publish folder (main DLL + all transitive NuGets)
-dotnet publish -c Release -o ./publish</code></pre>
-  <div class="callout warn">
-    <strong>Don't ship the plain <code>bin/Release</code> output.</strong> Only <code>dotnet publish</code> emits the full set of transitive NuGet DLLs the plugin needs at runtime. Shipping only the main DLL is what causes the "plugin tombstoned on restart" issue - see <a href="troubleshooting.html">Troubleshooting</a>.
-  </div>
-
-  <h2>Branch &amp; PR flow</h2>
-  <ol>
-    <li>Fork the repo, branch from <code>main</code>. Name it <code>fix/ffmpeg-path</code>, <code>feat/arm-images</code>, etc.</li>
-    <li>One logical change per PR. If you're fixing a bug and adding a feature, that's two PRs.</li>
-    <li>Include tests for bug fixes. "Write the test that fails without your fix" is the bar.</li>
-    <li>Describe the change in the PR body &mdash; release notes are written per release from the merged PRs, so there is no changelog file to edit.</li>
-    <li>Open the PR against <code>main</code>. CI runs <code>dotnet build</code>, <code>dotnet test</code>, and the site linter.</li>
-  </ol>
-
-  <h2>Code style</h2>
+  <h2>Pull requests</h2>
   <ul>
-    <li><strong>C#:</strong> follow <code>.editorconfig</code>. Allman braces, four-space indent, <code>var</code> where the type is obvious.</li>
-    <li><strong>Python (service):</strong> <code>ruff</code> + <code>black</code>. Type hints on all public functions.</li>
-    <li><strong>JS:</strong> no build step in the plugin - plain ES2020 that runs in Jellyfin's web view. Keep it that way.</li>
-    <li>Log messages use structured logging: <code>_logger.LogInformation("FFmpeg ready: path={Path}", path);</code> - not string interpolation.</li>
-    <li>No fancy abstractions "for the future". CLAUDE.md rule: three similar lines is better than a premature abstraction.</li>
+    <li>Branch from <code>main</code>, one topic per pull request.</li>
+    <li>Fix a bug with a test that fails without the fix.</li>
+    <li>Keep it simple and follow the style around your change. Comments say why, not what.</li>
+    <li>After a change to the model catalog run <code>python3 Scripts/sync-models.py</code>.</li>
   </ul>
 
-  <h2>Good first issues</h2>
-  <ul>
-    <li>Add a translation for a language we don't yet cover - see <code>Web/i18n/</code>.</li>
-    <li>Write a deployment recipe for a platform not listed on the <a href="deployment.html">Deployment</a> page.</li>
-    <li>Contribute a ONNX export script for one of the <em>[self-host required]</em> models in the catalog.</li>
-    <li>Add a test to <code>tests/VideoAnalyzerTests.cs</code> covering a failure mode you've hit.</li>
-  </ul>
-
-  <h2>Adding a model to the catalog</h2>
-  <p>If you want a new model available to everyone, not just your local install:</p>
-  <ol>
-    <li>Export to ONNX. Verify it works standalone with <code>onnxruntime-gpu</code>.</li>
-    <li>Add an entry to <code>docker-service/catalog.json</code>:
-      <pre><code>{
-  "id": "my-model-x4",
-  "name": "My Model 4x",
-  "scale": 4,
-  "type": "ESRGAN",
-  "vram_mb": 4000,
-  "url": "https://example.com/my-model-x4.onnx",
-  "sha256": "..."
-}</code></pre>
-    </li>
-    <li>Open a PR. Include one before/after still from a test clip so we can eyeball the output.</li>
-    <li>If the weights can't be hosted at a stable URL, add <code>[self-host required]</code> to the display name and document the export recipe in <code>docs/MODEL-HOSTING.md</code>.</li>
-  </ol>
-
-  <h2>Reporting bugs</h2>
-  <p>A good bug report includes:</p>
-  <ul>
-    <li>Plugin version, Jellyfin version, AI service image tag.</li>
-    <li>Host OS and GPU model.</li>
-    <li>Exact steps to reproduce, including what model/preset is selected.</li>
-    <li>The last 200 lines of the Jellyfin log containing the failure, and the corresponding AI service log.</li>
-    <li>What you expected to happen vs. what actually happened.</li>
-  </ul>
-  <p>"It doesn't work" without the above will get a polite bot comment asking for them, and then usually bit-rot. Front-load the info.</p>
-
-  <h2>Non-code contributions</h2>
-  <ul>
-    <li><strong>Docs:</strong> every page on this site is in <code>site/</code>. PRs fixing typos, expanding examples, or adding a new recipe are genuinely appreciated.</li>
-    <li><strong>Testing:</strong> running the plugin on a platform the maintainer doesn't have (specific NAS, unusual GPU) and reporting what works counts as a contribution.</li>
-    <li><strong>Translations:</strong> see i18n notes above.</li>
-    <li><strong>Sponsorship:</strong> GitHub Sponsors link is in the README. Funds go to hosting the CDN that backs the model catalog.</li>
-  </ul>
-
-  <h2>Code of conduct</h2>
-  <p>The short version: be kind. We accept contributions from all skill levels - assume good faith, ask clarifying questions, and don't pile-on new contributors for small mistakes. The full <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/main/CODE_OF_CONDUCT.md">Code of Conduct</a> lives in the repo.</p>
+  <h2>Suggest a model</h2>
+  <p>It needs a public ONNX file at an address that does not change, and a license that allows its use at home. Open an issue with the link and one picture before and after. Hundreds of community models work without that, see <a href="models-import.html">importable models</a>.</p>
+  <p>Please be kind to each other. The <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/blob/main/CODE_OF_CONDUCT.md">code of conduct</a> applies.</p>
 </main>
 
 <footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.43</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>

@@ -17,151 +17,115 @@
 </header>
 
 <main class="container-narrow">
-  <h1>Configuration reference</h1>
-  <p class="lead" style="color: var(--text-dim);">The settings page is organised into six tabs. Every control here maps 1:1 to a key in <code>PluginConfiguration.cs</code>.</p>
+<h1>Settings</h1>
+  <p class="lead" style="color: var(--text-dim);">What each setting does and when to change it. After installation you only need the address and the token. Everything else has a working default.</p>
 
-  <h2 id="alpha-setup">Alpha 5 · Test on a short video</h2>
+  <h2 id="alpha-setup">First steps</h2>
   <ol>
-    <li>Save the AI service URL and token. Under Dashboard, open <strong>Setup wizard &amp; GPU repair</strong> and select your expected backend. Check the loaded model as well as the device. For AMD, choose ROCm or Vulkan to match your image.</li>
-    <li>In <strong>Models → AI Comparison View</strong>, choose a recent local SDR video. Open the 10-second comparison, select one or two installed models and press <strong>Create preview</strong>. Each player shows the source on the left and model output on the right. The sample uses up to 320 × 180 input pixels at 5 fps without audio. It changes the active service model.</li>
-    <li>Enter the expected full-size processing speed and total output bitrate. The estimate uses the video's duration and frame rate. Temporary files can require more space.</li>
-    <li>Under <strong>Settings → Library Scan</strong>, set the scan scope first. Profiles override model and quality within that scope. Enable Smart Night Mode and schedule <strong>Scan &amp; Upscale Library</strong> inside the window in server time. Running encodes finish. Playback or a busy AI service delays the next video.</li>
+    <li>Settings → <strong>Connection</strong>: enter address and token, save, press <strong>Test Connection</strong>.</li>
+    <li>System → <strong>Setup check</strong>: shows whether the graphics card really calculates and names the fix if not.</li>
+    <li>Models → <strong>AI Comparison View</strong>: pick a film and a model and look at ten seconds, original and result side by side. It also estimates how long the whole film takes.</li>
+    <li>If the picture and the time are fine, choose libraries under Settings → <strong>Library Scan</strong>.</li>
   </ol>
-  <p>Benchmark sharing is optional. Review the JSON before <a href="lab.html#community">posting it publicly</a>. No report is sent automatically.</p>
 
-  <h2>Settings tab</h2>
-  <h3>AI Service connection</h3>
+  <h2>Connection</h2>
   <table>
-    <thead><tr><th>Field</th><th>Default</th><th>Notes</th></tr></thead>
+    <thead><tr><th>Setting</th><th>Default</th><th>Meaning</th></tr></thead>
     <tbody>
-      <tr><td><code>AI Service URL</code></td><td>-</td><td>Full URL to the Docker AI service. Typically <code>http://localhost:5000</code> or <code>http://&lt;host&gt;:5000</code>.</td></tr>
-      <tr><td><code>AI Service API Token</code></td><td>empty</td><td>Shared secret. Plugin attaches it as <code>X-Api-Token</code> to every call. Must match the container's <code>API_TOKEN</code> env var.</td></tr>
-      <tr><td><code>Test Connection</code></td><td>-</td><td>Fires <code>GET /health</code> - shows online/offline + auth posture.</td></tr>
+      <tr><td>AI Service URL</td><td><code>http://localhost:5000</code></td><td>Address as seen from the Jellyfin server. If Jellyfin runs in a container, <code>localhost</code> is that container. Use the address of the machine or the name of the service container.</td></tr>
+      <tr><td>AI Service API Token</td><td>empty</td><td>The same secret as <code>API_TOKEN</code> of the service. See <a href="api.html#api-token">API token</a>.</td></tr>
+      <tr><td>GPU Device</td><td>first GPU</td><td>Only for machines with several GPUs.</td></tr>
+      <tr><td>Hardware Acceleration</td><td>on</td><td>Off makes the service calculate on the CPU.</td></tr>
     </tbody>
   </table>
 
-  <h3>Library scan</h3>
+  <h2>Upscaling</h2>
   <table>
+    <thead><tr><th>Setting</th><th>Default</th><th>Meaning</th></tr></thead>
     <tbody>
-      <tr><td><code>Enabled Libraries</code></td><td>all</td><td>Chip picker. Empty = scan all; picks limit to specific virtual folders (added in v1.6.1.14 for issue #64).</td></tr>
-      <tr><td><code>Min Width / Min Height</code></td><td>1920 / 1080</td><td>Threshold for what counts as "low-resolution". OR-logic: a video qualifies if <em>either</em> dimension is below.</td></tr>
-      <tr><td><code>Output Codec</code></td><td>libx264</td><td>11 options: libx264/libx265/libsvtav1/libaom-av1/libvpx-vp9 (software), h264/hevc/av1_nvenc (NVIDIA), h264/hevc/av1_qsv (Intel).</td></tr>
-      <tr><td><code>Target Scale</code></td><td>2x</td><td>1x-4x. 3x is the sweet spot for 480p→1440p source material.</td></tr>
+      <tr><td>Auto Mode</td><td>on</td><td>The plugin picks the model for each film. See below.</td></tr>
+      <tr><td>Model</td><td>none</td><td>Counts when automatic mode is off.</td></tr>
+      <tr><td>Quality</td><td>medium</td><td>How strongly the finished film is compressed. High makes larger files.</td></tr>
+      <tr><td>Max Concurrent Streams</td><td>1</td><td>Films at the same time. Leave it at 1 unless your GPU has memory to spare.</td></tr>
+      <tr><td>Preferred Anime Model, Preferred Live-Action Model</td><td>empty</td><td>Your own choice for automatic mode. It is used even if it is slow on your hardware.</td></tr>
+      <tr><td>Model Fallback Chain</td><td>empty</td><td>Models to try if the first one cannot be loaded.</td></tr>
+    </tbody>
+  </table>
+  <h3>What automatic mode picks</h3>
+  <table>
+    <thead><tr><th>Film</th><th>Model</th><th>Factor</th></tr></thead>
+    <tbody>
+      <tr><td>Already 4K</td><td><code>dejpg-realplksr-1x</code>, for anime <code>denoise-realplksr-1x</code></td><td>1×, cleaned but not enlarged</td></tr>
+      <tr><td>Anime up to 720 × 480</td><td><code>realesrgan-animevideo-x4</code></td><td>4×</td></tr>
+      <tr><td>Anime above that</td><td><code>apisr-anime-x2</code></td><td>2×</td></tr>
+      <tr><td>Other films, very small</td><td><code>ultrasharp-v2-x4</code></td><td>4×</td></tr>
+      <tr><td>Other films up to 720 × 480</td><td><code>realesrgan-x4</code></td><td>4×</td></tr>
+      <tr><td>Other films above that</td><td><code>realesrgan-x2-plus</code></td><td>2×</td></tr>
+      <tr><td>During playback</td><td><code>nomosuni-compact-x2</code>, <code>span-x2</code>, for anime <code>anime-compact-x4</code></td><td>2× or 4×</td></tr>
+    </tbody>
+  </table>
+  <p>These are the choices for a graphics card. On weaker hardware the plugin takes the best model the machine can run: small networks on Intel graphics, <code>clearreality-x4</code> on a strong processor and <code>fsrcnn-x2</code> on a small home server. The dashboard and the log always name the reason.</p>
+  <p>Automatic mode never applies a colour filter. It suggests one, and you decide.</p>
+
+  <h2>Playback</h2>
+  <table>
+    <thead><tr><th>Setting</th><th>Default</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td>Button Position</td><td>right</td><td>Where the button sits in the player.</td></tr>
+      <tr><td>Enable Real-Time Upscaling</td><td>on</td><td>Sharpens films while they play.</td></tr>
+      <tr><td>Mode</td><td>Auto</td><td>See the next table.</td></tr>
+      <tr><td>Capture Width</td><td>480</td><td>Size of the frames the player sends to the server. Only for the mode Server AI.</td></tr>
+      <tr><td>Client driver upscaling is active</td><td>off</td><td>Turn it on if your graphics driver already upscales, for example RTX Video Super Resolution. The plugin then stays out of the way.</td></tr>
+    </tbody>
+  </table>
+  <table>
+    <thead><tr><th>Mode</th><th>Calculates on</th><th>Good for</th></tr></thead>
+    <tbody>
+      <tr><td>Auto</td><td>decided by measurement</td><td>most people</td></tr>
+      <tr><td>Lanczos + Sharpen</td><td>the device that plays</td><td>every device, no AI</td></tr>
+      <tr><td>Anime4K</td><td>the device that plays</td><td>anime and cartoons</td></tr>
+      <tr><td>AI WebGPU</td><td>the graphics card of the device that plays</td><td>desktop browsers with WebGPU</td></tr>
+      <tr><td>Server AI</td><td>the server</td><td>a server with a strong graphics card</td></tr>
     </tbody>
   </table>
 
-  <h3>Auto Model Selection</h3>
-  <p>On by default. The plugin calls <code>/Upscaler/recommend-model</code> and decides per video from four inputs: content type (genre), source resolution, whether multi-frame models are loaded, and <strong>the hardware class the AI service reports</strong>. The decision always comes back with the reason, shown on the dashboard, in the player's <em>Auto</em> tab, and in the library-scan log.</p>
-
-  <p>What it picks, before the hardware cap is applied:</p>
+  <h2>Library Scan</h2>
+  <p>The task <strong>Scan &amp; Upscale Library</strong> runs every night at 3:00. Change the time or start it by hand under Dashboard → Scheduled Tasks.</p>
   <table>
-    <thead><tr><th>Source</th><th>Model</th><th>Scale</th></tr></thead>
+    <thead><tr><th>Setting</th><th>Default</th><th>Meaning</th></tr></thead>
     <tbody>
-      <tr><td>Already 4K or larger</td><td><code>dejpg-realplksr-1x</code> / <code>denoise-realplksr-1x</code></td><td>1× — cleaned up, not enlarged</td></tr>
-      <tr><td>Anime, batch, SD</td><td><code>realesrgan-animevideo-x4</code></td><td>4×</td></tr>
-      <tr><td>Anime, batch, 720p/1080p</td><td><code>apisr-anime-x2</code></td><td>2×</td></tr>
-      <tr><td>Anime, real time</td><td><code>anime-compact-x4</code></td><td>4×</td></tr>
-      <tr><td>Live action, batch, very low res</td><td><code>ultrasharp-v2-x4</code></td><td>4×</td></tr>
-      <tr><td>Live action, batch, SD</td><td><code>realesrgan-x4</code></td><td>4×</td></tr>
-      <tr><td>Live action, batch, 720p/1080p</td><td><code>realesrgan-x2-plus</code></td><td>2× — 4× here would target 8K</td></tr>
-      <tr><td>Live action, real time</td><td><code>span-x2</code> / <code>nomosuni-compact-x2</code></td><td>2×</td></tr>
-      <tr><td>Multi-frame models loaded, batch</td><td><code>edvr-m-x4</code> / <code>realbasicvsr-x4</code> / <code>animesr-v2-x4</code></td><td>4×</td></tr>
+      <tr><td>Scan Scope</td><td>all libraries</td><td>The libraries whose films are upscaled.</td></tr>
+      <tr><td>Own model or quality for a library</td><td>none</td><td>For example an anime model for the anime library. Also counts for the queue.</td></tr>
+      <tr><td>Smart Night Mode</td><td>off</td><td>Starts a film only between two hours, 22 to 6 unless you change it (server time), and while nobody watches. A running film is finished.</td></tr>
+      <tr><td>Min Resolution Width and Height</td><td>1920 × 1080</td><td>Films smaller than this in both directions are upscaled. A cinema film with 1920 × 800 is not.</td></tr>
+      <tr><td>Max Items Per Scan</td><td>0</td><td>Films per run. 0 means no limit.</td></tr>
+      <tr><td>Only upscale unwatched content</td><td>off</td><td>Skips films that somebody has watched.</td></tr>
+      <tr><td>Skip already upscaled items</td><td>on</td><td>Films with an upscaled copy next to them are done.</td></tr>
+      <tr><td>Skip duplicate and copy files</td><td>off</td><td>Ignores files named like a copy.</td></tr>
+      <tr><td>Output Codec</td><td>H.264 (libx264)</td><td>H.264, H.265, AV1 or VP9 on the CPU. H.264, H.265 and AV1 on NVIDIA (NVENC) or Intel (QSV). Jellyfin itself needs access to the graphics card for that.</td></tr>
     </tbody>
   </table>
 
-  <p>Then two filters run over that choice:</p>
-  <ul>
-    <li><strong>Hardware budget</strong> — models are banded Light / Medium / Heavy and matched against the service's tier (<code>strong-gpu</code>, <code>mid-gpu</code>, <code>igpu</code>, <code>strong-cpu</code>, <code>weak-cpu</code>). An over-budget pick is replaced by the best affordable one and reported: <em>"realesrgan-x4 suits the material but is too heavy for this weak CPU (no GPU)&nbsp;…"</em>. An unknown tier caps nothing — auto never blocks on an unreachable service.</li>
-    <li><strong>Scale ceiling</strong> — the substitute must not overshoot the target factor. If nothing satisfies both limits, the smallest available overshoot wins, and it is always reported, never silent.</li>
-  </ul>
-
-  <p>A value in <em>Preferred Anime Model</em> or <em>Preferred Live-Action Model</em> is treated as a deliberate override: it is exempt from both filters and only annotated when it is heavy for your hardware. The colour-filter preset is chosen separately and is a <em>suggestion</em> — auto never overwrites a preset you picked.</p>
-
-  <h3>The filter suggestion</h3>
-  <p>Auto <strong>never applies a colour filter</strong>. Until v1.8.3.20 it wrote its own choice into your config whenever the field was empty, so the first playback quietly decided your look and the setting then read back as if you had picked it. A model swap is a correction you cannot make better yourself; a filter is taste.</p>
-  <p>The player's <em>Auto</em> tab and the sidebar now show <em>&ldquo;Suggested look (Anime content): vivid&rdquo;</em> with an <strong>Apply</strong> button, and only when the suggestion differs from your current preset. Applying goes through the same save path as a manual pick.</p>
-
-  <h2>AI Models tab</h2>
-  <p>Live model catalog pulled from <code>/models</code>. Each row shows:</p>
-  <ul>
-    <li><strong>Status dot</strong> - available / downloaded / loaded / unavailable</li>
-    <li><strong>Scale factor</strong> - 2×, 3×, 4×</li>
-    <li><strong>VRAM estimate</strong> - based on benchmark</li>
-    <li><strong>Actions</strong> - Download, Load/Unload, Benchmark</li>
-  </ul>
-  <p>Filter bar: search-by-name + status filter (all / available / downloaded / loaded / unavailable). See the <a href="models.html">model catalog</a> for the full list.</p>
-
-  <h2>Filters tab</h2>
-  <p>15 camera-style presets that can be applied either as live CSS overlay (no re-transcode, 60fps) or as server-side FFmpeg filter chain (persists in the output file).</p>
-  <div class="two-col">
-    <ul>
-      <li>Cinematic · vintage film look</li>
-      <li>Vintage · low saturation + warm</li>
-      <li>Vivid · saturated + contrast boost</li>
-      <li>Sepia · monochrome warm</li>
-      <li>Cyberpunk · neon teal/magenta</li>
-      <li>Teal &amp; Orange · Hollywood colour-grade</li>
-      <li>Drama · high contrast desaturate</li>
-      <li>Soft Glow · bloom on highlights</li>
-    </ul>
-    <ul>
-      <li>Sharp HD · edge enhance + clarity</li>
-      <li>Retro Game · slight scanline</li>
-      <li>Pastel · low saturation pastel</li>
-      <li>Noir · grayscale high-contrast</li>
-      <li>Night Vision · green-channel</li>
-      <li>Thermal · false-colour</li>
-      <li>Custom · 6 FFmpeg params exposed</li>
-    </ul>
-  </div>
-
-  <h3>Advanced filter params</h3>
-  <p>Under <em>Advanced</em> you get 6 FFmpeg filter knobs that persist across sessions via <code>POST /Upscaler/filter-config</code>:</p>
+  <h2>Advanced</h2>
   <table>
-    <thead><tr><th>Param</th><th>Range</th><th>FFmpeg filter</th></tr></thead>
+    <thead><tr><th>Setting</th><th>Default</th><th>Meaning</th></tr></thead>
     <tbody>
-      <tr><td>Gamma</td><td>0.5 - 2.0</td><td><code>eq=gamma=...</code></td></tr>
-      <tr><td>Sharpness</td><td>0 - 5</td><td><code>unsharp=5:5:...</code></td></tr>
-      <tr><td>Colour Temperature</td><td>-100 - +100 K</td><td><code>colortemperature</code></td></tr>
-      <tr><td>Vignette</td><td>0 - 1</td><td><code>vignette</code></td></tr>
-      <tr><td>Film Grain</td><td>0 - 30</td><td><code>noise=alls=...</code></td></tr>
-      <tr><td>Denoise</td><td>0 - 10</td><td><code>hqdn3d=...</code></td></tr>
+      <tr><td>Max Queue Size</td><td>100</td><td>Waiting jobs.</td></tr>
+      <tr><td>Pause queue during playback</td><td>on</td><td>No new film is started while somebody watches.</td></tr>
+      <tr><td>Persist queue across restarts</td><td>off</td><td>Waiting jobs survive a restart of Jellyfin.</td></tr>
+      <tr><td>Webhook</td><td>empty</td><td>An address that is called when a film is finished or failed.</td></tr>
+      <tr><td>Export and Import</td><td></td><td>Saves your settings as a file. The file contains no token.</td></tr>
     </tbody>
   </table>
 
-  <h2>Face Restoration tab</h2>
-  <p>New in v1.6.1.7. GFPGAN / CodeFormer passes for restoring faces in low-res footage.</p>
-  <table>
-    <tbody>
-      <tr><td><code>Enable Face Restoration</code></td><td>off</td></tr>
-      <tr><td><code>Model</code></td><td><code>gfpgan-v1.4</code> or <code>codeformer</code></td></tr>
-      <tr><td><code>Max Faces Per Frame</code></td><td>5 (guard rail)</td></tr>
-      <tr><td><code>Min Face Size (px)</code></td><td>48</td></tr>
-      <tr><td><code>Alpha Feather (px)</code></td><td>12</td></tr>
-    </tbody>
-  </table>
-  <div class="callout warn"><strong>Compute cost:</strong> face restoration is a second model pass on top of upscaling. Budget ~2× the frame time per face.</div>
+  <h2>Filters</h2>
+  <p>Fifteen looks such as Cinematic, Vivid, Noir or Teal &amp; Orange, or your own values for brightness, contrast, saturation, gamma, sharpness, colour temperature, vignette, grain and noise reduction. A <code>.cube</code> colour table works too. With filters switched on they become part of the upscaled film. The player shows an approximation while you watch.</p>
+  <p><strong>Denoise before upscale</strong> cleans compression noise first, so the AI does not enlarge it.</p>
+  <div class="callout">HDR films are upscaled without filters.</div>
 
-  <h2>Hardware tab</h2>
-  <p>Read-only view of what the AI service detected on the container host - useful for debugging why a model isn't loading.</p>
-  <ul>
-    <li>Execution providers (CUDA / OpenVINO / DirectML / ROCm / CPU) with version strings</li>
-    <li>GPU list with VRAM, driver, CUDA/compute capability</li>
-    <li>Last benchmark timestamp + FPS per model</li>
-    <li>Onnxruntime version + build flags</li>
-  </ul>
-
-  <h2>Advanced tab</h2>
-  <table>
-    <thead><tr><th>Field</th><th>Purpose</th></tr></thead>
-    <tbody>
-      <tr><td><code>Max Concurrent Streams</code></td><td>Cap on parallel AI jobs. 1 for single-GPU, 2+ only if you have VRAM headroom.</td></tr>
-      <tr><td><code>Enable Pre-Processing Cache</code></td><td>Stores upscaled frames on disk so a replay doesn't re-run inference.</td></tr>
-      <tr><td><code>Enable Remote Transcoding</code></td><td>Lets Jellyfin hand off transcoding to the AI service host over SSH (see <a href="deployment.html">Deployment</a>).</td></tr>
-      <tr><td><code>Enable Performance Metrics</code></td><td>Collect per-frame timing; visible on Hardware tab.</td></tr>
-      <tr><td><code>Log Level</code></td><td>Information / Debug / Trace. Affects plugin logs in <code>jellyfin.log</code>.</td></tr>
-    </tbody>
-  </table>
+  <h2>Faces and objects</h2>
+  <p><strong>Face restoration</strong> repairs faces in old films with a second model (<code>gfpgan-v1.4</code>, <code>codeformer</code>, <code>restoreformer-plus-plus</code> or <code>gpen-512</code>). It counts for films from the library, not for HDR and not during playback. It needs a graphics card and much more time, so try it on one picture first.</p>
+  <p><strong>Covering objects</strong> hides things such as dogs and cats during playback. See <a href="api.html">the API page</a> for details.</p>
 </main>
 
 <footer class="footer"><div class="footer-inner"><div><strong>Jellyfin AI Upscaler Plugin</strong> · v1.8.3.43</div><div><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin">GitHub</a></div><div><strong>AI-assisted development</strong> with Claude, ChatGPT and Codex</div></div></footer>

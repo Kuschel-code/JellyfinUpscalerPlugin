@@ -40,6 +40,10 @@ namespace JellyfinUpscalerPlugin.Services
             !string.IsNullOrWhiteSpace(modelId) && !Retired.Contains(modelId)
             && CategoryOf(modelId) is not ("face_restore" or "face-restore" or "object-detection");
 
+        /// <summary>True without a choice, and for a saved model that no longer exists: its replacement has to fit the hardware.</summary>
+        public static bool IsAuto(string? modelId) =>
+            string.Equals(modelId, "auto", StringComparison.OrdinalIgnoreCase) || !IsUsableUpscaler(modelId);
+
         /// <summary>The model to use and the ones to fall back to, without entries that cannot upscale. Never empty.</summary>
         public static List<string> Chain(string model, string? fallbacks) =>
             (fallbacks ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
