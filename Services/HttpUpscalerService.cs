@@ -102,6 +102,8 @@ namespace JellyfinUpscalerPlugin.Services
             _logger.LogDebug("Health cache invalidated");
         }
 
+        internal Func<PluginConfiguration> Settings { get; set; } = () => Plugin.Instance?.Configuration ?? new PluginConfiguration();
+
         public HttpUpscalerService(ILogger<HttpUpscalerService> logger, IHttpClientFactory? httpClientFactory = null)
         {
             _logger = logger;
@@ -396,6 +398,9 @@ namespace JellyfinUpscalerPlugin.Services
                     imageContent.Headers.ContentType = new MediaTypeHeaderValue("image/png");
                     content.Add(imageContent, "file", "frame.png");
                     content.Add(new StringContent(scale.ToString()), "scale");
+                    // Only the frames of a film come unpacked. The service loads the face model by itself.
+                    var config = Settings();
+                    if (unpacked && config.EnableFaceRestore) content.Add(new StringContent(config.FaceRestoreModel), "faces");
 
                     if (attempt == 0)
                     {

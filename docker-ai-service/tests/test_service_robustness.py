@@ -29,7 +29,7 @@ def test_broken_images_do_not_open_the_circuit(client, main, monkeypatch):
 
 
 def test_a_failing_model_still_opens_it(client, main, monkeypatch):
-    def broken(_):
+    def broken(*_):
         raise RuntimeError("inference failed")
     monkeypatch.setattr(main, "upscale_image", broken)
     for _ in range(main.state.circuit_breaker_threshold):

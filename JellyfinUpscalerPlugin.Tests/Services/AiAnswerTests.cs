@@ -79,6 +79,34 @@ public sealed class AiAnswerTests
             It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Exactly(unpacked ? 0 : 1));
     }
 
+    // The switch for faces was saved and shown, and no film ever went through a face model.
+    [Theory]
+    [InlineData(true, true, "codeformer")]
+    [InlineData(true, false, null)]   // a poster
+    [InlineData(false, true, null)]
+    public async Task Film_frames_name_the_face_model_when_the_switch_is_on(bool on, bool film, string? expected)
+    {
+        var form = "";
+        using var mockHttp = new MockHttpMessageHandler();
+        mockHttp.When("*/upscale").Respond(async request =>
+        {
+            form = await request.Content!.ReadAsStringAsync();
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[] { 1 }) };
+        });
+        using var client = mockHttp.ToHttpClient();
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(client);
+        using var service = new HttpUpscalerService(NullLogger<HttpUpscalerService>.Instance, factory.Object)
+        {
+            Settings = () => new PluginConfiguration { EnableFaceRestore = on, FaceRestoreModel = "codeformer" }
+        };
+
+        await service.UpscaleImageAsync(ImageBytes(), 2, unpacked: film);
+
+        Assert.Equal(expected != null, form.Contains("name=faces"));
+        if (expected != null) Assert.Contains(expected, form);
+    }
+
     [Fact]
     public async Task CancelledCoreRequestNeverProducesFallbackBytes()
     {

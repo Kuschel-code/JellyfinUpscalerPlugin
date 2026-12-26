@@ -31,7 +31,7 @@ async def test_upscale_rejects_oversized_file(client, monkeypatch):
         upload = UploadFile(filename="test.png", file=io.BytesIO(b"x" * 1025))
         try:
             with pytest.raises(HTTPException) as error:
-                await app_module.upscale_endpoint(Request({"type": "http", "headers": []}), upload, 2)
+                await app_module.upscale_endpoint(Request({"type": "http", "headers": []}), upload, 2, "")
         finally:
             await upload.close()
         assert error.value.status_code == 413

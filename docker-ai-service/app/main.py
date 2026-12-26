@@ -2975,18 +2975,11 @@ def _alpha_channel(image_bytes: bytes, height: int, width: int) -> Optional[np.n
     return None if alpha.min() == 255 else alpha
 
 
-def upscale_image(image_bytes: bytes, extension: str = ".png") -> bytes:
+def upscale_image(image_bytes: bytes, extension: str = ".png", faces: bool = False) -> bytes:
     """Upscale an image with the loaded model; `extension` is the format of the answer."""
-    # Snapshot model state under lock for thread-safe dispatch
-    with _model_lock:
-        model_type = state.current_model_type
-        cv_model = state.cv_model
-        has_onnx = state.onnx_session is not None
-        has_ncnn = state.ncnn_upscaler is not None
-        if state.current_model is None:
-            raise ModelNotReadyError("No model loaded")
+    if state.current_model is None:
+        raise ModelNotReadyError("No model loaded")
 
-    # Decode image
     nparr = np.frombuffer(image_bytes, np.uint8)
     img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
@@ -2999,17 +2992,9 @@ def upscale_image(image_bytes: bytes, extension: str = ".png") -> bytes:
     # The models take three channels; without this a transparent logo came back on black.
     alpha = _alpha_channel(image_bytes, h, w)
 
-    if model_type == "opencv" and cv_model is not None:
-        # Upscale using OpenCV DNN Super Resolution
-        result = _opencv_upsample(cv_model, img)
-    elif model_type == "onnx" and has_onnx:
-        # Upscale using ONNX Runtime (Real-ESRGAN)
-        result = upscale_with_onnx(img)
-    elif model_type == "ncnn" and has_ncnn:
-        # Upscale using ncnn-Vulkan
-        result = upscale_with_ncnn(img)
-    else:
-        raise ModelNotReadyError("No model loaded")
+    result = upscale_image_array(img)
+    if faces:
+        result, _ = restore_faces_in_frame(result, source=img)
 
     if alpha is not None:
         alpha = cv2.resize(alpha, (result.shape[1], result.shape[0]), interpolation=cv2.INTER_CUBIC)
@@ -3397,6 +3382,7 @@ def upscale_with_onnx(img: np.ndarray) -> np.ndarray:
 
 _face_cascade_path_cache: Optional[str] = None
 _face_restore_lock = threading.Lock()
+_face_model_loading = asyncio.Lock()
 
 
 def _get_face_detector():
@@ -3528,8 +3514,9 @@ def _feathered_mask(h: int, w: int, feather_ratio: float = 0.12) -> np.ndarray:
     return mask[..., np.newaxis]
 
 
-def restore_faces_in_frame(img: np.ndarray, max_faces: int = 6) -> tuple:
-    """Detect and restore faces in a BGR image.
+def restore_faces_in_frame(img: np.ndarray, max_faces: int = 6, source: Optional[np.ndarray] = None) -> tuple:
+    """Detect and restore faces in a BGR image. In an upscaled frame they are looked for in its
+    small `source`, which takes a fraction of the time.
 
     Returns (output_image, face_count). If no face-restore model is loaded or
     no faces are detected, returns (img, 0) unchanged.
@@ -3537,15 +3524,17 @@ def restore_faces_in_frame(img: np.ndarray, max_faces: int = 6) -> tuple:
     if not state.face_restore_loaded or state.face_restore_session is None:
         return img, 0
 
-    detector = _get_face_detector()
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    # Conservative detection params — avoid too many false positives
-    faces = detector.detectMultiScale(
-        gray,
-        scaleFactor=1.15,
-        minNeighbors=5,
-        minSize=(48, 48)
-    )
+    where = img if source is None else source
+    factor = img.shape[0] / where.shape[0]
+    gray = cv2.cvtColor(where, cv2.COLOR_BGR2GRAY)
+    with _face_restore_lock:  # frames arrive in parallel and share one detector
+        # Conservative detection params — avoid too many false positives
+        faces = _get_face_detector().detectMultiScale(
+            gray,
+            scaleFactor=1.15,
+            minNeighbors=5,
+            minSize=(48, 48)
+        )
     if len(faces) == 0:
         return img, 0
 
@@ -3556,6 +3545,7 @@ def restore_faces_in_frame(img: np.ndarray, max_faces: int = 6) -> tuple:
 
     with _face_restore_lock:
         for (x, y, w, h) in faces:
+            x, y, w, h = (int(v * factor) for v in (x, y, w, h))
             # Expand crop by 20% to include jawline/hair for better context
             pad = int(0.20 * max(w, h))
             x0 = max(0, x - pad); y0 = max(0, y - pad)
@@ -4719,9 +4709,11 @@ async def load_model_endpoint(
 async def upscale_endpoint(
     request: Request,
     file: UploadFile = File(...),
-    scale: int = Form(2)
+    scale: int = Form(2),
+    faces: str = Form("")
 ):
-    """Upscale an image. Scale is determined by the loaded model; the scale parameter is validated for consistency."""
+    """Upscale an image. Scale is determined by the loaded model; the scale parameter is validated for consistency.
+    `faces` names the model that restores the faces in the result."""
     _require_api_token(request)
     _check_circuit_breaker(request)
 
@@ -4737,6 +4729,11 @@ async def upscale_endpoint(
         model_scale = state.cv_model_scale
     if scale != model_scale:
         logger.warning(f"Requested scale={scale} differs from loaded model scale={model_scale}. Using model's native scale={model_scale}.")
+
+    if faces and state.face_restore_model_name != faces:
+        async with _face_model_loading:  # the first frames of a film arrive together
+            if state.face_restore_model_name != faces:
+                await _load_face_model(faces)
 
     # Capture semaphore reference so release always targets the same instance
     # (protects against /config recreating the semaphore mid-request)
@@ -4766,7 +4763,7 @@ async def upscale_endpoint(
         loop = asyncio.get_running_loop()
         # Packing a frame as PNG takes longer than many models, so video jobs ask for BMP.
         kind = "bmp" if "image/bmp" in request.headers.get("accept", "") else "png"
-        result = await loop.run_in_executor(_cpu_executor, upscale_image, image_bytes, f".{kind}")
+        result = await loop.run_in_executor(_cpu_executor, upscale_image, image_bytes, f".{kind}", bool(faces))
 
         duration_ms = (time.time() - start_time) * 1000
         _record_success(model_name, duration_ms)
@@ -5422,28 +5419,31 @@ async def models_cleanup(max_age_days: int = 30, dry_run: bool = True, request: 
 # Feature: Face Restoration (v1.6.1.7 — GFPGAN / CodeFormer)
 # ══════════════════════════════════════════════════════════════════════════════
 
-@app.post("/face-restore/load")
-async def face_restore_load_endpoint(model_name: str = Form("gfpgan-v1.4"), request: Request = None):
-    """Load a face-restore model (GFPGAN or CodeFormer) into memory."""
-    _require_api_token(request)
+async def _load_face_model(model_name: str) -> dict:
+    """Load a face model, download it first if necessary."""
+    loop = asyncio.get_running_loop()
     try:
-        loop = asyncio.get_running_loop()
-        result = await loop.run_in_executor(None, load_face_restore_model, model_name)
-        return result
-    except FileNotFoundError as e:
-        # Auto-download on first load, same pattern as the upscalers
-        logger.info(f"Face-restore model {model_name} not downloaded — auto-downloading...")
-        dl_success = await download_model(model_name)
-        if not dl_success:
-            raise HTTPException(status_code=404, detail=str(e))
-        loop = asyncio.get_running_loop()
-        result = await loop.run_in_executor(None, load_face_restore_model, model_name)
-        return result
+        try:
+            return await loop.run_in_executor(None, load_face_restore_model, model_name)
+        except FileNotFoundError as e:
+            logger.info(f"Face-restore model {model_name} not downloaded — auto-downloading...")
+            if not await download_model(model_name):
+                raise HTTPException(status_code=404, detail=str(e))
+            return await loop.run_in_executor(None, load_face_restore_model, model_name)
+    except HTTPException:
+        raise
     except (ValueError, RuntimeError) as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error(f"Face-restore model load failed: {e}")
         raise HTTPException(status_code=500, detail="Face-restore model load failed")
+
+
+@app.post("/face-restore/load")
+async def face_restore_load_endpoint(model_name: str = Form("gfpgan-v1.4"), request: Request = None):
+    """Load a face-restore model (GFPGAN or CodeFormer) into memory."""
+    _require_api_token(request)
+    return await _load_face_model(model_name)
 
 
 @app.post("/face-restore/unload")

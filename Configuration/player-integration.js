@@ -1764,8 +1764,8 @@
         // ==================================================================
 
         // Everything the auto pane interpolates goes through this. Most of it is
-        // server-generated, but ActiveFilterPreset and FaceRestoreModel are config
-        // strings an admin can set to anything, and they land in innerHTML.
+        // server-generated, but ActiveFilterPreset is a config string an admin
+        // can set to anything, and it lands in innerHTML.
         // Same escape set as _escHtml in configurationpage.html.
         _escapeHtml: function(s) {
             return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
@@ -1902,7 +1902,7 @@
                             '</div>';
                 }
 
-                // 3. Live switches for the four things auto touches. Filters are listed
+                // 3. Live switches for the three things auto touches. Filters are listed
                 //    but deliberately described as a suggestion: v1.8.3.14 stopped auto
                 //    overwriting a preset the user picked, and this text must not
                 //    promise otherwise.
@@ -1913,9 +1913,6 @@
                                 ? 'Your preset: ' + esc(cfg.ActiveFilterPreset) + ' — auto only suggests, never overwrites'
                                 : 'Auto may suggest a look for this content',
                             cfg.EnableVideoFilters === true, false);
-                html += PlayerIntegration._autoRow('face', 'Face restoration',
-                            esc(cfg.FaceRestoreModel || 'gfpgan-v1.4') + ' — sharpens faces, costs extra time per frame',
-                            cfg.EnableFaceRestore === true, false);
                 html += PlayerIntegration._autoRow('realtime', 'Real-time upscaling',
                             'Upscale during playback instead of only in batch jobs',
                             cfg.EnableRealtimeUpscaling !== false, false);
@@ -1946,7 +1943,6 @@
             var map = {
                 master: 'EnableAutoModelSelection',
                 filters: 'EnableVideoFilters',
-                face: 'EnableFaceRestore',
                 realtime: 'EnableRealtimeUpscaling',
                 mask: 'EnableObjectMasking'
             };
@@ -1963,7 +1959,7 @@
                     PlayerIntegration.showPlayerNotification(
                         (key === 'master' ? 'Auto mode' :
                          key === 'filters' ? 'Video filters' :
-                         key === 'face' ? 'Face restoration' : key === 'mask' ? 'Object masking' : 'Real-time upscaling') +
+                         key === 'mask' ? 'Object masking' : 'Real-time upscaling') +
                         (next ? ' on' : ' off'), 'info');
 
                     // Real-time upscaling reads its config when the loop starts, so a

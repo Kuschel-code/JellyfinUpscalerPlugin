@@ -48,3 +48,50 @@ def test_restore_faces_without_model_is_a_noop(client):
     assert count == 0
     assert out is img          # early return hands back the same object
     assert np.array_equal(img, before)  # and never mutated it
+
+
+# The plugin's switch for faces once did nothing for films: only a test photo went through it.
+def _film_frame(client, monkeypatch, **form):
+    from app import main
+    calls = []
+
+    def load(name):
+        if name == "broken":
+            raise ValueError("Unknown face-restore model")
+        calls.append(f"load {name}")
+        main.state.face_restore_model_name = name
+
+    def restore(img, source=None, **_):
+        calls.append(f"faces of {source.shape[0]} in {img.shape[0]}")
+        return img, 1
+
+    monkeypatch.setattr(main, "_require_api_token", lambda *_: None)
+    monkeypatch.setattr(main, "load_face_restore_model", load)
+    monkeypatch.setattr(main, "restore_faces_in_frame", restore)
+    monkeypatch.setattr(main, "upscale_image_array", lambda source: np.zeros((40, 40, 3), np.uint8))
+    monkeypatch.setattr(main, "_alpha_channel", lambda *_: None)
+    monkeypatch.setattr(main.state, "face_restore_model_name", None)
+    monkeypatch.setattr(main.state, "current_model", "fsrcnn-x2")
+    monkeypatch.setattr(main.state, "current_model_type", "opencv")
+    monkeypatch.setattr(main.state, "cv_model", object())
+    monkeypatch.setattr(main.cv2, "imdecode", lambda *_: np.zeros((20, 20, 3), np.uint8))
+    monkeypatch.setattr(main.cv2, "imencode", lambda kind, img: (True, np.zeros(3, np.uint8)))
+    with client:
+        answers = [client.post("/upscale", files={"file": ("f.bmp", b"x")}, data=form) for _ in range(2)]
+    return calls, answers
+
+
+def test_faces_of_a_film_are_restored_and_the_model_is_loaded_once(client, monkeypatch):
+    calls, answers = _film_frame(client, monkeypatch, faces="gfpgan-v1.4")
+    assert [a.status_code for a in answers] == [200, 200]
+    assert calls == ["load gfpgan-v1.4"] + ["faces of 20 in 40"] * 2
+
+
+def test_without_the_switch_no_face_is_touched(client, monkeypatch):
+    calls, answers = _film_frame(client, monkeypatch)
+    assert answers[0].status_code == 200 and calls == []
+
+
+def test_a_face_model_that_does_not_load_ends_the_job_with_its_reason(client, monkeypatch):
+    calls, answers = _film_frame(client, monkeypatch, faces="broken")
+    assert answers[0].status_code == 400 and "Unknown face-restore model" in answers[0].text

@@ -580,12 +580,12 @@
                 <div class="upscaler-card">
                     <h3>AI Face Restoration</h3>
                     <div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:0.7rem;">
-                        Restore heavily degraded faces in old or low-quality video using GFPGAN or CodeFormer.
-                        Faces are detected via OpenCV, cropped to 512×512, restored with the chosen model, and feather-blended back.
+                        Repairs the faces in old films with a second model. Counts for films from the library, not for HDR and
+                        not during playback. It takes much longer and needs a graphics card. Try it on one picture first.
                     </div>
 
                     <div class="checkboxContainer" style="margin-bottom:0.6rem;">
-                        <label><input type="checkbox" id="EnableFaceRestore" /> Enable Face Restoration</label>
+                        <label><input type="checkbox" id="EnableFaceRestore" /> Restore faces in upscaled films</label>
                     </div>
 
                     <div id="face-restore-options" style="opacity:0.5;pointer-events:none;">
