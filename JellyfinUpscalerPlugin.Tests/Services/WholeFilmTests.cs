@@ -269,6 +269,18 @@ public sealed class WholeFilmTests : IDisposable
     }
 
     [FilmFact]
+    public async Task A_preview_of_a_film_of_a_few_seconds_has_a_picture()
+    {
+        // Ten seconds into a film of two seconds there is nothing, and the comparison answered "Internal server error".
+        var film = await Film("film.mkv", "-f lavfi -i color=red:s=64x48:d=2");
+        foreach (var length in new long?[] { TimeSpan.FromSeconds(2).Ticks, null })
+        {
+            using var frame = Image.Load<Rgb24>(await _processor.ExtractSingleFrameAsync(film, VideoProcessor.PreviewPosition(length), null, default));
+            Assert.Equal(64, frame.Width);
+        }
+    }
+
+    [FilmFact]
     public async Task One_frame_can_be_taken_out_with_a_filter()
     {
         var film = await Film("film.mkv", "-f lavfi -i color=red:s=64x48:d=2");

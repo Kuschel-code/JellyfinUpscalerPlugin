@@ -164,8 +164,8 @@ namespace JellyfinUpscalerPlugin.Services
             "strong-gpu" => "strong GPU",
             "mid-gpu" => "GPU",
             "igpu" => "integrated GPU",
-            "strong-cpu" => "multi-core CPU (no GPU)",
-            "weak-cpu" => "weak CPU (no GPU)",
+            "strong-cpu" => "multi-core processor",
+            "weak-cpu" => "slow processor or older graphics",
             _ => "unknown hardware",
         };
     }

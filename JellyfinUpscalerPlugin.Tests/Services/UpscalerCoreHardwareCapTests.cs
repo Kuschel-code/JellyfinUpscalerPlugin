@@ -87,9 +87,9 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             capped.Model.Should().NotBe(uncapped, "the uncapped pick is heavier than a weak CPU allows");
             capped.SubstitutedFrom.Should().Be(uncapped, "the UI shows what the heuristic actually wanted");
             capped.SubstitutionReason.Should().Contain("too heavy");
-            capped.SubstitutionReason.Should().Contain("weak CPU (no GPU)",
+            capped.SubstitutionReason.Should().Contain("slow processor or older graphics",
                 "a bare model id tells the user nothing about why their machine got something else");
-            capped.Signals.Should().Contain(s => s.StartsWith("Hardware: weak CPU"));
+            capped.Signals.Should().Contain(s => s.StartsWith("Hardware: slow processor"));
         }
 
         [Fact]
@@ -186,7 +186,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
                     genres: genres, width: 640, height: 480, isBatch: true, forceAuto: true);
 
                 pick.Model.Should().Be("fsrcnn-x2");
-                pick.SubstitutionReason.Should().Contain("weak CPU");
+                pick.SubstitutionReason.Should().Contain("slow processor");
             }
         }
 

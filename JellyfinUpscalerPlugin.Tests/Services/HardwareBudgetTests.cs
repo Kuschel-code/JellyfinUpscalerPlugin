@@ -124,7 +124,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         }
 
         [Theory]
-        [InlineData("weak-cpu", "weak CPU (no GPU)")]
+        [InlineData("weak-cpu", "slow processor or older graphics")]
         [InlineData("strong-gpu", "strong GPU")]
         [InlineData("", "unknown hardware")]
         public void DescribeTier_produces_text_fit_for_the_UI(string tier, string expected)

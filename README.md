@@ -54,7 +54,7 @@ What it needs: Jellyfin 12, and for everything except the browser modes the AI s
 
 ## Screenshots
 
-From a test server that calculates on the processor, with synthetic test films. Click a picture to enlarge it.
+From a test server with Intel HD Graphics 530 and synthetic test films. Click a picture to enlarge it.
 
 <table>
   <tr>

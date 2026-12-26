@@ -62,6 +62,9 @@ namespace JellyfinUpscalerPlugin.Services
         internal bool ServerKnowsFFmpeg =>
             !string.IsNullOrEmpty(_mediaEncoder.EncoderPath) && !string.IsNullOrEmpty(_mediaEncoder.ProbePath);
 
+        /// <summary>Where a preview takes its frame: behind the opening, but always inside the film.</summary>
+        public static TimeSpan PreviewPosition(long? runTimeTicks) => TimeSpan.FromTicks((runTimeTicks ?? 0) / 10);
+
         /// <summary>One frame of a film as PNG, optionally with ffmpeg filters applied.</summary>
         public Task<byte[]> ExtractSingleFrameAsync(string videoPath, TimeSpan position, string? filter, CancellationToken cancellationToken)
         {

@@ -982,14 +982,7 @@ namespace JellyfinUpscalerPlugin.Controllers
 
                 _logger.LogInformation("Comparison: extracting frame from {Path}", videoPath);
 
-                // Determine seek position (~10% into video, fallback to 10s)
-                var seekPosition = TimeSpan.FromSeconds(10);
-                if (mediaSource?.RunTimeTicks != null)
-                {
-                    var totalSeconds = TimeSpan.FromTicks(mediaSource.RunTimeTicks.Value).TotalSeconds;
-                    if (totalSeconds > 30)
-                        seekPosition = TimeSpan.FromSeconds(totalSeconds * 0.10);
-                }
+                var seekPosition = VideoProcessor.PreviewPosition(mediaSource?.RunTimeTicks);
 
                 // Extract frame using direct FFmpeg call with the resolved path
                 byte[] originalImageBytes = await _videoProcessor.ExtractSingleFrameAsync(videoPath, seekPosition, null, cancellationToken);
@@ -2463,14 +2456,7 @@ namespace JellyfinUpscalerPlugin.Controllers
                 if (string.IsNullOrEmpty(videoPath))
                     return BadRequest(new { message = "No video path — select a movie or episode, not a library folder" });
 
-                // Seek to ~10% of runtime, fallback to 10s
-                var seekPosition = TimeSpan.FromSeconds(10);
-                if (mediaSource?.RunTimeTicks != null)
-                {
-                    var totalSeconds = TimeSpan.FromTicks(mediaSource.RunTimeTicks.Value).TotalSeconds;
-                    if (totalSeconds > 30)
-                        seekPosition = TimeSpan.FromSeconds(totalSeconds * 0.10);
-                }
+                var seekPosition = VideoProcessor.PreviewPosition(mediaSource?.RunTimeTicks);
 
                 var filterService = new VideoFilterService();
                 var filterChain = filterService.GetPresetFilters(preset);
