@@ -2,12 +2,20 @@
   {
     "guid": "f87f700e-679d-43e6-9c7c-b3a410dc3f22",
     "name": "AI Upscaler Plugin",
-    "description": "AI-powered video upscaling plugin with Docker microservice architecture. Features automated hardware benchmarking, intelligent fallback system, pre-processing cache, and sidebar integration.",
+    "description": "Upscales films of your libraries with an AI service on your own hardware and writes the result next to the original, which is never changed. In the browser it also sharpens during playback, without a server. Automatic mode picks a model that fits the film and the hardware. Works with NVIDIA, Intel and AMD graphics or the processor, in Docker or as a program on Windows, Mac and Linux.",
     "imageUrl": "https://raw.githubusercontent.com/Kuschel-code/JellyfinUpscalerPlugin/main/thumb.png",
-    "overview": "Revolutionary AI upscaling plugin with Docker-based AI processing. Eliminates native DLL conflicts. Features comparison view, TV remote optimization, and sidebar integration.",
+    "overview": "Makes films and series sharper with AI, in advance or while you watch.",
     "owner": "Kuschel-code",
     "category": "Video Enhancement",
     "versions": [
+      {
+        "version": "1.8.3.44",
+        "changelog": "v1.8.3.44: Films run straight from ffmpeg through the AI into the new file and need no temporary space any more. Automatic mode also decides for the nightly scan, looks at the hardware and says why it chose a model. New from the alpha: setup check, comparison of ten seconds in motion, own model and quality for each library, Smart Night Mode, and the AI service without Docker on Windows, Mac and Linux. Fixed: Restore faces and Quality have an effect on films. A film is done only once, new files appear in Jellyfin at once, failed and waiting jobs stay in the list with their reason, and a job stops instead of writing a film that was only enlarged. Docker: the container finds the group of the graphics card and the owner of its folders itself. Remove user: and group_add: from your compose file, then run docker compose pull and docker compose up -d. Removed, because it had no effect or no working download: multi-frame models, frame interpolation, quality metrics, grain management, the pre-processing cache and 22 models. Saved settings are kept. Requires Jellyfin 12.0 or newer. Tested on Linux with the processor and Intel HD Graphics. NVIDIA, AMD, Intel Arc, HDR on a screen and TV apps were not available for testing.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.8.3.44/JellyfinUpscalerPlugin-1.8.3.44.zip",
+        "checksum": "bf6f3470dd575fd4ce13a2defeab8215",
+        "timestamp": "2026-12-26T03:52:24Z"
+      },
       {
         "version": "1.8.3.43",
         "changelog": "v1.8.3.43: Fixes for upscaled videos, the queue and access rights. Upscaled videos keep their colours (they were converted with the wrong matrix and not tagged, so HD looked shifted), their audio sync, aspect ratio, rotation, all audio tracks and subtitles. A failed or cancelled job no longer deletes an earlier result. With Persist queue across restarts turned on (it is off by default), the queue now really continues after a server restart. Security: starting and cancelling jobs, listing jobs and reading frames from library items now require an administrator; any signed-in user could do that before. API scripts that use a viewer account need an administrator's key. Saving while the AI service is offline keeps the selected model, settings export and import are complete, and the copy output codec, which stored PNG frames, is replaced by libx264. The plugin works with the current AI service container; fixes in the service itself come with the 1.8.3.43 Docker images, which are published separately. Alpha testers: this update replaces the alpha and does not contain its setup wizard, video comparison, library profiles or night mode. Requires Jellyfin 12.0 or newer. GPU, HDR and TV app playback remain unverified.",
@@ -569,22 +577,6 @@
         "timestamp": "2026-04-16T18:45:00.000Z"
       },
       {
-        "version": "1.5.6.0",
-        "changelog": "v1.5.6.0: RequiresElevation on 8 admin endpoints, per-user rate limiting (10 req/min), Lanczos2 WebGL shader, Test Upscale button, Docker healthcheck, IPv4-mapped IPv6 SSRF fix, semaphore deadlock fix.",
-        "targetAbi": "10.11.0.0",
-        "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.5.6.0/JellyfinUpscalerPlugin-v1.5.6.0.zip",
-        "checksum": "cc54d960fa74455964cc51966a78c1ece533fdd849f653b98ce4683e3aececcc",
-        "timestamp": "2026-04-12T22:30:00.000Z"
-      },
-      {
-        "version": "1.5.5.4",
-        "changelog": "v1.5.5.4: 5 new configurable features (Quality Metrics PSNR/SSIM, Face Enhancement GFPGAN, Film Grain Management, Custom ONNX Model Upload, OpenAPI Docs) + dashboard UI + deep security hardening.",
-        "targetAbi": "10.11.0.0",
-        "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.5.5.4/JellyfinUpscalerPlugin-v1.5.5.4.zip",
-        "checksum": "2e3c7ec9337c08c523e31e66f5e376bc",
-        "timestamp": "2026-03-28T12:00:00.000Z"
-      },
-      {
         "version": "1.5.5.0",
         "changelog": "v1.5.5.0: Critical bug fixes — circuit breaker half-open bypass, ncnn CHW/HWC reshape, audio passthrough, max_concurrent=0 deadlock, health endpoint accuracy.",
         "targetAbi": "10.11.0.0",
@@ -599,14 +591,6 @@
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.5.4.4/JellyfinUpscalerPlugin-v1.5.4.4.zip",
         "checksum": "953e6f80eddafbf5dc14a099a7bf9d13",
         "timestamp": "2026-03-26T18:00:00.000Z"
-      },
-      {
-        "version": "1.5.4.3",
-        "changelog": "v1.5.4.3: Fix bench buttons — auto-download models on load, forward Docker error codes, consistent API response format.",
-        "targetAbi": "10.11.0.0",
-        "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.5.4.3/JellyfinUpscalerPlugin-v1.5.4.3.zip",
-        "checksum": "b03fe049316dcf5ab67a8fff9b37ed21",
-        "timestamp": "2026-03-26T12:00:00.000Z"
       },
       {
         "version": "1.5.4.2",
@@ -673,22 +657,6 @@
         "timestamp": "2026-03-18T23:00:00.000Z"
       },
       {
-        "version": "1.5.2.8",
-        "changelog": "v1.5.2.8: Fix API route mismatch (503 errors on all buttons), config page rebuild (Jellyfin 10.11+), horizontal tabs + collapsible sections, 15+ bug fixes, dark theme. Fixes #39 #36 #48.",
-        "targetAbi": "10.11.0.0",
-        "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.5.2.8/JellyfinUpscalerPlugin-v1.5.2.8.zip",
-        "checksum": "fafdb76b5a555ce7a719c8d4a8353a9f",
-        "timestamp": "2026-03-18T20:47:43.000Z"
-      },
-      {
-        "version": "1.5.2.7",
-        "changelog": "v1.5.2.7: Docker fixes (TensorRT/CUDA fallback, Intel OpenVINO GPU, multi-GPU selection), premium sidebar dashboard redesign, player button MutationObserver, health caching, retry logic.",
-        "targetAbi": "10.11.0.0",
-        "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.5.2.7/JellyfinUpscalerPlugin-v1.5.2.7.zip",
-        "checksum": "4bdd8a251311794777e3a52abac8b938",
-        "timestamp": "2026-03-15T22:11:17.000Z"
-      },
-      {
         "version": "1.5.2.6",
         "changelog": "v1.5.2.6: Fixed notification spam, forced English UI, dark theme input fields, XSS security fixes, settings export/import visible, checkbox fix.",
         "targetAbi": "10.11.0.0",
@@ -745,14 +713,6 @@
         "timestamp": "2026-01-31T19:15:15.000Z"
       },
       {
-        "version": "1.5.0.0",
-        "changelog": "v1.5.0.0: Docker Microservice Architecture - Eliminates native DLL conflicts. AI processing via external Docker container.",
-        "targetAbi": "10.11.0.0",
-        "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.5.0.0/JellyfinUpscalerPlugin-v1.5.0.0.zip",
-        "checksum": "18a0c858309da94a6662b3b03cd9e36d",
-        "timestamp": "2026-01-31T17:40:00.000Z"
-      },
-      {
         "version": "1.4.9.4",
         "changelog": "v1.4.9.4: Final Release - Settings Page Fix, Cross-Platform Support, Complete DI Registration.",
         "targetAbi": "10.11.0.0",
@@ -767,14 +727,6 @@
         "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.4.9.3/JellyfinUpscalerPlugin-v1.4.9.3.zip",
         "checksum": "366344f460f2f9c8e3dbe7b011ac0e4f",
         "timestamp": "2026-01-22T13:45:00.000Z"
-      },
-      {
-        "version": "1.4.9.2",
-        "changelog": "v1.4.9.2: Critical Update. Implemented Real AI Upscaling with ONNX Runtime, Fixed Dependency Injection crashes, Added Model Manager, and Hardware Benchmarking.",
-        "targetAbi": "10.11.0.0",
-        "sourceUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/download/v1.4.9.2/JellyfinUpscalerPlugin-v1.4.9.2.zip",
-        "checksum": "9a8d0f32a1a97f9944ff087f83546381",
-        "timestamp": "2026-01-22T13:30:00.000Z"
       },
       {
         "version": "1.4.9.1",
