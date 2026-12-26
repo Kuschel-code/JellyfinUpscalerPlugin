@@ -16,8 +16,8 @@ jobs:
       # as in build.yml: fork PRs get no secrets and build Debug; Release needs the Six Labors key
       BUILD_CONFIG: ${{ github.event.pull_request.head.repo.fork && 'Debug' || 'Release' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: '10.0.x'
       - name: Publish and package the exact runtime payload
@@ -44,8 +44,8 @@ jobs:
     # clean and only crashes at runtime. Phantom id references fail this job.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.11'
       - name: Check querySelector/getElementById ids against defined ids
@@ -58,7 +58,7 @@ jobs:
     # v1.7.2. This job runs the sync script and fails if it produced a diff.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Run sync-site-topbar-versions
         run: pwsh Scripts/sync-site-topbar-versions.ps1
       - name: Assert no drift remains

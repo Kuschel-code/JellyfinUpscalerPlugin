@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question or problem? Ask the website first
+    url: https://kuschel-code.github.io/JellyfinUpscalerPlugin/
+    about: Paste your log and get the cause and the steps, in English or German.
+  - name: Ideas
+    url: https://github.com/Kuschel-code/JellyfinUpscalerPlugin/discussions/categories/ideas
+    about: Suggest a function or vote for one.
+  - name: Report a security problem in private
+    url: https://github.com/Kuschel-code/JellyfinUpscalerPlugin/security/advisories/new
+    about: Please do not open a public issue for it.
