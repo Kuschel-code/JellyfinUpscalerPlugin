@@ -4469,7 +4469,7 @@ async def doctor():
     if not state.current_model:
         checks.append({"check": "model_smoke", "status": "warn",
                        "detail": "no model loaded yet — load a model to run a smoke test",
-                       "fix": "Load a model (POST /models/load or pick one in the UI), then re-run /doctor."})
+                       "fix": "Load a model on the Models page, then check again."})
     else:
         try:
             loop = asyncio.get_running_loop()

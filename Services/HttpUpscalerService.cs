@@ -489,6 +489,16 @@ namespace JellyfinUpscalerPlugin.Services
             => PostModelRequestAsync(GetClient(), "/models/load", cancellationToken, ("model_name", modelName),
                 ("use_gpu", useGpu ? "true" : "false"), ("gpu_device_id", gpuDeviceId.ToString(CultureInfo.InvariantCulture)));
 
+        /// <summary>
+        /// Download the face model before a film needs it: a frame may take two minutes, the first
+        /// download of 340 MB can take longer. Returns null when it is there or not wanted.
+        /// </summary>
+        public async Task<string?> PrepareFaceModelAsync(CancellationToken cancellationToken)
+        {
+            var config = Settings();
+            return config.EnableFaceRestore ? await DownloadModelAsync(config.FaceRestoreModel, cancellationToken) : null;
+        }
+
         /// <summary>Post a model request and repeat it once after a transient error.</summary>
         private async Task<string?> PostModelRequestAsync(HttpClient client, string path, CancellationToken cancellationToken,
             params (string Name, string Value)[] fields)

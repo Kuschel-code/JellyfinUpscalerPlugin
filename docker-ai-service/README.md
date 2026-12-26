@@ -8,13 +8,13 @@ The plugin runs in Jellyfin, the AI models run in this container. It upscales si
 
 | Hardware | Tag | Version pin | Architectures |
 |---|---|---|---|
-| NVIDIA (CUDA) | `docker7` | `v1.8.3.43` | amd64 |
-| Intel Arc, Iris, UHD and HD Graphics (OpenVINO) | `docker7-intel` | `v1.8.3.43-intel` | amd64 |
-| AMD Radeon RX 6000 and newer (ROCm) | `docker7-amd` | `v1.8.3.43-amd` | amd64 |
-| Older AMD cards and other GPUs with a Vulkan driver (ncnn) | `docker7-vulkan` | `v1.8.3.43-vulkan` | amd64, arm64 |
-| No GPU | `docker7-cpu` | `v1.8.3.43-cpu` | amd64, arm64 |
-| Apple Silicon. Docker cannot use the Apple GPU, so this runs on the CPU | `docker7-apple` | `v1.8.3.43-apple` | amd64, arm64 |
-| No GPU, also converts `.pth` models to ONNX | `docker7-converter` | `v1.8.3.43-converter` | amd64 |
+| NVIDIA (CUDA) | `docker7` | `v1.8.3.44` | amd64 |
+| Intel Arc, Iris, UHD and HD Graphics (OpenVINO) | `docker7-intel` | `v1.8.3.44-intel` | amd64 |
+| AMD Radeon RX 6000 and newer (ROCm) | `docker7-amd` | `v1.8.3.44-amd` | amd64 |
+| Older AMD cards and other GPUs with a Vulkan driver (ncnn) | `docker7-vulkan` | `v1.8.3.44-vulkan` | amd64, arm64 |
+| No GPU | `docker7-cpu` | `v1.8.3.44-cpu` | amd64, arm64 |
+| Apple Silicon. Docker cannot use the Apple GPU, so this runs on the CPU | `docker7-apple` | `v1.8.3.44-apple` | amd64, arm64 |
+| No GPU, also converts `.pth` models to ONNX | `docker7-converter` | `v1.8.3.44-converter` | amd64 |
 
 All tags belong to `kuscheltier/jellyfin-ai-upscaler`. Tags that start with `rc-` are test builds.
 

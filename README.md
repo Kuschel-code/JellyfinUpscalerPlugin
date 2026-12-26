@@ -33,7 +33,7 @@ Makes films and series sharper with AI. Either in advance: the server writes a l
 <table>
   <tr><th align="left">Version</th><th align="left">Installation</th></tr>
   <tr>
-    <td><strong>Latest version</strong><br><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/latest">v1.8.3.43</a></td>
+    <td><strong>Latest version</strong><br><a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/latest">v1.8.3.44</a></td>
     <td><a href="#installation"><strong>Installation guide</strong></a> · <a href="https://github.com/Kuschel-code/JellyfinUpscalerPlugin/releases/latest">Release notes</a><br>For Jellyfin 12. Install it from the Jellyfin catalog to get updates.</td>
   </tr>
 <!-- latest-plugin:start -->
@@ -124,7 +124,7 @@ For a graphics card change the tag and add its line, see [Docker image tags](#do
 | Mac (processor only) | `docker7-apple` | |
 | Turns `.pth` models into ONNX | `docker7-converter` | |
 
-These tags always point to the newest release. A fixed version looks like `v1.8.3.43` for NVIDIA and `v1.8.3.43-intel` for the others. All settings are in the [guide of the AI service](docker-ai-service/README.md), sizes in [image details](docs/DOCKER-IMAGES.md).
+These tags always point to the newest release. A fixed version looks like `v1.8.3.44` for NVIDIA and `v1.8.3.44-intel` for the others. All settings are in the [guide of the AI service](docker-ai-service/README.md), sizes in [image details](docs/DOCKER-IMAGES.md).
 
 ## AI models
 
@@ -148,12 +148,12 @@ Everything works with the defaults. The [settings page](https://kuschel-code.git
 
 ## How it works
 
-**Stable source on main** · v1.8.3.43
+**Stable source on main** · v1.8.3.44
 
 ```text
 ┌──────────────────────────────────┐            ┌──────────────────────────────────┐
 │  Jellyfin server                 │  one frame │  AI service, port 5000           │
-│  AI Upscaler Plugin v1.8.3.43    │ ─────────▶ │  Python, ONNX Runtime, OpenCV    │
+│  AI Upscaler Plugin v1.8.3.44    │ ─────────▶ │  Python, ONNX Runtime, OpenCV    │
 │  scan, queue, ffmpeg, player     │ ◀───────── │  NVIDIA, Intel, AMD or processor │
 └──────────────────────────────────┘   larger   └──────────────────────────────────┘
 ```

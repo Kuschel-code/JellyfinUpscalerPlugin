@@ -384,7 +384,7 @@ namespace JellyfinUpscalerPlugin
         // ── Version Tracking ─────────────────────────────────────────────
 
         /// <summary>Current plugin version string for webhook payloads and diagnostics.</summary>
-        public string PluginVersion { get; set; } = "1.8.3.43";
+        public string PluginVersion { get; set; } = "1.8.3.44";
     }
 
     /// <summary>Empty fields use the general setting; the model "auto" picks one per film.</summary>

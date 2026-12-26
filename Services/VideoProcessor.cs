@@ -142,6 +142,8 @@ namespace JellyfinUpscalerPlugin.Services
                 var (model, modelError) = await _httpUpscalerService.EnsureAnyModelAsync(chain, cts.Token);
                 // Without a model every /upscale is refused, so the job could never complete (#70/#72).
                 if (model == null) throw new InvalidOperationException($"No AI model could be loaded ({modelError})");
+                if (!info.IsHDR && await _httpUpscalerService.PrepareFaceModelAsync(cts.Token) is { } faceError)
+                    throw new InvalidOperationException($"The model for faces could not be loaded ({faceError})");
                 job.OptimizedOptions.Model = model;
                 ModelScale.ApplyNativeScale(job.OptimizedOptions);
 

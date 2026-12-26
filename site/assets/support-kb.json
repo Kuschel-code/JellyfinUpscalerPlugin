@@ -1,5 +1,5 @@
 {
-  "version": "1.8.3.43",
+  "version": "1.8.3.44",
   "updated": "2026-12-26",
   "repo": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin",
   "newIssueUrl": "https://github.com/Kuschel-code/JellyfinUpscalerPlugin/issues/new",
@@ -470,7 +470,7 @@
         "manifest unknown",
         "not found tag"
       ],
-      "answer": "`kuscheltier/jellyfin-ai-upscaler:<tag>`:\n- **NVIDIA:** `docker7`\n- **Intel graphics and Arc:** `docker7-intel`\n- **AMD RX 6000 and newer:** `docker7-amd` (about 8 GB)\n- **Older AMD, or if ROCm fails:** `docker7-vulkan`\n- **No graphics card:** `docker7-cpu`\n- **Mac:** `docker7-apple` (processor only)\n- **To convert .pth models:** `docker7-converter`\n\nUpdate: `docker compose pull`, then `docker compose up -d`. Models and settings stay in their volumes. A fixed version looks like `v1.8.3.43-intel`, for NVIDIA `v1.8.3.43`. The tags docker4, docker5 and docker6 no longer exist."
+      "answer": "`kuscheltier/jellyfin-ai-upscaler:<tag>`:\n- **NVIDIA:** `docker7`\n- **Intel graphics and Arc:** `docker7-intel`\n- **AMD RX 6000 and newer:** `docker7-amd` (about 8 GB)\n- **Older AMD, or if ROCm fails:** `docker7-vulkan`\n- **No graphics card:** `docker7-cpu`\n- **Mac:** `docker7-apple` (processor only)\n- **To convert .pth models:** `docker7-converter`\n\nUpdate: `docker compose pull`, then `docker compose up -d`. Models and settings stay in their volumes. A fixed version looks like `v1.8.3.44-intel`, for NVIDIA `v1.8.3.44`. The tags docker4, docker5 and docker6 no longer exist."
     },
     {
       "id": "getting-started",

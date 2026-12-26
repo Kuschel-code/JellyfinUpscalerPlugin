@@ -118,3 +118,21 @@ test('a library keeps its own model, and clearing both fields removes it', async
   rows[0].emit('change');
   assert.equal(JSON.stringify([...page._scanProfiles.values()]), JSON.stringify([{ LibraryId: 'bb22', Model: 'auto', QualityLevel: 'high' }]));
 });
+
+test('every point the service checks has a readable name', () => {
+  const read = (file) => require('node:fs').readFileSync(require('node:path').join(__dirname, '..', file), 'utf8');
+  const names = read('Configuration/configurationpage.html').match(/var CHECK_NAMES = \{([\s\S]*?)\};/)[1];
+  const checks = [...new Set([...read('docker-ai-service/app/main.py').matchAll(/"check": "([a-z_]+)"/g)].map((m) => m[1]))];
+  assert.ok(checks.length > 6);
+  assert.deepEqual(checks.filter((id) => !names.includes(id + ':')), []);
+});
+
+test('the status line follows the mode as soon as it is known or changed', async () => {
+  // The list of jobs was drawn before the settings arrived and then said "Custom mode" for a while.
+  const { b, $ } = await opened({ CONFIG: { EnableAutoModelSelection: true }, 'Upscaler/jobs': { success: true, jobs: [] } });
+  assert.match($('activity-strip').innerHTML, /Auto mode active/);
+  $('DashboardAutoMode').checked = false;
+  $('DashboardAutoMode').emit('change');
+  await b.settle();
+  assert.match($('activity-strip').innerHTML, /Custom mode/);
+});

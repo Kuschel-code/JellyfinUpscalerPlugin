@@ -107,6 +107,33 @@ public sealed class AiAnswerTests
         if (expected != null) Assert.Contains(expected, form);
     }
 
+    // The first frame used to wait for the 340 MB of the face model, and a slow line took longer than
+    // the two minutes a frame may take: the first film failed.
+    [Theory]
+    [InlineData(true, "gfpgan-v1.4")]
+    [InlineData(false, null)]
+    public async Task The_face_model_is_downloaded_before_the_first_frame_with_the_patient_client(bool on, string? expected)
+    {
+        var form = "";
+        using var mockHttp = new MockHttpMessageHandler();
+        mockHttp.When("*/models/download").Respond(async request =>
+        {
+            form = await request.Content!.ReadAsStringAsync();
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        using var client = mockHttp.ToHttpClient();
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient("AiUpscalerDownload")).Returns(client);
+        using var service = new HttpUpscalerService(NullLogger<HttpUpscalerService>.Instance, factory.Object)
+        {
+            Settings = () => new PluginConfiguration { EnableFaceRestore = on, FaceRestoreModel = "gfpgan-v1.4" }
+        };
+
+        Assert.Null(await service.PrepareFaceModelAsync(CancellationToken.None));
+
+        Assert.Equal(expected != null, form.Contains("gfpgan-v1.4"));
+    }
+
     [Fact]
     public async Task CancelledCoreRequestNeverProducesFallbackBytes()
     {

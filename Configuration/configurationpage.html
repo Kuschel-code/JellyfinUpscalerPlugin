@@ -279,7 +279,7 @@
             <!-- Header -->
             <div class="upscaler-header">
                 <h1><span class="material-icons upscaler-logo" aria-hidden="true">auto_awesome</span>AI Upscaler Plugin <span id="service-badge" class="status-pill status-pill--checking">Checking...</span></h1>
-                <div class="upscaler-header-meta">v1.8.3.43 &middot; AI Upscaling + Filters + Face Restore</div>
+                <div class="upscaler-header-meta">v1.8.3.44 &middot; AI Upscaling + Filters + Face Restore</div>
             </div>
 
             <!-- Tab bar: plain buttons, so keyboards and TV remotes can reach every tab -->
@@ -1580,7 +1580,7 @@
         var CHECK_NAMES = {
             backend: 'Kind of service', gpu_provider_active: 'Graphics card in use', device_passthrough: 'Card reaches the service',
             gpu_device_access: 'Permission for the card', onnx_provider_pkg: 'GPU software of the image',
-            rocm_provider_loadable: 'AMD ROCm', storage: 'Storage for models'
+            rocm_provider_loadable: 'AMD ROCm', storage: 'Storage for models', api_token: 'Secret (API token)', model_smoke: 'Test calculation'
         };
         var CHECK_SIGNS = { ok: ['✓', 'var(--success)'], warn: ['!', 'var(--warning)'], fail: ['✗', 'var(--danger)'] };
 
@@ -1735,6 +1735,8 @@
             var lbl = page.querySelector('#dashboard-mode-label');
             var desc = page.querySelector('#dashboard-mode-desc');
             if (lbl) lbl.textContent = isAuto ? 'Auto' : 'Custom';
+            // The jobs often arrive before the settings do.
+            if (_lastJobs) renderActivityStrip(page, _lastJobs);
             // v1.8.3.14 - this used to say the pick came "from your benchmarks", which it
             // never did: the resolver reads genres, resolution, job type and (new) the
             // hardware class the AI service reports. Benchmarks are a separate tool.
@@ -1802,7 +1804,9 @@
         }
         // v1.8.3.13 - activity strip: joins job phase, progress, model and the auto
         // reason into ONE sentence. No new data sources, only assembly.
+        var _lastJobs = null;
         function renderActivityStrip(page, jobs) {
+            _lastJobs = jobs || [];
             var el = page.querySelector('#activity-strip');
             if (!el) return;
             var running = (jobs || []).filter(function(j) { return j.status === 'Processing' || j.status === 'Starting'; });
@@ -2827,7 +2831,7 @@
 
                 var libHidden = page.querySelector('#EnabledLibraryIds');
                 if (libHidden) config.EnabledLibraryIds = libHidden.value || '';
-                config.PluginVersion = '1.8.3.43';
+                config.PluginVersion = '1.8.3.44';
 
                 ApiClient.updatePluginConfiguration(pluginId, config).then(function() {
                     showToast('Settings saved!');
