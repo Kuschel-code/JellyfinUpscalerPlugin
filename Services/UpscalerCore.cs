@@ -174,7 +174,7 @@ namespace JellyfinUpscalerPlugin.Services
                     var result = await _httpUpscaler.UpscaleImageAsync(imageData, scale, cancellationToken, requireSuccess: true, unpacked);
                     if (result is { Length: > 0 })
                     {
-                        _logger.LogInformation("Image upscaled with {Model}: {InputSize} -> {OutputSize} bytes in {Time}ms",
+                        _logger.Log(unpacked ? LogLevel.Debug : LogLevel.Information, "Image upscaled with {Model}: {InputSize} -> {OutputSize} bytes in {Time}ms",
                             candidateModel, imageData.Length, result.Length, stopwatch.ElapsedMilliseconds);
                         return new ImageUpscaleResult(result, candidateModel, null);
                     }
@@ -300,23 +300,6 @@ namespace JellyfinUpscalerPlugin.Services
                 _logger.LogInformation("Auto-model: {Preferred} is not available, using {Fallback}", preferred, picked);
             return picked;
         }
-
-        /// <summary>
-        /// Resolve the best model for video content based on metadata.
-        /// Considers: anime vs live-action, resolution, batch vs real-time.
-        /// </summary>
-        /// <param name="genres">Content genre tags (e.g. "Animation", "Anime")</param>
-        /// <param name="width">Source video width</param>
-        /// <param name="height">Source video height</param>
-        /// <param name="isBatch">True for scheduled batch processing, false for real-time</param>
-        /// <returns>Best model name for the content</returns>
-        public string ResolveModelForVideo(
-            IEnumerable<string>? genres = null,
-            int width = 0,
-            int height = 0,
-            bool isBatch = true,
-            bool forceAuto = false)
-            => ResolveModelForVideoDetailed(genres, width, height, isBatch, forceAuto).Model;
 
         // Both come from the service's /recommend. They describe a machine, so they hardly ever change.
         private static volatile string? _hardwareTier;
@@ -510,9 +493,11 @@ namespace JellyfinUpscalerPlugin.Services
             // a client can show; cleaning up compression artefacts does.
             if (ModelScale.TargetScaleFor(width, height) <= 1)
             {
-                return Pick($"{width}x{height} is already 4K - clean up compression artefacts instead of enlarging.",
-                    isAnime ? "denoise-realplksr-1x" : "dejpg-realplksr-1x",
+                // Not capped by the hardware: a lighter model would enlarge to 8K, which costs more still.
+                var restorer = PickAvailable(isAnime ? "denoise-realplksr-1x" : "dejpg-realplksr-1x",
                     "denoise-realplksr-1x", "nomosuni-compact-x2");
+                return new AutoPick(restorer, $"{width}x{height} is already 4K - clean up compression artefacts instead of enlarging.",
+                    signals.ToArray(), null, null, ModelScale.NativeScaleOf(restorer));
             }
 
             // The CPU runs everything but ncnn models on such a service. Models the user chose stay.
@@ -586,17 +571,6 @@ namespace JellyfinUpscalerPlugin.Services
             return Pick($"Batch job on {(width > 0 ? $"{width}x{height}" : "large")} material - 2x; a 4x pass would target 8K for no visible gain.",
                 "realesrgan-x2-plus", "span-x2", "realesrgan-x4");
         }
-
-        /// <summary>
-        /// Returns the preset key ("none", "vivid", "sharp-hd", ...) best suited for
-        /// the given content. Mapped against VideoFilterService.GetPresetFilters keys.
-        /// Conservative by default: returns "none" when we lack signal to choose.
-        /// </summary>
-        public string ResolveFilterForVideo(
-            IEnumerable<string>? genres = null,
-            int width = 0,
-            int height = 0)
-            => ResolveFilterForVideoDetailed(genres, width, height).Preset;
 
         /// <summary>
         /// v1.8.3.20 - the filter choice WITH the signal it reacted to.

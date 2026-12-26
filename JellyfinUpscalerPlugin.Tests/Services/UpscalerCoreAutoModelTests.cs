@@ -40,7 +40,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
                 foreach (var isBatch in new[] { true, false })
                 {
                     UpscalerCore.UpdateHardwareTier(tier);
-                    var model = _core.ResolveModelForVideo(new[] { genre }, width, width * 9 / 16, isBatch, forceAuto: true);
+                    var model = _core.ResolveModelForVideoDetailed(new[] { genre }, width, width * 9 / 16, isBatch, forceAuto: true).Model;
                     ModelAvailability.CategoryOf(model).Should().NotBeNull($"'{model}' was chosen for {genre}, {width}, {tier}");
                     ModelAvailability.IsUsableUpscaler(model).Should().BeTrue();
                 }
@@ -79,7 +79,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         [InlineData(false)]
         public void AnimeGetsAnAnimeModel(bool isBatch)
         {
-            _core.ResolveModelForVideo(new[] { "Animation" }, 1920, 1080, isBatch, forceAuto: true)
+            _core.ResolveModelForVideoDetailed(new[] { "Animation" }, 1920, 1080, isBatch, forceAuto: true).Model
                 .Should().BeOneOf("anime-compact-x4", "realesrgan-animevideo-x4", "apisr-anime-x2", "span-x2");
         }
     }

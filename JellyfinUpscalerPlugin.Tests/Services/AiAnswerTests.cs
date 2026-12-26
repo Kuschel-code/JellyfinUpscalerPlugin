@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using JellyfinUpscalerPlugin.Services;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using RichardSzalay.MockHttp;
@@ -52,7 +53,7 @@ public sealed class AiAnswerTests
     [Theory]
     [InlineData(true, "image/bmp, image/png")]
     [InlineData(false, "")]
-    public async Task Only_film_frames_are_asked_for_unpacked(bool unpacked, string accept)
+    public async Task Only_film_frames_are_asked_for_unpacked_and_stay_out_of_the_log(bool unpacked, string accept)
     {
         var asked = "?";
         using var mockHttp = new MockHttpMessageHandler();
@@ -67,10 +68,15 @@ public sealed class AiAnswerTests
         factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(client);
         using var service = new HttpUpscalerService(NullLogger<HttpUpscalerService>.Instance, factory.Object);
 
-        await new UpscalerCore(NullLogger<UpscalerCore>.Instance, service)
+        var log = new Mock<ILogger<UpscalerCore>>();
+
+        await new UpscalerCore(log.Object, service)
             .UpscaleImageAsync(ImageBytes(), "realesrgan-x4", 2, CancellationToken.None, unpacked);
 
         Assert.Equal(accept, asked);
+        // A film has more than a hundred thousand frames.
+        log.Verify(l => l.Log(LogLevel.Information, It.IsAny<EventId>(), It.Is<It.IsAnyType>((v, _) => v.ToString()!.StartsWith("Image upscaled")),
+            It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Exactly(unpacked ? 0 : 1));
     }
 
     [Fact]

@@ -63,7 +63,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
 
             foreach (var pick in new[] { LiveActionRealtimeSd(), LiveActionBatchHd() })
             {
-                HardwareBudget.WeightOf(pick.Model).Should().Be(HardwareBudget.Weight.Light,
+                HardwareBudget.WeightOf(pick.Model).Should().Be(HardwareBudget.Weight.Tiny,
                     $"a weak CPU cannot finish '{pick.Model}' in reasonable time");
             }
         }
@@ -74,7 +74,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             UpscalerCore.UpdateHardwareTier("strong-cpu");
 
             HardwareBudget.WeightOf(LiveActionBatchHd().Model)
-                .Should().BeOneOf(HardwareBudget.Weight.Light, HardwareBudget.Weight.Medium);
+                .Should().Be(HardwareBudget.Weight.Light);
         }
 
         [Fact]
@@ -174,32 +174,63 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         }
 
         [Fact]
-        public void A_weak_cpu_gets_the_best_light_model_not_the_crudest()
+        public void A_weak_cpu_gets_a_model_that_finishes_the_film()
         {
-            // Live finding: the branch fallback chains contain no Light model, so the
-            // walk fell through to the last-resort fsrcnn-x2 for EVERY live-action job -
-            // while clearreality-x4 is Light, 4x and ~32x faster than realesrgan-x4.
+            // clearreality-x4 looks better but manages half a frame per second on four
+            // cores: 46 hours for one 40 minute episode.
             UpscalerCore.UpdateHardwareTier("weak-cpu");
 
-            var pick = _core.ResolveModelForVideoDetailed(
-                genres: null, width: 640, height: 480, isBatch: true, forceAuto: true);
+            foreach (var genres in new[] { null, new[] { "Animation" } })
+            {
+                var pick = _core.ResolveModelForVideoDetailed(
+                    genres: genres, width: 640, height: 480, isBatch: true, forceAuto: true);
 
-            pick.Model.Should().NotBe("fsrcnn-x2",
-                "the last resort must stay a last resort, not the everyday answer");
-            HardwareBudget.WeightOf(pick.Model).Should().Be(HardwareBudget.Weight.Light);
+                pick.Model.Should().Be("fsrcnn-x2");
+                pick.SubstitutionReason.Should().Contain("weak CPU");
+            }
         }
 
         [Fact]
-        public void A_weak_cpu_anime_job_gets_an_anime_model()
+        public void A_strong_cpu_gets_the_best_compact_model()
         {
-            UpscalerCore.UpdateHardwareTier("weak-cpu");
+            UpscalerCore.UpdateHardwareTier("strong-cpu");
+
+            _core.ResolveModelForVideoDetailed(genres: null, width: 640, height: 480, isBatch: true, forceAuto: true)
+                .Model.Should().Be("clearreality-x4");
+            _core.ResolveModelForVideoDetailed(genres: new[] { "Animation" }, width: 640, height: 480, isBatch: true, forceAuto: true)
+                .Model.Should().Be("anime-compact-x4");
+        }
+
+        [Theory]
+        [InlineData(320, 240)]
+        [InlineData(640, 480)]
+        [InlineData(1920, 1080)]
+        public void Integrated_graphics_get_a_compact_model(int width, int height)
+        {
+            UpscalerCore.UpdateHardwareTier("igpu");
+
+            foreach (var genres in new[] { null, new[] { "Animation" } })
+            {
+                var pick = _core.ResolveModelForVideoDetailed(
+                    genres: genres, width: width, height: height, isBatch: true, forceAuto: true);
+
+                pick.Model.Should().BeOneOf("span-x4", "span-x2", "clearreality-x4", "realesrgan-animevideo-x4", "anime-compact-x4");
+            }
+        }
+
+        [Theory]
+        [InlineData("weak-cpu")]
+        [InlineData("strong-cpu")]
+        [InlineData("igpu")]
+        public void A_4K_film_is_never_enlarged_because_the_hardware_is_weak(string tier)
+        {
+            // No 1x model is light. Enlarging to 8K with a lighter one is far more work still.
+            UpscalerCore.UpdateHardwareTier(tier);
 
             var pick = _core.ResolveModelForVideoDetailed(
-                genres: new[] { "Animation" }, width: 1920, height: 1080,
-                isBatch: true, forceAuto: true);
+                genres: null, width: 3840, height: 2160, isBatch: true, forceAuto: true);
 
-            HardwareBudget.WeightOf(pick.Model).Should().Be(HardwareBudget.Weight.Light);
-            pick.Model.Should().NotBe("fsrcnn-x2", "a generic 2x model is a poor answer for anime");
+            pick.Scale.Should().Be(1);
         }
 
         [Fact]
@@ -271,7 +302,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         {
             // The scale filter must not cost small sources their upscale: 4x is exactly
             // what an SD source needs, and clearreality-x4 delivers it within a Light budget.
-            UpscalerCore.UpdateHardwareTier("weak-cpu");
+            UpscalerCore.UpdateHardwareTier("strong-cpu");
 
             var pick = _core.ResolveModelForVideoDetailed(
                 genres: null, width: 640, height: 480, isBatch: true, forceAuto: true);

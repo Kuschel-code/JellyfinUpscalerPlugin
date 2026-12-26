@@ -292,10 +292,6 @@ namespace JellyfinUpscalerPlugin.Services
             _confirmedAt = DateTime.UtcNow;
         }
 
-        /// <summary>True when the model is the active one, see <see cref="EnsureModelAsync"/>.</summary>
-        public async Task<bool> EnsureModelLoadedAsync(string modelName, CancellationToken cancellationToken = default)
-            => await EnsureModelAsync(modelName, cancellationToken) == null;
-
         /// <summary>
         /// Download the model if needed and make it the active one. Thread-safe via SemaphoreSlim.
         /// Returns null when it is active, otherwise the reason: a refused token used to reach the
@@ -546,9 +542,6 @@ namespace JellyfinUpscalerPlugin.Services
 
         [JsonPropertyName("using_gpu")]
         public bool UsingGpu { get; set; }
-
-        [JsonPropertyName("loaded_models")]
-        public string[] LoadedModels { get; set; } = Array.Empty<string>();
 
         [JsonPropertyName("processing_count")]
         public int ProcessingCount { get; set; }

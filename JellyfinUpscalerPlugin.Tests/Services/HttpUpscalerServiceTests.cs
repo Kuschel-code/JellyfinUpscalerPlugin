@@ -346,7 +346,7 @@ namespace JellyfinUpscalerPlugin.Tests.Services
         }
 
         [Fact]
-        public async Task EnsureModelLoadedAsync_ReloadsAfterServiceRestart_OnlyWhenNeeded()
+        public async Task EnsureModelAsync_ReloadsAfterServiceRestart_OnlyWhenNeeded()
         {
             using var mockHttp = new MockHttpMessageHandler();
             const string url = "http://localhost:5000";
@@ -361,9 +361,9 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             using var client = mockHttp.ToHttpClient();
             using var service = CreateService(client);
 
-            (await service.EnsureModelLoadedAsync(model)).Should().BeTrue();
-            (await service.EnsureModelLoadedAsync(model)).Should().BeTrue();
-            (await service.EnsureModelLoadedAsync(model)).Should().BeTrue();
+            (await service.EnsureModelAsync(model)).Should().BeNull();
+            (await service.EnsureModelAsync(model)).Should().BeNull();
+            (await service.EnsureModelAsync(model)).Should().BeNull();
 
             mockHttp.GetMatchCount(load).Should().Be(1);
             mockHttp.VerifyNoOutstandingExpectation();
@@ -384,7 +384,6 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             service.DelayAsync = (_, _) => Task.CompletedTask;
 
             (await service.EnsureModelAsync("fsrcnn-x2")).Should().Be(expected);
-            (await service.EnsureModelLoadedAsync("fsrcnn-x2")).Should().BeFalse();
         }
 
         // ── LoadModelAsync ─────────────────────────────────────────────────────────

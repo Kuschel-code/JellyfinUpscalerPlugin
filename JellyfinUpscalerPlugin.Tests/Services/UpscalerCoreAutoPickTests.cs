@@ -71,24 +71,6 @@ namespace JellyfinUpscalerPlugin.Tests.Services
             Assert.Null(pick.SubstitutionReason);
         }
 
-        [Theory]
-        [InlineData("Animation", 480, 360, true)]
-        [InlineData("Drama", 1920, 1080, true)]
-        [InlineData("Animation", 1920, 1080, false)]
-        [InlineData("Drama", 640, 480, false)]
-        public void Wrapper_returns_exactly_what_the_detailed_resolver_picks(
-            string genre, int width, int height, bool isBatch)
-        {
-            var bare = _core.ResolveModelForVideo(
-                genres: new[] { genre }, width: width, height: height,
-                isBatch: isBatch, forceAuto: true);
-            var detailed = _core.ResolveModelForVideoDetailed(
-                genres: new[] { genre }, width: width, height: height,
-                isBatch: isBatch, forceAuto: true);
-
-            Assert.Equal(bare, detailed.Model);
-        }
-
         [Fact]
         public void With_no_configured_model_even_forceAuto_false_runs_the_heuristic()
         {
