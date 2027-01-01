@@ -31,7 +31,7 @@ jobs:
       source: ${{ steps.source.outputs.commit }}
       selected: ${{ steps.run.outputs.selected }}
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: control
           sparse-checkout: .github/model-agent
@@ -44,7 +44,7 @@ jobs:
           python3 "$AGENT/test_agent.py"
           python3 "$AGENT/prepare.py" base > base.txt
           cat base.txt >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         id: source
         with:
           ref: refs/tags/${{ steps.base.outputs.tag }}
@@ -68,7 +68,7 @@ jobs:
           elif jq -e 'type == "object"' decision.json > /dev/null; then
             echo "selected=yes" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: model-report
           if-no-files-found: error
@@ -90,17 +90,17 @@ jobs:
       run:
         working-directory: candidate
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: control
           sparse-checkout: .github/model-agent
           persist-credentials: false
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: candidate
           ref: ${{ needs.scan.outputs.source }}
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: model-report
           path: report
@@ -116,14 +116,14 @@ jobs:
           python3 Scripts/check_ui_field_consistency.py
           python3 -m unittest discover -s tests -p 'test_*.py'
           node --test tests/*.test.cjs
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
       - name: Test service
         run: |
           python -m pip install -q -r docker-ai-service/requirements-test.txt
           python -m pytest docker-ai-service/tests/ -q
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           dotnet-version: 10.0.x
       - name: Build and test plugin
@@ -146,7 +146,7 @@ jobs:
           python Scripts/package-plugin.py ../publish ../verified/plugin.zip
           pwsh -NoProfile -Command '. ./Scripts/release-validation.ps1; $m = Get-Content meta.json -Raw | ConvertFrom-Json; Assert-PluginArchive ../verified/plugin.zip ("v" + $m.version) $m.targetAbi ../package-check'
           echo "digest=$(sha256sum ../verified/plugin.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: verified-inputs
           path: verified/
@@ -161,17 +161,17 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: control
           sparse-checkout: .github/model-agent
           persist-credentials: false
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: candidate
           ref: ${{ needs.scan.outputs.source }}
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: verified-inputs
           path: verified
